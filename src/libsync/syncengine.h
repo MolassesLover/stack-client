@@ -15,7 +15,14 @@
 
 #pragma once
 
-#include <stdint.h>
+#include "accountfwd.h"
+#include "common/checksums.h"
+#include "common/chronoelapsedtimer.h"
+#include "common/utility.h"
+#include "discoveryphase.h"
+#include "progressdispatcher.h"
+#include "syncfileitem.h"
+#include "syncfilestatustracker.h"
 
 #include <QMutex>
 #include <QThread>
@@ -24,17 +31,9 @@
 #include <QMap>
 #include <QStringList>
 #include <QSharedPointer>
+
+#include <optional>
 #include <set>
-
-#include "csync/csync_exclude.h"
-
-#include "syncfileitem.h"
-#include "progressdispatcher.h"
-#include "common/utility.h"
-#include "syncfilestatustracker.h"
-#include "accountfwd.h"
-#include "discoveryphase.h"
-#include "common/checksums.h"
 
 class QProcess;
 
@@ -45,12 +44,6 @@ class SyncJournalDb;
 class OwncloudPropagator;
 class ProcessDirectoryJob;
 
-enum AnotherSyncNeeded {
-    NoFollowUpSync,
-    ImmediateFollowUp, // schedule this again immediately (limited amount of times)
-    DelayedFollowUp // regularly schedule this folder again (around 1/minute, unlimited)
-};
-
 /**
  * @brief The SyncEngine class
  * @ingroup libsync
@@ -59,31 +52,41 @@ class OWNCLOUDSYNC_EXPORT SyncEngine : public QObject
 {
     Q_OBJECT
 public:
-    SyncEngine(AccountPtr account, const QString &localPath,
+    SyncEngine(AccountPtr account, const QUrl &baseUrl, const QString &localPath,
         const QString &remotePath, SyncJournalDb *journal);
     ~SyncEngine() override;
 
     Q_INVOKABLE void startSync();
     void setNetworkLimits(int upload, int download);
 
-    /* Abort the sync.  Called from the main thread */
-    void abort();
+    /* Abort the sync. Called from the main thread */
+    void abort(const QString &reason);
 
     bool isSyncRunning() const { return _syncRunning; }
 
-    SyncOptions syncOptions() const { return _syncOptions; }
-    void setSyncOptions(const SyncOptions &options) { _syncOptions = options; }
+    const SyncOptions &syncOptions() const
+    {
+        Q_ASSERT(_syncOptions);
+        return *_syncOptions;
+    }
+    void setSyncOptions(const SyncOptions &options)
+    {
+        _syncOptions = options;
+    }
     bool ignoreHiddenFiles() const { return _ignore_hidden_files; }
     void setIgnoreHiddenFiles(bool ignore) { _ignore_hidden_files = ignore; }
 
-    ExcludedFiles &excludedFiles() { return *_excludedFiles; }
-    Utility::StopWatch &stopWatch() { return _stopWatch; }
+    bool isExcluded(QStringView filePath) const;
+    void addManualExclude(const QString &filePath);
+    void addExcludeList(const QString &filePath);
+    bool loadDefaultExcludes();
+    bool reloadExcludes();
+    void clearManualExcludes();
+
     SyncFileStatusTracker &syncFileStatusTracker() { return *_syncFileStatusTracker; }
 
     /* Returns whether another sync is needed to complete the sync */
-    AnotherSyncNeeded isAnotherSyncNeeded() { return _anotherSyncNeeded; }
-
-    bool wasFileTouched(const QString &fn) const;
+    bool isAnotherSyncNeeded() { return _anotherSyncNeeded; }
 
     AccountPtr account() const;
     SyncJournalDb *journal() const { return _journal; }
@@ -99,7 +102,7 @@ public:
      * To avoid that, uploads of files where the distance between the mtime and the
      * current time is less than this duration are skipped.
      */
-    static std::chrono::milliseconds minimumFileAgeForUpload;
+    static std::chrono::seconds minimumFileAgeForUpload;
 
     /**
      * Control whether local discovery should read from filesystem or db.
@@ -126,21 +129,12 @@ public:
     /** Access the last sync run's local discovery style */
     LocalDiscoveryStyle lastLocalDiscoveryStyle() const { return _lastLocalDiscoveryStyle; }
 
-    /** Removes all virtual file db entries and dehydrated local placeholders.
-     *
-     * Particularly useful when switching off vfs mode or switching to a
-     * different kind of vfs.
-     *
-     * Note that *hydrated* placeholder files might still be left. These will
-     * get cleaned up by Vfs::unregisterFolder().
-     */
-    static void wipeVirtualFiles(const QString &localPath, SyncJournalDb &journal, Vfs &vfs);
-
     auto getPropagator() { return _propagator; } // for the test
 
-signals:
+
+Q_SIGNALS:
     // During update, before reconcile
-    void rootEtag(const QByteArray &, const QDateTime &);
+    void rootEtag(const QString &, const QDateTime &);
 
     // after the above signals. with the items that actually need propagating
     void aboutToPropagate(const SyncFileItemSet &items);
@@ -152,20 +146,10 @@ signals:
 
     /// We've produced a new sync error of a type.
     void syncError(const QString &message, ErrorCategory category = ErrorCategory::Normal);
-    void excluded(const QString &path, CSYNC_EXCLUDE_TYPE reason);
+    void excluded(const QString &path);
 
     void finished(bool success);
     void started();
-
-    /**
-     * Emited when the sync engine detects that all the files have been removed or change.
-     * This usually happen when the server was reset or something.
-     * Call abort(true) slot connected from this signal to abort the sync.
-     */
-    void aboutToRemoveAllFiles(SyncFileItem::Direction direction, std::function<void(bool)> abort);
-
-    // A new folder was discovered and was not synced because of the confirmation feature
-    void newBigFolder(const QString &folder, bool isExternal);
 
     /** Emitted when propagation has problems with a locked file.
      *
@@ -173,9 +157,9 @@ signals:
      */
     void seenLockedFile(const QString &fileName, FileSystem::LockMode mode);
 
-private slots:
+private Q_SLOTS:
     void slotFolderDiscovered(bool local, const QString &folder);
-    void slotRootEtagReceived(const QByteArray &, const QDateTime &time);
+    void slotRootEtagReceived(const QString &, const QDateTime &time);
 
     /** When the discovery phase discovers an item */
     void slotItemDiscovered(const SyncFileItemPtr &item);
@@ -193,12 +177,6 @@ private slots:
     void slotPropagationFinished(bool success);
     void slotProgress(const SyncFileItem &item, qint64 curent);
     void updateFileTotal(const SyncFileItem &item, qint64 newSize);
-
-    /** Records that a file was touched by a job. */
-    void slotAddTouchedFile(const QString &fn);
-
-    /** Wipes the _touchedFiles hash */
-    void slotClearTouchedFiles();
 
     /** Emit a summary error, unless it was seen before */
     void slotSummaryError(const QString &message);
@@ -222,20 +200,21 @@ private:
     // Removes stale and adds missing conflict records after sync
     void conflictRecordMaintenance();
 
-    // cleanup and emit the finished signal
+    // cleanup and Q_EMIT the finished signal
     void finalize(bool success);
 
     // Must only be acessed during update and reconcile
     SyncFileItemSet _syncItems;
 
     AccountPtr _account;
+    const QUrl _baseUrl;
     bool _needsUpdate;
     bool _syncRunning;
     QString _localPath;
     QString _remotePath;
-    QByteArray _remoteRootEtag;
+    QString _remoteRootEtag;
     SyncJournalDb *_journal;
-    QScopedPointer<DiscoveryPhase> _discoveryPhase;
+    std::unique_ptr<DiscoveryPhase> _discoveryPhase;
     QSharedPointer<OwncloudPropagator> _propagator;
 
     // List of all files with conflicts
@@ -243,27 +222,14 @@ private:
 
     QScopedPointer<ProgressInfo> _progressInfo;
 
-    QScopedPointer<ExcludedFiles> _excludedFiles;
+    std::unique_ptr<class ExcludedFiles> _excludedFiles;
     QScopedPointer<SyncFileStatusTracker> _syncFileStatusTracker;
-    Utility::StopWatch _stopWatch;
-
-    /**
-     * check if we are allowed to propagate everything, and if we are not, adjust the instructions
-     * to recover
-     */
-    void checkForPermission(SyncFileItemSet &syncItems);
-    RemotePermissions getPermissions(const QString &file) const;
+    Utility::ChronoElapsedTimer _duration;
 
     /**
      * Instead of downloading files from the server, upload the files to the server
      */
     void restoreOldFiles(SyncFileItemSet &syncItems);
-
-    // true if there is at least one file which was not changed on the server
-    bool _hasNoneFiles;
-
-    // true if there is at leasr one file with instruction REMOVE
-    bool _hasRemoveFile;
 
     // If ignored files should be ignored
     bool _ignore_hidden_files = false;
@@ -272,17 +238,11 @@ private:
     int _uploadLimit;
     int _downloadLimit;
 
-    SyncOptions _syncOptions;
+    std::optional<SyncOptions> _syncOptions;
 
-    AnotherSyncNeeded _anotherSyncNeeded;
-
-    /** Stores the time since a job touched a file. */
-    std::multimap<QElapsedTimer, QString> _touchedFiles;
+    bool _anotherSyncNeeded = false;
 
     QElapsedTimer _lastUpdateProgressCallbackCall;
-
-    /** For clearing the _touchedFiles variable after sync finished */
-    QTimer _clearTouchedFilesTimer;
 
     /** List of unique errors that occurred in a sync run. */
     QSet<QString> _uniqueErrors;
@@ -290,10 +250,11 @@ private:
     /** The kind of local discovery the last sync run used */
     LocalDiscoveryStyle _lastLocalDiscoveryStyle = LocalDiscoveryStyle::FilesystemOnly;
     LocalDiscoveryStyle _localDiscoveryStyle = LocalDiscoveryStyle::FilesystemOnly;
+
+    // must be ordered
     std::set<QString> _localDiscoveryPaths;
 
     // destructor called
     bool _goingDown = false;
 };
 }
-

@@ -23,10 +23,11 @@
 
 #include <set>
 
-#include <common/utility.h>
-#include <csync.h>
+#include "common/syncjournaldb.h"
+#include "common/utility.h"
+#include "csync.h"
 
-#include <owncloudlib.h>
+#include "owncloudlib.h"
 
 namespace OCC {
 
@@ -42,14 +43,14 @@ class OWNCLOUDSYNC_EXPORT SyncFileItem
 {
     Q_GADGET
 public:
-    enum Direction {
+    enum Direction : uint8_t {
         None = 0,
         Up,
         Down
     };
     Q_ENUM(Direction)
 
-    enum Status { // stored in 4 bits
+    enum Status : uint8_t { // stored in 4 bits
         NoStatus,
 
         FatalError, ///< Error that causes the sync to stop
@@ -98,13 +99,37 @@ public:
          */
         Message,
 
+        /**
+         * See CSYNC_FILE_EXCLUDE_RESERVED
+         */
+        FilenameReserved,
+
         /** For use in an array or vector for the number of items in this enum.
          */
         StatusCount
     };
     Q_ENUM(Status)
 
-    static QString statusEnumDisplayName(Status s);
+    static constexpr std::array<Status, 4> ErrorStatusItems = {
+        FatalError,
+        NormalError,
+        SoftError,
+        DetailError,
+    };
+
+    static constexpr std::array<Status, 7> OtherDisplayableStatusItems = {
+        Conflict,
+        FileIgnored,
+        Restoration,
+        BlacklistedError,
+        Excluded,
+        Message,
+        FilenameReserved,
+    };
+
+    // We don't include NoStatus or Success in here
+    static_assert(
+        ErrorStatusItems.size() + OtherDisplayableStatusItems.size() == StatusCount - 2, "ErrorStatusItems or OtherDisplayableStatusItems is incomplete");
 
     SyncJournalFileRecord toSyncJournalFileRecordWithInode(const QString &localFileName) const;
 
@@ -126,7 +151,6 @@ public:
         , _isSelectiveSync(false)
         , _httpErrorCode(0)
         , _affectedItems(1)
-        , _instruction(CSYNC_INSTRUCTION_NONE)
         , _modtime(0)
         , _size(0)
         , _inode(0)
@@ -242,19 +266,19 @@ public:
      */
     QString _originalFile;
 
-    ItemType _type BITFIELD(3);
-    Direction _direction BITFIELD(3);
-    bool _serverHasIgnoredFiles BITFIELD(1);
+    ItemType _type;
+    Direction _direction;
+    bool _serverHasIgnoredFiles;
 
     /// Whether there's an entry in the blacklist table.
     /// Note: that entry may have retries left, so this can be true
     /// without the status being FileIgnored.
-    bool _hasBlacklistEntry BITFIELD(1);
+    bool _hasBlacklistEntry;
 
     // Variables useful to report to the user
-    Status _status BITFIELD(4);
-    bool _isRestoration BITFIELD(1); // The original operation was forbidden, and this is a restoration
-    bool _isSelectiveSync BITFIELD(1); // The file is removed or ignored because it is in the selective sync list
+    Status _status;
+    bool _isRestoration; // The original operation was forbidden, and this is a restoration
+    bool _isSelectiveSync; // The file is removed or ignored because it is in the selective sync list
     quint16 _httpErrorCode;
     RemotePermissions _remotePerm;
     QString _errorString; // Contains a string only in case of error
@@ -265,9 +289,8 @@ public:
     // usually this value is 1, but for removes on dirs, it might be much higher.
 
     // Variables used by the propagator
-    SyncInstructions _instruction;
     time_t _modtime;
-    QByteArray _etag;
+    QString _etag;
     qint64 _size;
     quint64 _inode;
     QByteArray _fileId;
@@ -289,7 +312,28 @@ public:
 
     bool _relevantDirectoyInstruction = false;
     bool _finished = false;
+
+    auto toUploadInfo() const
+    {
+        SyncJournalDb::UploadInfo out;
+        out._valid = true;
+        out._modtime = _modtime;
+        out._contentChecksum = _checksumHeader;
+        out._size = _size;
+        return out;
+    }
+
+    SyncInstruction instruction() const;
+    void setInstruction(SyncInstruction instruction);
+
+private:
+    SyncInstruction _instruction = CSYNC_INSTRUCTION_NONE;
 };
+
+
+template <>
+OWNCLOUDSYNC_EXPORT QString Utility::enumToDisplayName(SyncFileItem::Status s);
+
 
 inline bool operator<(const SyncFileItemPtr &item1, const SyncFileItemPtr &item2)
 {

@@ -43,8 +43,8 @@ public:
         Federated = 6
     };
 
-    explicit Sharee(const QString shareWith,
-        const QString displayName,
+    explicit Sharee(const QString &shareWith,
+        const QString &displayName,
         const Type type);
 
     QString format() const;
@@ -74,12 +74,9 @@ public:
 
     QString currentSearch() const { return _search; }
 
-signals:
+Q_SIGNALS:
     void shareesReady();
     void displayErrorMessage(int code, const QString &);
-
-private slots:
-    void shareesFetched(const QJsonDocument &reply);
 
 private:
     QSharedPointer<Sharee> parseSharee(const QJsonObject &data);

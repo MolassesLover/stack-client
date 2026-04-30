@@ -17,6 +17,12 @@
 #include "configfile.h"
 #include "folderman.h"
 
+#include "libsync/theme.h"
+
+#ifdef Q_OS_WIN
+#include "common/utility_win.h"
+#endif
+
 #include <QDir>
 #include <QCoreApplication>
 
@@ -42,7 +48,7 @@ void NavigationPaneHelper::setShowInExplorerNavigationPane(bool show)
     _showInExplorerNavigationPane = show;
     // Re-generate a new CLSID when enabling, possibly throwing away the old one.
     // updateCloudStorageRegistry will take care of removing any unknown CLSID our application owns from the registry.
-    for (auto *folder : _folderMan->map())
+    for (auto *folder : _folderMan->folders())
         folder->setNavigationPaneClsid(show ? QUuid::createUuid() : QUuid());
 
     scheduleUpdateCloudStorageRegistry();
@@ -65,7 +71,7 @@ void NavigationPaneHelper::updateCloudStorageRegistry()
         QStringLiteral("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace"),
         [&entriesToRemove](HKEY key, const QString &subKey) {
             QVariant appName = Utility::registryGetKeyValue(key, subKey, QStringLiteral("ApplicationName"));
-            if (appName.toString() == QLatin1String(APPLICATION_NAME)) {
+            if (appName.toString() == Theme::instance()->appNameGUI()) {
                 QUuid clsid{ subKey };
                 Q_ASSERT(!clsid.isNull());
                 entriesToRemove.append(clsid);
@@ -75,7 +81,7 @@ void NavigationPaneHelper::updateCloudStorageRegistry()
     // Then re-save every folder that has a valid navigationPaneClsid to the registry.
     // We currently don't distinguish between new and existing CLSIDs, if it's there we just
     // save over it. We at least need to update the tile in case we are suddently using multiple accounts.
-    for (auto *folder : _folderMan->map()) {
+    for (auto *folder : _folderMan->folders()) {
         if (folder->vfs().mode() == Vfs::WindowsCfApi)
         {
             continue;
@@ -85,14 +91,14 @@ void NavigationPaneHelper::updateCloudStorageRegistry()
             entriesToRemove.removeOne(folder->navigationPaneClsid());
 
             QString clsidStr = folder->navigationPaneClsid().toString();
-            QString clsidPath = QString() % "Software\\Classes\\CLSID\\" % clsidStr;
-            QString clsidPathWow64 = QString() % "Software\\Classes\\Wow6432Node\\CLSID\\" % clsidStr;
-            QString namespacePath = QString() % "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\" % clsidStr;
+            QString clsidPath = QStringLiteral("Software\\Classes\\CLSID\\%1").arg(clsidStr);
+            QString clsidPathWow64 = QStringLiteral("Software\\Classes\\Wow6432Node\\CLSID\\%1").arg(clsidStr);
+            QString namespacePath = QStringLiteral("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\%1").arg(clsidStr);
 
-            QString title = folder->shortGuiRemotePathOrAppName();
+            QString title = folder->displayName();
             // Write the account name in the sidebar only when using more than one account.
             if (AccountManager::instance()->accounts().size() > 1)
-                title = title % " - " % folder->accountState()->account()->displayName();
+                title = title % QStringLiteral(" - ") % folder->accountState()->account()->displayNameWithHost();
             QString iconPath = QDir::toNativeSeparators(qApp->applicationFilePath());
             QString targetFolderPath = QDir::toNativeSeparators(folder->cleanPath());
 
@@ -136,16 +142,16 @@ void NavigationPaneHelper::updateCloudStorageRegistry()
 
             // For us, to later be able to iterate and find our own namespace entries and associated CLSID.
             // Use the macro instead of the theme to make sure it matches with the uninstaller.
-            Utility::registrySetKeyValue(HKEY_CURRENT_USER, namespacePath, QStringLiteral("ApplicationName"), REG_SZ, QLatin1String(APPLICATION_NAME));
+            Utility::registrySetKeyValue(HKEY_CURRENT_USER, namespacePath, QStringLiteral("ApplicationName"), REG_SZ, Theme::instance()->appNameGUI());
         }
     }
 
     // Then remove anything that isn't in our folder list anymore.
     for (const auto &clsid : qAsConst(entriesToRemove)) {
         QString clsidStr = clsid.toString();
-        QString clsidPath = QString() % "Software\\Classes\\CLSID\\" % clsidStr;
-        QString clsidPathWow64 = QString() % "Software\\Classes\\Wow6432Node\\CLSID\\" % clsidStr;
-        QString namespacePath = QString() % "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\" % clsidStr;
+        QString clsidPath = QStringLiteral("Software\\Classes\\CLSID\\%1").arg(clsidStr);
+        QString clsidPathWow64 = QStringLiteral("Software\\Classes\\Wow6432Node\\CLSID\\%1").arg(clsidStr);
+        QString namespacePath = QStringLiteral("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Desktop\\NameSpace\\%1").arg(clsidStr);
 
         qCInfo(lcNavPane) << "Explorer Cloud storage provider: now unused, removing own CLSID" << clsidStr;
         Utility::registryDeleteKeyTree(HKEY_CURRENT_USER, clsidPath);

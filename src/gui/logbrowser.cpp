@@ -17,50 +17,46 @@
 #include "stdio.h"
 #include <iostream>
 
-#include <QDialogButtonBox>
-#include <QLayout>
-#include <QPushButton>
-#include <QLabel>
-#include <QDir>
-#include <QTextStream>
-#include <QMessageBox>
-#include <QCoreApplication>
-#include <QSettings>
-#include <QAction>
 #include <QDesktopServices>
+#include <QDir>
+#include <QLayout>
+#include <QMessageBox>
+#include <QTextStream>
+#include <optional>
 
 #include "configfile.h"
-#include "logger.h"
 #include "guiutility.h"
+#include "logger.h"
 #include "ui_logbrowser.h"
+
+#include "resources/resources.h"
 
 namespace OCC {
 
 // ==============================================================================
-
-const std::chrono::hours defaultExpireDuration(4);
 
 LogBrowser::LogBrowser(QWidget *parent)
     : QDialog(parent)
     , ui(new Ui::LogBrowser)
 {
     ui->setupUi(this);
-    setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
 
-    ui->warningLabel->setPixmap(Utility::getCoreIcon(QStringLiteral("warning")).pixmap(ui->warningLabel->size()));
+    ui->warningIcon->setPixmap(Resources::getCoreIcon(QStringLiteral("warning")).pixmap(ui->warningIcon->size()));
     ui->locationLabel->setText(Logger::instance()->temporaryFolderLogDirPath());
 
     ui->enableLoggingButton->setChecked(ConfigFile().automaticLogDir());
     connect(ui->enableLoggingButton, &QCheckBox::toggled, this, &LogBrowser::togglePermanentLogging);
 
     ui->httpLogButton->setChecked(ConfigFile().logHttp());
-    connect(ui->httpLogButton, &QCheckBox::toggled, this, [](bool b) {
-        ConfigFile().setLogHttp(b);
+    connect(ui->httpLogButton, &QCheckBox::toggled, this, [](bool enable) {
+        ConfigFile().configureHttpLogging(std::make_optional(enable));
     });
 
-    ui->deleteLogsButton->setText(tr("Delete logs older than %1 hours").arg(QString::number(defaultExpireDuration.count())));
-    ui->deleteLogsButton->setChecked(bool(ConfigFile().automaticDeleteOldLogsAge()));
-    connect(ui->deleteLogsButton, &QCheckBox::toggled, this, &LogBrowser::toggleLogDeletion);
+    ui->spinBox_numberOflogsToKeep->setValue(ConfigFile().automaticDeleteOldLogs());
+    connect(ui->spinBox_numberOflogsToKeep, qOverload<int>(&QSpinBox::valueChanged), this, [](int i) {
+        ConfigFile().setAutomaticDeleteOldLogs(i);
+        Logger::instance()->setMaxLogFiles(i);
+    });
 
 
     connect(ui->openFolderButton, &QPushButton::clicked, this, []() {
@@ -89,12 +85,7 @@ void LogBrowser::setupLoggingFromConfig()
             return;
 
         logger->setupTemporaryFolderLogDir();
-        if (auto deleteOldLogsHours = config.automaticDeleteOldLogsAge()) {
-            logger->setLogExpire(*deleteOldLogsHours);
-        } else {
-            logger->setLogExpire(std::chrono::hours(0));
-        }
-        logger->enterNextLogFile();
+        Logger::instance()->setMaxLogFiles(config.automaticDeleteOldLogs());
     } else {
         logger->disableTemporaryFolderLogDir();
     }
@@ -105,20 +96,6 @@ void LogBrowser::togglePermanentLogging(bool enabled)
     ConfigFile config;
     config.setAutomaticLogDir(enabled);
     setupLoggingFromConfig();
-}
-
-void LogBrowser::toggleLogDeletion(bool enabled)
-{
-    ConfigFile config;
-    auto logger = Logger::instance();
-
-    if (enabled) {
-        config.setAutomaticDeleteOldLogsAge(defaultExpireDuration);
-        logger->setLogExpire(defaultExpireDuration);
-    } else {
-        config.setAutomaticDeleteOldLogsAge({});
-        logger->setLogExpire(std::chrono::hours(0));
-    }
 }
 
 } // namespace

@@ -5,54 +5,65 @@
  *
  */
 
-#include <QtTest>
-#include "testutils/syncenginetestutils.h"
 #include <syncengine.h>
 
+#include "testutils/syncenginetestutils.h"
+#include "testutils/testutils.h"
+
+#include <QtTest>
+
 using namespace OCC;
+
+namespace {
+auto uploadConflictFilesCapabilities(bool b)
+{
+    auto cap = TestUtils::testCapabilities();
+    cap.insert({{QStringLiteral("uploadConflictFiles"), b}});
+    return cap;
+}
 
 bool itemSuccessful(const ItemCompletedSpy &spy, const QString &path, const SyncInstructions instr)
 {
     auto item = spy.findItem(path);
     Q_ASSERT(item);
-    return item->_status == SyncFileItem::Success && item->_instruction == instr;
+    return item->_status == SyncFileItem::Success && item->instruction() == instr;
 }
 
 bool itemConflict(const ItemCompletedSpy &spy, const QString &path)
 {
     auto item = spy.findItem(path);
     Q_ASSERT(item);
-    return item->_status == SyncFileItem::Conflict && item->_instruction == CSYNC_INSTRUCTION_CONFLICT;
-}
-
-bool itemSuccessfulMove(const ItemCompletedSpy &spy, const QString &path)
-{
-    return itemSuccessful(spy, path, CSYNC_INSTRUCTION_RENAME);
+    return item->_status == SyncFileItem::Conflict && item->instruction() == CSYNC_INSTRUCTION_CONFLICT;
 }
 
 QStringList findConflicts(const FileInfo &dir)
 {
     QStringList conflicts;
     for (const auto &item : dir.children) {
-        if (item.name.contains("(conflicted copy")) {
+        if (item.name.contains(QLatin1String("(conflicted copy"))) {
             conflicts.append(item.path());
         }
     }
     return conflicts;
 }
 
-bool expectAndWipeConflict(FileModifier &local, FileInfo state, const QString path)
+bool expectAndWipeConflict(FakeFolder &fFolder, const QString &path)
 {
     PathComponents pathComponents(path);
-    auto base = state.find(pathComponents.parentDirComponents());
-    if (!base)
+    auto localState = fFolder.currentLocalState();
+    auto base = localState.find(pathComponents.parentDirComponents());
+    if (!base) {
         return false;
-    for (const auto &item : qAsConst(base->children)) {
-        if (item.name.startsWith(pathComponents.fileName()) && item.name.contains("(conflicted copy")) {
-            local.remove(item.path());
+    }
+
+    for (const auto &item : std::as_const(base->children)) {
+        if (item.name.startsWith(pathComponents.fileName()) && item.name.contains(QLatin1String("(conflicted copy"))) {
+            fFolder.localModifier().remove(item.path());
+            OC_ASSERT(fFolder.applyLocalModificationsWithoutSync());
             return true;
         }
     }
+
     return false;
 }
 
@@ -63,38 +74,67 @@ SyncJournalFileRecord dbRecord(FakeFolder &folder, const QString &path)
     return record;
 }
 
+}
+
 class TestSyncConflict : public QObject
 {
     Q_OBJECT
 
-private slots:
+private Q_SLOTS:
+    void initTestCase_data()
+    {
+        QTest::addColumn<Vfs::Mode>("vfsMode");
+        QTest::addColumn<bool>("filesAreDehydrated");
+
+        QTest::newRow("Vfs::Off") << Vfs::Off << false;
+
+        if (VfsPluginManager::instance().isVfsPluginAvailable(Vfs::WindowsCfApi)) {
+            QTest::newRow("Vfs::WindowsCfApi dehydrated") << Vfs::WindowsCfApi << true;
+            QTest::newRow("Vfs::WindowsCfApi hydrated") << Vfs::WindowsCfApi << false;
+        } else if (Utility::isWindows()) {
+            qWarning("Skipping Vfs::WindowsCfApi");
+        }
+    }
+
     void testNoUpload()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
-        fakeFolder.localModifier().setContents("A/a1", 'L');
-        fakeFolder.remoteModifier().setContents("A/a1", 'R');
-        fakeFolder.localModifier().appendByte("A/a2");
-        fakeFolder.remoteModifier().appendByte("A/a2");
-        fakeFolder.remoteModifier().appendByte("A/a2");
-        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.localModifier().setContents(QStringLiteral("A/a1"), FileModifier::DefaultFileSize, 'L');
+        fakeFolder.remoteModifier().setContents(QStringLiteral("A/a1"), FileModifier::DefaultFileSize, 'R');
+        fakeFolder.localModifier().appendByte(QStringLiteral("A/a2"));
+        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a2"));
+        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a2"));
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
 
-        // Verify that the conflict names don't have the user name
-        const auto &conflicts = findConflicts(fakeFolder.currentLocalState().children["A"]);
-        for (const auto &name : conflicts) {
-            QVERIFY(!name.contains(fakeFolder.syncEngine().account()->davDisplayName()));
+        const auto &conflicts = findConflicts(fakeFolder.currentLocalState().children[QStringLiteral("A")]);
+        if (filesAreDehydrated) {
+            // There should be no conflicts: before a modification is done to a local file,
+            // it will be downloaded from the remote first.
+            QCOMPARE(conflicts.size(), 0);
+        } else {
+            // Verify that the conflict names don't have the user name
+            for (const auto &name : conflicts) {
+                QVERIFY(!name.contains(fakeFolder.syncEngine().account()->davDisplayName()));
+            }
+
+            QVERIFY(expectAndWipeConflict(fakeFolder, QStringLiteral("A/a1")));
+            QVERIFY(expectAndWipeConflict(fakeFolder, QStringLiteral("A/a2")));
+            QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         }
-
-        QVERIFY(expectAndWipeConflict(fakeFolder.localModifier(), fakeFolder.currentLocalState(), "A/a1"));
-        QVERIFY(expectAndWipeConflict(fakeFolder.localModifier(), fakeFolder.currentLocalState(), "A/a2"));
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
     void testUploadAfterDownload()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.syncEngine().account()->setCapabilities({ { "uploadConflictFiles", true } });
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.account()->setCapabilities({fakeFolder.account()->url(), uploadConflictFilesCapabilities(true)});
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
         QMap<QByteArray, QString> conflictMap;
@@ -102,8 +142,8 @@ private slots:
             if (op == QNetworkAccessManager::PutOperation) {
                 if (request.rawHeader("OC-Conflict") == "1") {
                     auto baseFileId = request.rawHeader("OC-ConflictBaseFileId");
-                    auto components = request.url().toString().split('/');
-                    QString conflictFile = components.mid(components.size() - 2).join('/');
+                    auto components = request.url().toString().split(QLatin1Char('/'));
+                    QString conflictFile = components.mid(components.size() - 2).join(QLatin1Char('/'));
                     conflictMap[baseFileId] = conflictFile;
                     [&] {
                         QVERIFY(!baseFileId.isEmpty());
@@ -115,37 +155,46 @@ private slots:
             return nullptr;
         });
 
-        fakeFolder.localModifier().setContents("A/a1", 'L');
-        fakeFolder.remoteModifier().setContents("A/a1", 'R');
-        fakeFolder.localModifier().appendByte("A/a2");
-        fakeFolder.remoteModifier().appendByte("A/a2");
-        fakeFolder.remoteModifier().appendByte("A/a2");
-        QVERIFY(fakeFolder.syncOnce());
-        auto local = fakeFolder.currentLocalState();
-        auto remote = fakeFolder.currentRemoteState();
-        QCOMPARE(local, remote);
+        fakeFolder.localModifier().setContents(QStringLiteral("A/a1"), FileModifier::DefaultFileSize, 'L');
+        fakeFolder.remoteModifier().setContents(QStringLiteral("A/a1"), FileModifier::DefaultFileSize, 'R');
+        fakeFolder.localModifier().appendByte(QStringLiteral("A/a2"));
+        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a2"));
+        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a2"));
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
+        if (filesAreDehydrated) {
+            // There should be no conflicts: before a modification is done to a local file,
+            // it will be downloaded from the remote first.
+            QCOMPARE(conflictMap.size(), 0);
+        } else {
+            auto local = fakeFolder.currentLocalState();
+            auto remote = fakeFolder.currentRemoteState();
+            QCOMPARE(local, remote);
 
-        auto a1FileId = fakeFolder.remoteModifier().find("A/a1")->fileId;
-        auto a2FileId = fakeFolder.remoteModifier().find("A/a2")->fileId;
-        QVERIFY(conflictMap.contains(a1FileId));
-        QVERIFY(conflictMap.contains(a2FileId));
-        QCOMPARE(conflictMap.size(), 2);
-        QCOMPARE(Utility::conflictFileBaseNameFromPattern(conflictMap[a1FileId].toUtf8()), QByteArray("A/a1"));
+            auto a1FileId = fakeFolder.remoteModifier().find(QStringLiteral("A/a1"))->fileId;
+            auto a2FileId = fakeFolder.remoteModifier().find(QStringLiteral("A/a2"))->fileId;
+            QVERIFY(conflictMap.contains(a1FileId));
+            QVERIFY(conflictMap.contains(a2FileId));
+            QCOMPARE(conflictMap.size(), 2);
+            QCOMPARE(Utility::conflictFileBaseNameFromPattern(conflictMap[a1FileId].toUtf8()), QByteArray("A/a1"));
 
-        // Check that the conflict file contains the username
-        QVERIFY(conflictMap[a1FileId].contains(QString("(conflicted copy %1 ").arg(fakeFolder.syncEngine().account()->davDisplayName())));
+            // Check that the conflict file contains the username
+            QVERIFY(conflictMap[a1FileId].contains(QString::fromLatin1("(conflicted copy %1 ").arg(fakeFolder.syncEngine().account()->davDisplayName())));
 
-        QCOMPARE(remote.find(conflictMap[a1FileId])->contentChar, 'L');
-        QCOMPARE(remote.find("A/a1")->contentChar, 'R');
+            QCOMPARE(remote.find(conflictMap[a1FileId])->contentChar, 'L');
+            QCOMPARE(remote.find(QStringLiteral("A/a1"))->contentChar, 'R');
 
-        QCOMPARE(remote.find(conflictMap[a2FileId])->contentSize, 5);
-        QCOMPARE(remote.find("A/a2")->contentSize, 6);
+            QCOMPARE(remote.find(conflictMap[a2FileId])->contentSize, 5);
+            QCOMPARE(remote.find(QStringLiteral("A/a2"))->contentSize, 6);
+        }
     }
 
     void testSeparateUpload()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.syncEngine().account()->setCapabilities({ { "uploadConflictFiles", true } });
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.account()->setCapabilities({fakeFolder.account()->url(), uploadConflictFilesCapabilities(true)});
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
         QMap<QByteArray, QString> conflictMap;
@@ -153,8 +202,8 @@ private slots:
             if (op == QNetworkAccessManager::PutOperation) {
                 if (request.rawHeader("OC-Conflict") == "1") {
                     auto baseFileId = request.rawHeader("OC-ConflictBaseFileId");
-                    auto components = request.url().toString().split('/');
-                    QString conflictFile = components.mid(components.size() - 2).join('/');
+                    auto components = request.url().toString().split(QLatin1Char('/'));
+                    QString conflictFile = components.mid(components.size() - 2).join(QLatin1Char('/'));
                     conflictMap[baseFileId] = conflictFile;
                     [&] {
                         QVERIFY(!baseFileId.isEmpty());
@@ -169,15 +218,15 @@ private slots:
         // Explicitly add a conflict file to simulate the case where the upload of the
         // file didn't finish in the same sync run that the conflict was created.
         // To do that we need to create a mock conflict record.
-        auto a1FileId = fakeFolder.remoteModifier().find("A/a1")->fileId;
-        QString conflictName = QLatin1String("A/a1 (conflicted copy me 1234)");
-        fakeFolder.localModifier().insert(conflictName, 64, 'L');
+        auto a1FileId = fakeFolder.remoteModifier().find(QStringLiteral("A/a1"))->fileId;
+        QString conflictName = QStringLiteral("A/a1 (conflicted copy me 1234)");
+        fakeFolder.localModifier().insert(conflictName, FileModifier::DefaultFileSize, 'L');
         ConflictRecord conflictRecord;
         conflictRecord.path = conflictName.toUtf8();
         conflictRecord.baseFileId = a1FileId;
         conflictRecord.initialBasePath = "A/a1";
         fakeFolder.syncJournal().setConflictRecord(conflictRecord);
-        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         QCOMPARE(conflictMap.size(), 1);
         QCOMPARE(conflictMap[a1FileId], conflictName);
@@ -186,16 +235,16 @@ private slots:
 
         // Now the user can locally alter the conflict file and it will be uploaded
         // as usual.
-        fakeFolder.localModifier().setContents(conflictName, 'P');
-        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.localModifier().setContents(conflictName, FileModifier::DefaultFileSize + 1, 'P'); // make sure the file sizes are different
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(conflictMap.size(), 1);
         QCOMPARE(conflictMap[a1FileId], conflictName);
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         conflictMap.clear();
 
         // Similarly, remote modifications of conflict files get propagated downwards
-        fakeFolder.remoteModifier().setContents(conflictName, 'Q');
-        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.remoteModifier().setContents(conflictName, FileModifier::DefaultFileSize + 1, 'Q'); // make sure the file sizes are different
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         QVERIFY(conflictMap.isEmpty());
 
@@ -204,34 +253,37 @@ private slots:
         fakeFolder.remoteModifier().appendByte(conflictName);
         fakeFolder.remoteModifier().appendByte(conflictName);
         fakeFolder.localModifier().appendByte(conflictName);
-        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         QCOMPARE(conflictMap.size(), 1);
         QVERIFY(conflictMap.contains(a1ConflictFileId));
-        QCOMPARE(fakeFolder.currentRemoteState().find(conflictName)->contentSize, 66);
-        QCOMPARE(fakeFolder.currentRemoteState().find(conflictMap[a1ConflictFileId])->contentSize, 65);
+        QCOMPARE(fakeFolder.currentRemoteState().find(conflictName)->contentSize, FileModifier::DefaultFileSize + 3);
+        QCOMPARE(fakeFolder.currentRemoteState().find(conflictMap[a1ConflictFileId])->contentSize, FileModifier::DefaultFileSize + 2);
         conflictMap.clear();
     }
 
     // What happens if we download a conflict file? Is the metadata set up correctly?
     void testDownloadingConflictFile()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.syncEngine().account()->setCapabilities({ { "uploadConflictFiles", true } });
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.account()->setCapabilities({fakeFolder.account()->url(), uploadConflictFilesCapabilities(true)});
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
         // With no headers from the server
-        fakeFolder.remoteModifier().insert("A/a1 (conflicted copy 1234)");
-        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.remoteModifier().insert(QStringLiteral("A/a1 (conflicted copy 1234)"));
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         auto conflictRecord = fakeFolder.syncJournal().conflictRecord("A/a1 (conflicted copy 1234)");
         QVERIFY(conflictRecord.isValid());
-        QCOMPARE(conflictRecord.baseFileId, fakeFolder.remoteModifier().find("A/a1")->fileId);
+        QCOMPARE(conflictRecord.baseFileId, fakeFolder.remoteModifier().find(QStringLiteral("A/a1"))->fileId);
         QCOMPARE(conflictRecord.initialBasePath, QByteArray("A/a1"));
 
         // Now with server headers
         QObject parent;
-        auto a2FileId = fakeFolder.remoteModifier().find("A/a2")->fileId;
+        auto a2FileId = fakeFolder.remoteModifier().find(QStringLiteral("A/a2"))->fileId;
         fakeFolder.setServerOverride([&](QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *) -> QNetworkReply * {
             if (op == QNetworkAccessManager::GetOperation) {
                 auto reply = new FakeGetReply(fakeFolder.remoteModifier(), op, request, &parent);
@@ -244,22 +296,32 @@ private slots:
             }
             return nullptr;
         });
-        fakeFolder.remoteModifier().insert("A/really-a-conflict"); // doesn't look like a conflict, but headers say it is
-        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.remoteModifier().insert(QStringLiteral("A/really-a-conflict")); // doesn't look like a conflict, but headers say it is
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+
         conflictRecord = fakeFolder.syncJournal().conflictRecord("A/really-a-conflict");
-        QVERIFY(conflictRecord.isValid());
-        QCOMPARE(conflictRecord.baseFileId, a2FileId);
-        QCOMPARE(conflictRecord.baseModtime, 1234);
-        QCOMPARE(conflictRecord.baseEtag, QByteArray("etag"));
-        QCOMPARE(conflictRecord.initialBasePath, QByteArray("A/original"));
+
+        if (filesAreDehydrated) {
+            // A placeholder for the conflicting file is created, but no actual GET request is made, so there should be no conflict record
+            QVERIFY(!conflictRecord.isValid());
+        } else {
+            QVERIFY(conflictRecord.isValid());
+            QCOMPARE(conflictRecord.baseFileId, a2FileId);
+            QCOMPARE(conflictRecord.baseModtime, 1234);
+            QCOMPARE(conflictRecord.baseEtag, QByteArray("etag"));
+            QCOMPARE(conflictRecord.initialBasePath, QByteArray("A/original"));
+        }
     }
 
     // Check that conflict records are removed when the file is gone
     void testConflictRecordRemoval1()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.syncEngine().account()->setCapabilities({ { "uploadConflictFiles", true } });
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.account()->setCapabilities({fakeFolder.account()->url(), uploadConflictFilesCapabilities(true)});
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
         // Make conflict records
@@ -270,14 +332,14 @@ private slots:
         fakeFolder.syncJournal().setConflictRecord(conflictRecord);
 
         // A nothing-to-sync keeps them alive
-        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         QVERIFY(fakeFolder.syncJournal().conflictRecord("A/a1").isValid());
         QVERIFY(fakeFolder.syncJournal().conflictRecord("A/a2").isValid());
 
         // When the file is removed, the record is removed too
-        fakeFolder.localModifier().remove("A/a2");
-        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.localModifier().remove(QStringLiteral("A/a2"));
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
         QVERIFY(fakeFolder.syncJournal().conflictRecord("A/a1").isValid());
         QVERIFY(!fakeFolder.syncJournal().conflictRecord("A/a2").isValid());
@@ -286,39 +348,48 @@ private slots:
     // Same test, but with uploadConflictFiles == false
     void testConflictRecordRemoval2()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.syncEngine().account()->setCapabilities({ { "uploadConflictFiles", false } });
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.account()->setCapabilities({fakeFolder.account()->url(), uploadConflictFilesCapabilities(false)});
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
         // Create two conflicts
-        fakeFolder.localModifier().appendByte("A/a1");
-        fakeFolder.localModifier().appendByte("A/a1");
-        fakeFolder.remoteModifier().appendByte("A/a1");
-        fakeFolder.localModifier().appendByte("A/a2");
-        fakeFolder.localModifier().appendByte("A/a2");
-        fakeFolder.remoteModifier().appendByte("A/a2");
-        QVERIFY(fakeFolder.syncOnce());
+        fakeFolder.localModifier().appendByte(QStringLiteral("A/a1"));
+        fakeFolder.localModifier().appendByte(QStringLiteral("A/a1"));
+        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a1"));
+        fakeFolder.localModifier().appendByte(QStringLiteral("A/a2"));
+        fakeFolder.localModifier().appendByte(QStringLiteral("A/a2"));
+        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a2"));
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
 
-        const auto &conflicts = findConflicts(fakeFolder.currentLocalState().children["A"]);
-        QByteArray a1conflict;
-        QByteArray a2conflict;
-        for (const auto & conflict : conflicts) {
-            if (conflict.contains("a1"))
-                a1conflict = conflict.toUtf8();
-            if (conflict.contains("a2"))
-                a2conflict = conflict.toUtf8();
+        const auto &conflicts = findConflicts(fakeFolder.currentLocalState().children[QStringLiteral("A")]);
+        if (filesAreDehydrated) {
+            // There should be no conflicts: before a modification is done to a local file,
+            // it will be downloaded from the remote first.
+            QCOMPARE(conflicts.size(), 0);
+        } else {
+            QString a1conflict;
+            QString a2conflict;
+            for (const auto &conflict : conflicts) {
+                if (conflict.contains(QLatin1String("a1")))
+                    a1conflict = conflict;
+                if (conflict.contains(QLatin1String("a2")))
+                    a2conflict = conflict;
+            }
+
+            // A nothing-to-sync keeps them alive
+            QVERIFY(fakeFolder.applyLocalModificationsAndSync());
+            QVERIFY(fakeFolder.syncJournal().conflictRecord(a1conflict.toUtf8()).isValid());
+            QVERIFY(fakeFolder.syncJournal().conflictRecord(a2conflict.toUtf8()).isValid());
+
+            // When the file is removed, the record is removed too
+            fakeFolder.localModifier().remove(a2conflict);
+            QVERIFY(fakeFolder.applyLocalModificationsAndSync());
+            QVERIFY(fakeFolder.syncJournal().conflictRecord(a1conflict.toUtf8()).isValid());
+            QVERIFY(!fakeFolder.syncJournal().conflictRecord(a2conflict.toUtf8()).isValid());
         }
-
-        // A nothing-to-sync keeps them alive
-        QVERIFY(fakeFolder.syncOnce());
-        QVERIFY(fakeFolder.syncJournal().conflictRecord(a1conflict).isValid());
-        QVERIFY(fakeFolder.syncJournal().conflictRecord(a2conflict).isValid());
-
-        // When the file is removed, the record is removed too
-        fakeFolder.localModifier().remove(a2conflict);
-        QVERIFY(fakeFolder.syncOnce());
-        QVERIFY(fakeFolder.syncJournal().conflictRecord(a1conflict).isValid());
-        QVERIFY(!fakeFolder.syncJournal().conflictRecord(a2conflict).isValid());
     }
 
     void testConflictFileBaseName_data()
@@ -403,8 +474,11 @@ private slots:
 
     void testLocalDirRemoteFileConflict()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.syncEngine().account()->setCapabilities({ { "uploadConflictFiles", true } });
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.account()->setCapabilities({fakeFolder.account()->url(), uploadConflictFilesCapabilities(true)});
         ItemCompletedSpy completeSpy(fakeFolder);
 
         auto cleanup = [&]() {
@@ -413,26 +487,26 @@ private slots:
         cleanup();
 
         // 1) a NEW/NEW conflict
-        fakeFolder.localModifier().mkdir("Z");
-        fakeFolder.localModifier().mkdir("Z/subdir");
-        fakeFolder.localModifier().insert("Z/foo");
-        fakeFolder.remoteModifier().insert("Z", 63);
+        fakeFolder.localModifier().mkdir(QStringLiteral("Z"));
+        fakeFolder.localModifier().mkdir(QStringLiteral("Z/subdir"));
+        fakeFolder.localModifier().insert(QStringLiteral("Z/foo"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("Z"), 63_B);
 
         // 2) local file becomes a dir; remote file changes
-        fakeFolder.localModifier().remove("A/a1");
-        fakeFolder.localModifier().mkdir("A/a1");
-        fakeFolder.localModifier().insert("A/a1/bar");
-        fakeFolder.remoteModifier().appendByte("A/a1");
+        fakeFolder.localModifier().remove(QStringLiteral("A/a1"));
+        fakeFolder.localModifier().mkdir(QStringLiteral("A/a1"));
+        fakeFolder.localModifier().insert(QStringLiteral("A/a1/bar"));
+        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a1"));
 
         // 3) local dir gets a new file; remote dir becomes a file
-        fakeFolder.localModifier().insert("B/zzz");
-        fakeFolder.remoteModifier().remove("B");
-        fakeFolder.remoteModifier().insert("B", 31);
+        fakeFolder.localModifier().insert(QStringLiteral("B/zzz"));
+        fakeFolder.remoteModifier().remove(QStringLiteral("B"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("B"), 31_B);
 
-        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
 
         auto conflicts = findConflicts(fakeFolder.currentLocalState());
-        conflicts += findConflicts(fakeFolder.currentLocalState().children["A"]);
+        conflicts += findConflicts(fakeFolder.currentLocalState().children[QStringLiteral("A")]);
         QCOMPARE(conflicts.size(), 3);
         std::sort(conflicts.begin(), conflicts.end());
 
@@ -441,70 +515,90 @@ private slots:
         std::sort(conflictRecords.begin(), conflictRecords.end());
 
         // 1)
-        QVERIFY(itemConflict(completeSpy, "Z"));
-        QCOMPARE(fakeFolder.currentLocalState().find("Z")->contentSize, 63);
-        QVERIFY(conflicts[2].contains("Z"));
+        QVERIFY(itemConflict(completeSpy, QStringLiteral("Z")));
+        QCOMPARE(fakeFolder.currentLocalState().find(QStringLiteral("Z"))->contentSize, 63);
+        QVERIFY(conflicts[2].contains(QStringLiteral("Z")));
         QCOMPARE(conflicts[2].toUtf8(), conflictRecords[2]);
         QVERIFY(QFileInfo(fakeFolder.localPath() + conflicts[2]).isDir());
-        QVERIFY(QFile::exists(fakeFolder.localPath() + conflicts[2] + "/foo"));
+        QVERIFY(QFile::exists(fakeFolder.localPath() + conflicts[2] + QStringLiteral("/foo")));
 
         // 2)
-        QVERIFY(itemConflict(completeSpy, "A/a1"));
-        QCOMPARE(fakeFolder.currentLocalState().find("A/a1")->contentSize, 5);
-        QVERIFY(conflicts[0].contains("A/a1"));
+        QVERIFY(itemConflict(completeSpy, QStringLiteral("A/a1")));
+        QCOMPARE(fakeFolder.currentLocalState().find(QStringLiteral("A/a1"))->contentSize, 5);
+        QVERIFY(conflicts[0].contains(QStringLiteral("A/a1")));
         QCOMPARE(conflicts[0].toUtf8(), conflictRecords[0]);
         QVERIFY(QFileInfo(fakeFolder.localPath() + conflicts[0]).isDir());
-        QVERIFY(QFile::exists(fakeFolder.localPath() + conflicts[0] + "/bar"));
+        QVERIFY(QFile::exists(fakeFolder.localPath() + conflicts[0] + QStringLiteral("/bar")));
 
         // 3)
-        QVERIFY(itemConflict(completeSpy, "B"));
-        QCOMPARE(fakeFolder.currentLocalState().find("B")->contentSize, 31);
-        QVERIFY(conflicts[1].contains("B"));
+        QVERIFY(itemConflict(completeSpy, QStringLiteral("B")));
+        if (filesAreDehydrated) {
+            QVERIFY(fakeFolder.vfs()->isDehydratedPlaceholder(fakeFolder.localPath() + QStringLiteral("B")));
+        } else {
+            QCOMPARE(fakeFolder.currentLocalState().find(QStringLiteral("B"))->contentSize, 31);
+        }
+        QVERIFY(conflicts[1].contains(QStringLiteral("B")));
         QCOMPARE(conflicts[1].toUtf8(), conflictRecords[1]);
         QVERIFY(QFileInfo(fakeFolder.localPath() + conflicts[1]).isDir());
-        QVERIFY(QFile::exists(fakeFolder.localPath() + conflicts[1] + "/zzz"));
+        QVERIFY(QFile::exists(fakeFolder.localPath() + conflicts[1] + QStringLiteral("/zzz")));
 
         // The contents of the conflict directories will only be uploaded after
         // another sync.
-        QVERIFY(fakeFolder.syncEngine().isAnotherSyncNeeded() == ImmediateFollowUp);
+        QCOMPARE(fakeFolder.syncEngine().isAnotherSyncNeeded(), true);
         cleanup();
-        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
 
         QVERIFY(itemSuccessful(completeSpy, conflicts[0], CSYNC_INSTRUCTION_NEW));
-        QVERIFY(itemSuccessful(completeSpy, conflicts[0] + "/bar", CSYNC_INSTRUCTION_NEW));
+        QVERIFY(itemSuccessful(completeSpy, conflicts[0] + QStringLiteral("/bar"), CSYNC_INSTRUCTION_NEW));
         QVERIFY(itemSuccessful(completeSpy, conflicts[1], CSYNC_INSTRUCTION_NEW));
-        QVERIFY(itemSuccessful(completeSpy, conflicts[1] + "/zzz", CSYNC_INSTRUCTION_NEW));
+        QVERIFY(itemSuccessful(completeSpy, conflicts[1] + QStringLiteral("/zzz"), CSYNC_INSTRUCTION_NEW));
         QVERIFY(itemSuccessful(completeSpy, conflicts[2], CSYNC_INSTRUCTION_NEW));
-        QVERIFY(itemSuccessful(completeSpy, conflicts[2] + "/foo", CSYNC_INSTRUCTION_NEW));
+        QVERIFY(itemSuccessful(completeSpy, conflicts[2] + QStringLiteral("/foo"), CSYNC_INSTRUCTION_NEW));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
     void testLocalFileRemoteDirConflict()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.syncEngine().account()->setCapabilities({ { "uploadConflictFiles", true } });
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.account()->setCapabilities({fakeFolder.account()->url(), uploadConflictFilesCapabilities(true)});
         ItemCompletedSpy completeSpy(fakeFolder);
 
         // 1) a NEW/NEW conflict
-        fakeFolder.remoteModifier().mkdir("Z");
-        fakeFolder.remoteModifier().mkdir("Z/subdir");
-        fakeFolder.remoteModifier().insert("Z/foo");
-        fakeFolder.localModifier().insert("Z");
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("Z"));
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("Z/subdir"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("Z/foo"));
+        fakeFolder.localModifier().insert(QStringLiteral("Z"));
 
         // 2) local dir becomes file: remote dir adds file
-        fakeFolder.localModifier().remove("A");
-        fakeFolder.localModifier().insert("A", 63);
-        fakeFolder.remoteModifier().insert("A/bar");
+        fakeFolder.localModifier().remove(QStringLiteral("A"));
+        fakeFolder.localModifier().insert(QStringLiteral("A"), 63_B);
+        fakeFolder.remoteModifier().insert(QStringLiteral("A/bar"));
 
         // 3) local file changes; remote file becomes dir
-        fakeFolder.localModifier().appendByte("B/b1");
-        fakeFolder.remoteModifier().remove("B/b1");
-        fakeFolder.remoteModifier().mkdir("B/b1");
-        fakeFolder.remoteModifier().insert("B/b1/zzz");
+        fakeFolder.localModifier().appendByte(QStringLiteral("B/b1"));
+        fakeFolder.remoteModifier().remove(QStringLiteral("B/b1"));
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("B/b1"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("B/b1/zzz"));
 
-        QVERIFY(fakeFolder.syncOnce());
+        if (filesAreDehydrated) {
+            // the dehydrating the placeholder failed as the metadata is out of sync
+            QSignalSpy spy(fakeFolder.vfs().get(), &Vfs::needSync);
+            QVERIFY(!fakeFolder.applyLocalModificationsAndSync());
+            QVERIFY(spy.count() == 1);
+            QVERIFY(fakeFolder.syncOnce());
+            // reapply change and try again
+            fakeFolder.localModifier().appendByte(QStringLiteral("B/b1"));
+            // writing to a file fails!
+            QVERIFY(!fakeFolder.applyLocalModificationsAndSync());
+            // TODO: check error type
+            return;
+        }
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
         auto conflicts = findConflicts(fakeFolder.currentLocalState());
-        conflicts += findConflicts(fakeFolder.currentLocalState().children["B"]);
+        conflicts += findConflicts(fakeFolder.currentLocalState().children[QStringLiteral("B")]);
         QCOMPARE(conflicts.size(), 3);
         std::sort(conflicts.begin(), conflicts.end());
 
@@ -513,18 +607,18 @@ private slots:
         std::sort(conflictRecords.begin(), conflictRecords.end());
 
         // 1)
-        QVERIFY(itemConflict(completeSpy, "Z"));
-        QVERIFY(conflicts[2].contains("Z"));
+        QVERIFY(itemConflict(completeSpy, QStringLiteral("Z")));
+        QVERIFY(conflicts[2].contains(QStringLiteral("Z")));
         QCOMPARE(conflicts[2].toUtf8(), conflictRecords[2]);
 
         // 2)
-        QVERIFY(itemConflict(completeSpy, "A"));
-        QVERIFY(conflicts[0].contains("A"));
+        QVERIFY(itemConflict(completeSpy, QStringLiteral("A")));
+        QVERIFY(conflicts[0].contains(QStringLiteral("A")));
         QCOMPARE(conflicts[0].toUtf8(), conflictRecords[0]);
 
         // 3)
-        QVERIFY(itemConflict(completeSpy, "B/b1"));
-        QVERIFY(conflicts[1].contains("B/b1"));
+        QVERIFY(itemConflict(completeSpy, QStringLiteral("B/b1")));
+        QVERIFY(conflicts[1].contains(QStringLiteral("B/b1")));
         QCOMPARE(conflicts[1].toUtf8(), conflictRecords[1]);
 
         // Also verifies that conflicts were uploaded
@@ -533,31 +627,34 @@ private slots:
 
     void testTypeConflictWithMove()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
         ItemCompletedSpy completeSpy(fakeFolder);
 
         // the remote becomes a file, but a file inside the dir has moved away!
-        fakeFolder.remoteModifier().remove("A");
-        fakeFolder.remoteModifier().insert("A");
-        fakeFolder.localModifier().rename("A/a1", "a1");
+        fakeFolder.remoteModifier().remove(QStringLiteral("A"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("A"));
+        fakeFolder.localModifier().rename(QStringLiteral("A/a1"), QStringLiteral("a1"));
 
         // same, but with a new file inside the dir locally
-        fakeFolder.remoteModifier().remove("B");
-        fakeFolder.remoteModifier().insert("B");
-        fakeFolder.localModifier().rename("B/b1", "b1");
-        fakeFolder.localModifier().insert("B/new");
+        fakeFolder.remoteModifier().remove(QStringLiteral("B"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("B"));
+        fakeFolder.localModifier().rename(QStringLiteral("B/b1"), QStringLiteral("b1"));
+        fakeFolder.localModifier().insert(QStringLiteral("B/new"));
 
-        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
 
-        QVERIFY(itemSuccessful(completeSpy, "A", CSYNC_INSTRUCTION_TYPE_CHANGE));
-        QVERIFY(itemConflict(completeSpy, "B"));
+        QVERIFY(itemSuccessful(completeSpy, QStringLiteral("A"), CSYNC_INSTRUCTION_TYPE_CHANGE));
+        QVERIFY(itemConflict(completeSpy, QStringLiteral("B")));
 
         auto conflicts = findConflicts(fakeFolder.currentLocalState());
         std::sort(conflicts.begin(), conflicts.end());
         QVERIFY(conflicts.size() == 2);
-        QVERIFY(conflicts[0].contains("A (conflicted copy"));
-        QVERIFY(conflicts[1].contains("B (conflicted copy"));
-        for (const auto &conflict : qAsConst(conflicts))
+        QVERIFY(conflicts[0].contains(QStringLiteral("A (conflicted copy")));
+        QVERIFY(conflicts[1].contains(QStringLiteral("B (conflicted copy")));
+        for (const auto &conflict : std::as_const(conflicts))
             QDir(fakeFolder.localPath() + conflict).removeRecursively();
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
 
@@ -566,65 +663,95 @@ private slots:
 
     void testTypeChange()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
         ItemCompletedSpy completeSpy(fakeFolder);
 
         // dir becomes file
-        fakeFolder.remoteModifier().remove("A");
-        fakeFolder.remoteModifier().insert("A");
-        fakeFolder.localModifier().remove("B");
-        fakeFolder.localModifier().insert("B");
+        fakeFolder.remoteModifier().remove(QStringLiteral("A"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("A"));
+        fakeFolder.localModifier().remove(QStringLiteral("B"));
+        fakeFolder.localModifier().insert(QStringLiteral("B"));
 
         // file becomes dir
-        fakeFolder.remoteModifier().remove("C/c1");
-        fakeFolder.remoteModifier().mkdir("C/c1");
-        fakeFolder.remoteModifier().insert("C/c1/foo");
-        fakeFolder.localModifier().remove("C/c2");
-        fakeFolder.localModifier().mkdir("C/c2");
-        fakeFolder.localModifier().insert("C/c2/bar");
+        fakeFolder.remoteModifier().remove(QStringLiteral("C/c1"));
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("C/c1"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("C/c1/foo"));
+        fakeFolder.localModifier().remove(QStringLiteral("C/c2"));
+        fakeFolder.localModifier().mkdir(QStringLiteral("C/c2"));
+        fakeFolder.localModifier().insert(QStringLiteral("C/c2/bar"));
 
-        QVERIFY(fakeFolder.syncOnce());
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
 
-        QVERIFY(itemSuccessful(completeSpy, "A", CSYNC_INSTRUCTION_TYPE_CHANGE));
-        QVERIFY(itemSuccessful(completeSpy, "B", CSYNC_INSTRUCTION_TYPE_CHANGE));
-        QVERIFY(itemSuccessful(completeSpy, "C/c1", CSYNC_INSTRUCTION_TYPE_CHANGE));
-        QVERIFY(itemSuccessful(completeSpy, "C/c2", CSYNC_INSTRUCTION_TYPE_CHANGE));
+        QVERIFY(itemSuccessful(completeSpy, QStringLiteral("A"), CSYNC_INSTRUCTION_TYPE_CHANGE));
+        QVERIFY(itemSuccessful(completeSpy, QStringLiteral("B"), CSYNC_INSTRUCTION_TYPE_CHANGE));
+        QVERIFY(itemSuccessful(completeSpy, QStringLiteral("C/c1"), CSYNC_INSTRUCTION_TYPE_CHANGE));
+        QVERIFY(itemSuccessful(completeSpy, QStringLiteral("C/c2"), CSYNC_INSTRUCTION_TYPE_CHANGE));
 
         // A becomes a conflict because we don't delete folders with files
         // inside of them!
         const auto &conflicts = findConflicts(fakeFolder.currentLocalState());
         QVERIFY(conflicts.size() == 1);
-        QVERIFY(conflicts[0].contains("A (conflicted copy"));
-        for (const auto &conflict : conflicts)
+        QVERIFY(conflicts[0].contains(QStringLiteral("A (conflicted copy")));
+        for (const auto &conflict : conflicts) {
             QDir(fakeFolder.localPath() + conflict).removeRecursively();
+        }
 
-        QVERIFY(fakeFolder.syncEngine().isAnotherSyncNeeded() == ImmediateFollowUp);
-        QVERIFY(fakeFolder.syncOnce());
+        QCOMPARE(fakeFolder.syncEngine().isAnotherSyncNeeded(), true);
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
+        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+    }
+
+
+    void testTypeChangeEmptyFolderToFile()
+    {
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
+
+        FakeFolder fakeFolder({}, vfsMode, filesAreDehydrated);
+
+        fakeFolder.remoteModifier().mkdir(QStringLiteral("TestFolder"));
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
+
+        ItemCompletedSpy completeSpy(fakeFolder);
+        fakeFolder.remoteModifier().remove(QStringLiteral("TestFolder"));
+        fakeFolder.remoteModifier().insert(QStringLiteral("TestFolder"));
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
+
+        // TestFolder should now be a file, if we are using placeholders, this file must not be hydrated
+        if (filesAreDehydrated) {
+            QVERIFY(fakeFolder.vfs()->isDehydratedPlaceholder(fakeFolder.localPath() + QStringLiteral("TestFolder")));
+        }
+        QVERIFY(itemSuccessful(completeSpy, QStringLiteral("TestFolder"), CSYNC_INSTRUCTION_TYPE_CHANGE));
         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
     }
 
     // Test what happens if we remove entries both on the server, and locally
     void testRemoveRemove()
     {
-        FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
-        fakeFolder.remoteModifier().remove("A");
-        fakeFolder.localModifier().remove("A");
-        fakeFolder.remoteModifier().remove("B/b1");
-        fakeFolder.localModifier().remove("B/b1");
+        QFETCH_GLOBAL(Vfs::Mode, vfsMode);
+        QFETCH_GLOBAL(bool, filesAreDehydrated);
 
-        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
-        auto expectedState = fakeFolder.currentLocalState();
+        FakeFolder fakeFolder(FileInfo::A12_B12_C12_S12(), vfsMode, filesAreDehydrated);
+        fakeFolder.remoteModifier().remove(QStringLiteral("A"));
+        fakeFolder.localModifier().remove(QStringLiteral("A"));
+        fakeFolder.remoteModifier().remove(QStringLiteral("B/b1"));
+        fakeFolder.localModifier().remove(QStringLiteral("B/b1"));
 
-        QVERIFY(fakeFolder.syncOnce());
+        auto expectedState = fakeFolder.currentRemoteState();
+
+        QVERIFY(fakeFolder.applyLocalModificationsAndSync());
 
         QCOMPARE(fakeFolder.currentLocalState(), expectedState);
         QCOMPARE(fakeFolder.currentRemoteState(), expectedState);
 
-        QVERIFY(dbRecord(fakeFolder, "B/b2").isValid());
+        QVERIFY(dbRecord(fakeFolder, QStringLiteral("B/b2")).isValid());
 
-        QVERIFY(!dbRecord(fakeFolder, "B/b1").isValid());
-        QVERIFY(!dbRecord(fakeFolder, "A/a1").isValid());
-        QVERIFY(!dbRecord(fakeFolder, "A").isValid());
+        QVERIFY(!dbRecord(fakeFolder, QStringLiteral("B/b1")).isValid());
+        QVERIFY(!dbRecord(fakeFolder, QStringLiteral("A/a1")).isValid());
+        QVERIFY(!dbRecord(fakeFolder, QStringLiteral("A")).isValid());
     }
 };
 

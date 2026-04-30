@@ -26,23 +26,18 @@ class MoveJob : public AbstractNetworkJob
 {
     Q_OBJECT
     const QString _destination;
-    const QUrl _url; // Only used (instead of path) when the constructor taking an URL is used
-    QMap<QByteArray, QByteArray> _extraHeaders;
+    HeaderMap _extraHeaders;
 
 public:
-    explicit MoveJob(AccountPtr account, const QString &path, const QString &destination, QObject *parent = nullptr);
-    explicit MoveJob(AccountPtr account, const QUrl &url, const QString &destination,
-        QMap<QByteArray, QByteArray> _extraHeaders, QObject *parent = nullptr);
+    explicit MoveJob(AccountPtr account, const QUrl &url, const QString &path, const QString &destination,
+        const HeaderMap &_extraHeaders, QObject *parent = nullptr);
 
     void start() override;
-    bool finished() override;
-
-signals:
-    void finishedSignal();
+    void finished() override;
 };
 
 /**
- * @brief The PropagateRemoteMove class
+ * @brief Propagate a local move (or rename) to the server
  * @ingroup libsync
  */
 class PropagateRemoteMove : public PropagateItemJob
@@ -64,7 +59,7 @@ public:
      */
     static bool adjustSelectiveSync(SyncJournalDb *journal, const QString &from, const QString &to);
 
-private slots:
+private Q_SLOTS:
     void slotMoveJobFinished();
     void finalize();
 };

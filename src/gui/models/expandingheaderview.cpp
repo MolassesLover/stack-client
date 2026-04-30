@@ -17,9 +17,7 @@
 #include "configfile.h"
 
 #include <QApplication>
-#include <QDebug>
 #include <QMenu>
-#include <QScopedValueRollback>
 
 using namespace OCC;
 
@@ -29,16 +27,19 @@ ExpandingHeaderView::ExpandingHeaderView(const QString &objectName, QWidget *par
     setSectionsClickable(true);
     setHighlightSections(true);
 
-    connect(this, &QHeaderView::sectionCountChanged, this, &ExpandingHeaderView::resizeColumns);
+    connect(this, &QHeaderView::sectionCountChanged, this, [this] { resizeColumns(false); });
 
     setObjectName(objectName);
     ConfigFile cfg;
-    cfg.restoreGeometryHeader(this);
+    if (!cfg.restoreGeometryHeader(this)) {
+        _requiresReset = true;
+    }
+}
 
-    connect(qApp, &QApplication::aboutToQuit, this, [this] {
-        ConfigFile cfg;
-        cfg.saveGeometryHeader(this);
-    });
+ExpandingHeaderView::~ExpandingHeaderView()
+{
+    ConfigFile cfg;
+    cfg.saveGeometryHeader(this);
 }
 
 int ExpandingHeaderView::expandingColumn() const
@@ -57,16 +58,39 @@ void ExpandingHeaderView::resizeEvent(QResizeEvent *event)
     resizeColumns();
 }
 
+bool ExpandingHeaderView::resizeToContent() const
+{
+    return _resizeToContent;
+}
+
+void ExpandingHeaderView::setResizeToContent(bool newResizeToContent)
+{
+    _resizeToContent = newResizeToContent;
+}
+
 void ExpandingHeaderView::resizeColumns(bool reset)
 {
     int availableWidth = width();
     const auto defaultSize = defaultSectionSize();
+    if (_requiresReset && _resizeToContent) {
+        // wee need some rows to adjust to the content
+        if (model()->rowCount() == 0) {
+            return;
+        }
+        reset = true;
+    }
+    if (reset) {
+        _requiresReset = false;
+        if (_resizeToContent) {
+            resizeSections(QHeaderView::ResizeToContents);
+        }
+    }
     for (int i = 0; i < count(); ++i) {
         if (i == _expandingColumn || isSectionHidden(i)) {
             continue;
         }
         if (reset) {
-            resizeSection(i, defaultSize);
+            resizeSection(i, _resizeToContent ? sectionSize(i) : defaultSize);
         }
         availableWidth -= sectionSize(i);
     }
@@ -75,5 +99,7 @@ void ExpandingHeaderView::resizeColumns(bool reset)
 
 void ExpandingHeaderView::addResetActionToMenu(QMenu *menu)
 {
-    menu->addAction(tr("Reset column sizes"), this, [this] { resizeColumns(true); });
+    menu->addAction(tr("Reset column sizes"), this, [this] {
+        resizeColumns(true);
+    });
 }

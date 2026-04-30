@@ -45,7 +45,7 @@ void PropagateRemoteMkdir::start()
         return slotStartMkcolJob();
     }
 
-    _job = new DeleteJob(propagator()->account(),
+    _job = new DeleteJob(propagator()->account(), propagator()->webDavUrl(),
         propagator()->fullRemotePath(_item->_file),
         this);
     connect(qobject_cast<DeleteJob *>(_job), &DeleteJob::finishedSignal, this, &PropagateRemoteMkdir::slotStartMkcolJob);
@@ -59,8 +59,8 @@ void PropagateRemoteMkdir::slotStartMkcolJob()
 
     qCDebug(lcPropagateRemoteMkdir) << _item->_file;
 
-    _job = new MkColJob(propagator()->account(),
-        propagator()->fullRemotePath(_item->_file),
+    _job = new MkColJob(propagator()->account(), propagator()->webDavUrl(),
+        propagator()->fullRemotePath(_item->_file), {},
         this);
     connect(qobject_cast<MkColJob *>(_job), &MkColJob::finishedWithError, this, &PropagateRemoteMkdir::slotMkcolJobFinished);
     connect(qobject_cast<MkColJob *>(_job), &MkColJob::finishedWithoutError, this, &PropagateRemoteMkdir::slotMkcolJobFinished);
@@ -69,11 +69,11 @@ void PropagateRemoteMkdir::slotStartMkcolJob()
 
 void PropagateRemoteMkdir::abort(PropagatorJob::AbortType abortType)
 {
-    if (_job && _job->reply())
-        _job->reply()->abort();
-
+    if (_job) {
+        _job->abort();
+    }
     if (abortType == AbortType::Asynchronous) {
-        emit abortFinished();
+        Q_EMIT abortFinished();
     }
 }
 
@@ -114,14 +114,14 @@ void PropagateRemoteMkdir::slotMkcolJobFinished()
     _item->_fileId = _job->reply()->rawHeader("OC-FileId");
 
     propagator()->_activeJobList.append(this);
-    auto propfindJob = new PropfindJob(_job->account(), _job->path(), this);
+    auto propfindJob = new PropfindJob(_job->account(), _job->baseUrl(), _job->path(), PropfindJob::Depth::Zero, this);
     propfindJob->setProperties({"http://owncloud.org/ns:permissions"});
-    connect(propfindJob, &PropfindJob::result, this, [this](const QMap<QString, QString> &result) {
+    connect(propfindJob, &PropfindJob::directoryListingIterated, this, [this](const QString &, const QMap<QString, QString> &result) {
         propagator()->_activeJobList.removeOne(this);
         _item->_remotePerm = RemotePermissions::fromServerString(result.value(QStringLiteral("permissions")));
         success();
     });
-    connect(propfindJob, &PropfindJob::finishedWithError, this, [this]{
+    connect(propfindJob, &PropfindJob::finishedWithError, this, [this] {
         // ignore the PROPFIND error
         propagator()->_activeJobList.removeOne(this);
         done(SyncFileItem::NormalError);
@@ -176,8 +176,6 @@ void PropagateRemoteMkdir::retryUpdateMetadata(std::chrono::steady_clock::time_p
                     retryUpdateMetadata(start, item);
                 });
                 return;
-            case Vfs::ConvertToPlaceholderResult::Error:
-                Q_UNREACHABLE();
             }
         } else {
             done(SyncFileItem::FatalError, result.error());

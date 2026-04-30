@@ -45,7 +45,7 @@ public:
     explicit SqlDatabase();
     ~SqlDatabase();
 
-    bool isOpen();
+    bool isOpen() const;
     bool openOrCreateReadWrite(const QString &filename);
     bool openReadOnly(const QString &filename);
     bool transaction();
@@ -133,18 +133,20 @@ public:
     };
     NextResult next();
 
-    template<class T, typename std::enable_if<std::is_enum<T>::value, int>::type = 0>
+    template <class T>
     void bindValue(int pos, const T &value)
     {
-        qCDebug(lcSql) << "SQL bind" << pos << value;
-        bindValueInternal(pos, static_cast<int>(value));
-    }
-
-    template<class T, typename std::enable_if<!std::is_enum<T>::value, int>::type = 0>
-    void bindValue(int pos, const T &value)
-    {
-        qCDebug(lcSql) << "SQL bind" << pos << value;
-        bindValueInternal(pos, value);
+        const auto converted = convertValue(value);
+        if (lcSql().isDebugEnabled() && !_boundValues.isEmpty()) {
+            QString sqlValue;
+            auto stream = QDebug(&sqlValue).noquote().nospace() << '\'' << value;
+            if (typeid(converted) != typeid(value)) {
+                stream << " [" << converted << ']';
+            }
+            stream << '\'';
+            _boundValues[pos - 1].value = sqlValue;
+        }
+        bindValueInternal(pos, converted);
     }
 
     const QByteArray &lastQuery() const;
@@ -152,6 +154,18 @@ public:
     void reset_and_clear_bindings();
 
 private:
+    template <class T, typename std::enable_if<std::is_enum<T>::value, int>::type = 0>
+    auto convertValue(const T &value)
+    {
+        return static_cast<int>(value);
+    }
+
+    template <class T, typename std::enable_if<!std::is_enum<T>::value, int>::type = 0>
+    auto convertValue(const T &value)
+    {
+        return value;
+    }
+
     void bindValueInternal(int pos, const QVariant &value);
     void finish();
 
@@ -161,6 +175,12 @@ private:
     QString _error;
     int _errId;
     QByteArray _sql;
+    struct Binding
+    {
+        QString name;
+        QString value;
+    };
+    QVector<Binding> _boundValues;
 
     friend class SqlDatabase;
     friend class PreparedSqlQueryManager;

@@ -21,17 +21,17 @@ class TestSyncJournalDB : public QObject
 
 public:
     TestSyncJournalDB()
-        : _db((_tempDir.path() + "/sync.db"))
+        : _db((_tempDir.path() + QStringLiteral("/sync.db")))
     {
         QVERIFY(_tempDir.isValid());
     }
 
-    qint64 dropMsecs(QDateTime time)
+    qint64 dropMsecs(const QDateTime &time)
     {
         return Utility::qDateTimeToTime_t(time);
     }
 
-private slots:
+private Q_SLOTS:
 
     void initTestCase()
     {
@@ -67,8 +67,8 @@ private slots:
         QVERIFY(storedRecord == record);
 
         // Update checksum
-        record._checksumHeader = "Adler32:newchecksum";
-        _db.updateFileRecordChecksum("foo", "newchecksum", "Adler32");
+        record._checksumHeader = "ADLER32:newchecksum";
+        _db.updateFileRecordChecksum(QStringLiteral("foo"), "newchecksum", CheckSums::fromByteArray("Adler32"));
         QVERIFY(_db.getFileRecord(QByteArrayLiteral("foo"), &storedRecord));
         QVERIFY(storedRecord == record);
 
@@ -85,7 +85,7 @@ private slots:
         QVERIFY(_db.getFileRecord(QByteArrayLiteral("foo"), &storedRecord));
         QVERIFY(storedRecord == record);
 
-        QVERIFY(_db.deleteFileRecord("foo"));
+        QVERIFY(_db.deleteFileRecord(QStringLiteral("foo")));
         QVERIFY(_db.getFileRecord(QByteArrayLiteral("foo"), &record));
         QVERIFY(!record.isValid());
     }
@@ -103,9 +103,9 @@ private slots:
 
             SyncJournalFileRecord storedRecord;
             QVERIFY(_db.getFileRecord(QByteArrayLiteral("foo-checksum"), &storedRecord));
-            QVERIFY(storedRecord._path == record._path);
-            QVERIFY(storedRecord._remotePerm == record._remotePerm);
-            QVERIFY(storedRecord._checksumHeader == record._checksumHeader);
+            QCOMPARE(storedRecord._path, record._path);
+            QCOMPARE(storedRecord._remotePerm, record._remotePerm);
+            QCOMPARE(storedRecord._checksumHeader, record._checksumHeader);
 
             // qDebug()<< "OOOOO " << storedRecord._modtime.toTime_t() << record._modtime.toTime_t();
 
@@ -131,27 +131,27 @@ private slots:
     void testDownloadInfo()
     {
         typedef SyncJournalDb::DownloadInfo Info;
-        Info record = _db.getDownloadInfo("nonexistant");
+        Info record = _db.getDownloadInfo(QStringLiteral("nonexistant"));
         QVERIFY(!record._valid);
 
         record._errorCount = 5;
         record._etag = "ABCDEF";
         record._valid = true;
-        record._tmpfile = "/tmp/foo";
-        _db.setDownloadInfo("foo", record);
+        record._tmpfile = QStringLiteral("/tmp/foo");
+        _db.setDownloadInfo(QStringLiteral("foo"), record);
 
-        Info storedRecord = _db.getDownloadInfo("foo");
+        Info storedRecord = _db.getDownloadInfo(QStringLiteral("foo"));
         QVERIFY(storedRecord == record);
 
-        _db.setDownloadInfo("foo", Info());
-        Info wipedRecord = _db.getDownloadInfo("foo");
+        _db.setDownloadInfo(QStringLiteral("foo"), Info());
+        Info wipedRecord = _db.getDownloadInfo(QStringLiteral("foo"));
         QVERIFY(!wipedRecord._valid);
     }
 
     void testUploadInfo()
     {
         typedef SyncJournalDb::UploadInfo Info;
-        Info record = _db.getUploadInfo("nonexistant");
+        Info record = _db.getUploadInfo(QStringLiteral("nonexistant"));
         QVERIFY(!record._valid);
 
         record._errorCount = 5;
@@ -160,13 +160,13 @@ private slots:
         record._size = 12894789147;
         record._modtime = dropMsecs(QDateTime::currentDateTime());
         record._valid = true;
-        _db.setUploadInfo("foo", record);
+        _db.setUploadInfo(QStringLiteral("foo"), record);
 
-        Info storedRecord = _db.getUploadInfo("foo");
+        Info storedRecord = _db.getUploadInfo(QStringLiteral("foo"));
         QVERIFY(storedRecord == record);
 
-        _db.setUploadInfo("foo", Info());
-        Info wipedRecord = _db.getUploadInfo("foo");
+        _db.setUploadInfo(QStringLiteral("foo"), Info());
+        Info wipedRecord = _db.getUploadInfo(QStringLiteral("foo"));
         QVERIFY(!wipedRecord._valid);
     }
 
@@ -281,12 +281,12 @@ private slots:
             << "foo bla bar/file"
             << "fo_"
             << "fo_/file";
-        for (const auto &elem : qAsConst(elements))
+        for (const auto &elem : std::as_const(elements))
             makeEntry(elem);
 
         auto checkElements = [&]() {
             bool ok = true;
-            for (const auto &elem : qAsConst(elements)) {
+            for (const auto &elem : std::as_const(elements)) {
                 SyncJournalFileRecord record;
                 _db.getFileRecord(elem, &record);
                 if (!record.isValid()) {
@@ -297,17 +297,17 @@ private slots:
             return ok;
         };
 
-        _db.deleteFileRecord("moo", true);
+        _db.deleteFileRecord(QStringLiteral("moo"), true);
         elements.removeAll("moo");
         elements.removeAll("moo/file");
         QVERIFY(checkElements());
 
-        _db.deleteFileRecord("fo_", true);
+        _db.deleteFileRecord(QStringLiteral("fo_"), true);
         elements.removeAll("fo_");
         elements.removeAll("fo_/file");
         QVERIFY(checkElements());
 
-        _db.deleteFileRecord("foo%bar", true);
+        _db.deleteFileRecord(QStringLiteral("foo%bar"), true);
         elements.removeAll("foo%bar");
         QVERIFY(checkElements());
     }

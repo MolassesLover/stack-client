@@ -12,15 +12,20 @@
  * for more details.
  */
 
-#ifndef CONNECTIONVALIDATOR_H
-#define CONNECTIONVALIDATOR_H
+#pragma once
 
-#include "owncloudlib.h"
+#include "gui/owncloudguilib.h"
+
+#include "common/chronoelapsedtimer.h"
+#include "gui/guiutility.h"
+#include "libsync/accountfwd.h"
+
+#include <QNetworkReply>
 #include <QObject>
 #include <QStringList>
 #include <QVariantMap>
-#include <QNetworkReply>
-#include "accountfwd.h"
+
+#include <chrono>
 
 namespace OCC {
 
@@ -59,27 +64,30 @@ namespace OCC {
   +---------------------------+
   |
   +-> checkServerCapabilities
-        JsonApiJob (cloud/capabilities)
-        |
-        +-> slotCapabilitiesRecieved -+
-                                      |
-  +-----------------------------------+
+        JsonApiJob (cloud/capabilities) -> slotCapabilitiesRecieved -+
+                                                                     |
+  +------------------------------------------------------------------+
   |
-  +-> fetchUser
-        PropfindJob
-        |
-        +-> slotUserFetched
-              AvatarJob
-              |
-              +-> slotAvatarImage --> reportResult()
+  +-> fetchUser -+
+                 |
+                 +-> AvatarJob
+                            |
+                            +-> slotAvatarImage --> reportResult()
 
     \endcode
  */
-class ConnectionValidator : public QObject
+class OWNCLOUDGUI_EXPORT ConnectionValidator : public QObject
 {
     Q_OBJECT
 public:
     explicit ConnectionValidator(AccountPtr account, QObject *parent = nullptr);
+
+    enum class ValidationMode {
+        ValidateServer,
+        ValidateAuth,
+        ValidateAuthAndUpdate
+    };
+    Q_ENUM(ValidationMode)
 
     enum Status {
         Undefined,
@@ -92,12 +100,14 @@ public:
         StatusNotFound, // Error retrieving status.php
         ServiceUnavailable, // 503 on authed request
         MaintenanceMode, // maintenance enabled in status.php
-        Timeout // actually also used for other errors on the authed request
+        Timeout, // actually also used for other errors on the authed request
+        ClientUnsupported, // The server blocks us as an unsupported client
+        CaptivePortal, // We're stuck behind a captive portal and (will) get SSL certificate problems
     };
-    Q_ENUM(Status);
+    Q_ENUM(Status)
 
     // How often should the Application ask this object to check for the connection?
-    enum { DefaultCallingIntervalMsec = 62 * 1000 };
+    static constexpr auto DefaultCallingInterval = std::chrono::seconds(62);
 
 
     /** Whether to clear the cookies before we start the CheckServerJob job
@@ -105,48 +115,37 @@ public:
      */
     void setClearCookies(bool clearCookies);
 
-public slots:
+public Q_SLOTS:
     /// Checks the server and the authentication.
-    void checkServer();
-    void checkServerAndUpdate();
+    void checkServer(ConnectionValidator::ValidationMode mode = ConnectionValidator::ValidationMode::ValidateAuthAndUpdate);
+
     void systemProxyLookupDone(const QNetworkProxy &proxy);
 
-signals:
+Q_SIGNALS:
     void connectionResult(ConnectionValidator::Status status, const QStringList &errors);
 
-protected slots:
+    void sslErrors(const QList<QSslError> &errors);
+
+protected Q_SLOTS:
     /// Checks authentication only.
     void checkAuthentication();
     void slotCheckServerAndAuth();
 
     void slotStatusFound(const QUrl &url, const QJsonObject &info);
-    void slotNoStatusFound(QNetworkReply *reply);
 
-    void slotAuthFailed(QNetworkReply *reply);
+    void slotAuthFailed();
     void slotAuthSuccess();
-
-    void slotCapabilitiesRecieved(const QJsonDocument &);
-    void slotUserFetched(const QJsonDocument &);
-#ifndef TOKEN_AUTH_ONLY
-    void slotAvatarImage(const QPixmap &img);
-#endif
 
 private:
     void reportResult(Status status);
-    void checkServerCapabilities();
-    void fetchUser();
-
-    /** Sets the account's server version
-     *
-     * Returns false and reports ServerVersionMismatch for very old servers.
-     */
-    bool setAndCheckServerVersion(const QString &version);
 
     QStringList _errors;
     AccountPtr _account;
-    bool _updateConfig = true;
     bool _clearCookies = false;
+
+    Utility::ChronoElapsedTimer _duration;
+    bool _finished = false;
+
+    ConnectionValidator::ValidationMode _mode = ConnectionValidator::ValidationMode::ValidateAuthAndUpdate;
 };
 }
-
-#endif // CONNECTIONVALIDATOR_H

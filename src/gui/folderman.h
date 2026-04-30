@@ -13,21 +13,27 @@
  */
 
 
-#ifndef FOLDERMAN_H
-#define FOLDERMAN_H
+#pragma once
 
-#include <QObject>
-#include <QQueue>
-#include <QList>
+#include "gui/owncloudguilib.h"
 
 #include "folder.h"
-#include "folderwatcher.h"
+
+#ifdef Q_OS_WIN
 #include "navigationpanehelper.h"
-#include "syncfileitem.h"
+#endif
+
+#include "scheduling/syncscheduler.h"
+
+#include <QList>
+#include <QObject>
+#include <QQueue>
 
 class TestFolderMigration;
 
 namespace OCC {
+
+class FolderMan;
 namespace TestUtils {
     // prototype for test friend
     FolderMan *folderMan();
@@ -66,7 +72,7 @@ private:
  *   (_timeScheduler and slotScheduleFolderByTime())
  *
  * - A folder watcher receives a notification about a file change
- *   (_folderWatchers and Folder::slotWatchedPathChanged())
+ *   (_folderWatchers and Folder::slotWatchedPathsChanged())
  *
  * - The folder etag on the server has changed
  *   (_etagPollTimer)
@@ -78,15 +84,75 @@ private:
  *   (_timeScheduler and slotScheduleFolderByTime()
  *    and Folder::slotSyncFinished())
  */
-class FolderMan : public QObject
+class OWNCLOUDGUI_EXPORT FolderMan : public QObject
 {
     Q_OBJECT
 public:
+    /**
+     * For a new folder, the type guides what kind of checks are done to ensure the new folder is not embedded in an existing one.
+     * Or in case of a space folder, that if the new folder is in a Space sync root, it is the sync root of the same account.
+     */
+    enum class NewFolderType {
+        OC10SyncRoot,
+        SpacesSyncRoot,
+        SpacesFolder,
+    };
+
+    struct SyncConnectionDescription
+    {
+        /***
+-         * The WebDAV URL for the sync connection.
+         */
+        QUrl davUrl;
+
+        /***
+         * The id of the space or empty in case of ownCloud 10.
+         */
+        QString spaceId;
+
+        /***
+         * The local folder used for the sync.
+         */
+        QString localPath;
+
+        /***
+         * The relative remote path
+         */
+        QString remotePath;
+
+        /***
+         * The Space name to display in the list of folders or an empty string.
+         */
+        QString displayName;
+
+        /***
+         * Wether to use virtual files.
+         */
+        bool useVirtualFiles;
+
+        uint32_t priority;
+
+        QSet<QString> selectiveSyncBlackList;
+    };
+
+    static QString suggestSyncFolder(NewFolderType folderType, const QUuid &accountUuid);
+    [[nodiscard]] static bool prepareFolder(const QString &folder);
+
+    static QString checkPathValidityRecursive(const QString &path, FolderMan::NewFolderType folderType, const QUuid &accountUuid);
+
+    static std::unique_ptr<FolderMan> createInstance();
     ~FolderMan() override;
+
+    /**
+     * Helper to access the FolderMan instance
+     * Warning: may be null in unit tests
+     */
+    // TODO: use acces throug ocApp and remove that instance pointer
     static FolderMan *instance();
 
-    int setupFolders();
-    int setupFoldersMigration();
+    /// \returns empty if a downgrade of a folder was detected, otherwise it will return the number
+    ///          of folders that were set up (note: this can be zero when no folders were configured).
+    std::optional<qsizetype> setupFolders();
 
     /** Find folder setting keys that need to be ignored or deleted for being too new.
      *
@@ -105,13 +171,18 @@ public:
      * future configurations (possibly with user confirmation for deletions) and in
      * FolderMan::setupFolders() to know which too-new folder configurations to skip.
      */
-    static void backwardMigrationSettingsKeys(QStringList *deleteKeys, QStringList *ignoreKeys);
-
-    const QMap<QString, Folder *> &map() const;
+    const QVector<Folder *> &folders() const;
 
     /** Adds a folder for an account, ensures the journal is gone and saves it in the settings.
       */
-    Folder *addFolder(AccountState *accountState, const FolderDefinition &folderDefinition);
+    Folder *addFolder(const AccountStatePtr &accountState, const FolderDefinition &folderDefinition);
+
+    /**
+     * Adds a folder for an account. Used to be part of the wizard code base. Constructs the folder definition from the parameters.
+     * In case Wizard::SyncMode::SelectiveSync is used, nullptr is returned.
+     */
+    Folder *addFolderFromWizard(const AccountStatePtr &accountStatePtr, FolderDefinition &&definition, bool useVfs);
+    Folder *addFolderFromFolderWizardResult(const AccountStatePtr &accountStatePtr, const SyncConnectionDescription &config);
 
     /** Removes a folder */
     void removeFolder(Folder *);
@@ -131,14 +202,8 @@ public:
       */
     QStringList findFileInLocalFolders(const QString &relPath, const AccountPtr acc);
 
-    /** Returns the folder by alias or NULL if no folder with the alias exists. */
-    Folder *folder(const QString &);
-
-    /**
-     * Migrate accounts from owncloud < 2.0
-     * Creates a folder for a specific configuration, identified by alias.
-     */
-    Folder *setupFolderFromOldConfigFile(const QString &, AccountState *account);
+    /** Returns the folder by id or NULL if no folder with the id exists. */
+    [[deprecated("directly reference the folder")]] Folder *folder(const QByteArray &id);
 
     /**
      * Ensures that a given directory does not contain a sync journal file.
@@ -146,9 +211,7 @@ public:
      * @returns false if the journal could not be removed, true otherwise.
      */
     static bool ensureJournalGone(const QString &journalDbFile);
-
-    /** Creates a new and empty local directory. */
-    bool startFromScratch(const QString &);
+    static bool ensureFilesystemSupported(const FolderDefinition &folderDefinition);
 
     /// Produce text for use in the tray tooltip
     static QString trayTooltipStatusString(const SyncResult &result, bool paused);
@@ -157,14 +220,10 @@ public:
      * Compute status summarizing multiple folders
      * @return tuple containing folders, status, unresolvedConflicts and lastSyncDone
      */
-    static TrayOverallStatusResult trayOverallStatus(const QList<Folder *> &folders);
-
-    // Escaping of the alias which is used in QSettings AND the file
-    // system, thus need to be escaped.
-    static QString escapeAlias(const QString &);
-    static QString unescapeAlias(const QString &);
+    static TrayOverallStatusResult trayOverallStatus(const QVector<Folder *> &folders);
 
     SocketApi *socketApi();
+
 #ifdef Q_OS_WIN
     NavigationPaneHelper &navigationPaneHelper() { return _navigationPaneHelper; }
 #endif
@@ -175,7 +234,7 @@ public:
      *
      * @returns an empty string if it is allowed, or an error if it is not allowed
      */
-    QString checkPathValidityForNewFolder(const QString &path) const;
+    QString checkPathValidityForNewFolder(const QString &path, NewFolderType folderType, const QUuid &accountUuid) const;
 
     /**
      * Attempts to find a non-existing, acceptable path for creating a new sync folder.
@@ -186,7 +245,7 @@ public:
      * subfolder of ~ would be a good candidate. When that happens \a basePath
      * is returned.
      */
-    QString findGoodPathForNewSyncFolder(const QString &basePath) const;
+    static QString findGoodPathForNewSyncFolder(const QString &basePath, const QString &newFolder, NewFolderType folderType, const QUuid &accountUuid);
 
     /**
      * While ignoring hidden files can theoretically be switched per folder,
@@ -196,21 +255,6 @@ public:
      */
     bool ignoreHiddenFiles() const;
     void setIgnoreHiddenFiles(bool ignore);
-
-    /**
-     * Access to the current queue of scheduled folders.
-     */
-    QQueue<Folder *> scheduleQueue() const;
-
-    /**
-     * Access to the currently syncing folder.
-     *
-     * Note: This is only the folder that's currently syncing *as-scheduled*. There
-     * may be externally-managed syncs such as from placeholder hydrations.
-     *
-     * See also isAnySyncRunning()
-     */
-    Folder *currentSyncFolder() const;
 
     /**
      * Returns true if any folder is currently syncing.
@@ -229,11 +273,8 @@ public:
      */
     void setSyncEnabled(bool);
 
-    /** Queues a folder for syncing. */
-    void scheduleFolder(Folder *);
+    SyncScheduler *scheduler() { return _scheduler; }
 
-    /** Puts a folder in the very front of the queue. */
-    void scheduleFolderNext(Folder *);
 
     /** Queues all folders for syncing. */
     void scheduleAllFolders();
@@ -242,11 +283,14 @@ public:
     void setDirtyNetworkLimits();
 
     /** Whether or not vfs is supported in the location. */
-    bool checkVfsAvailability(const QString &path, Vfs::Mode mode = bestAvailableVfsMode()) const;
+    bool checkVfsAvailability(const QString &path, Vfs::Mode mode = VfsPluginManager::instance().bestAvailableVfsMode()) const;
 
     /** If the folder configuration is no longer supported this will return an error string */
     Result<void, QString> unsupportedConfiguration(const QString &path) const;
-signals:
+
+    [[nodiscard]] bool isSpaceSynced(GraphApi::Space *space) const;
+
+Q_SIGNALS:
     /**
       * signal to indicate a folder has changed its sync state.
       *
@@ -255,28 +299,18 @@ signals:
     void folderSyncStateChange(Folder *);
 
     /**
-     * Indicates when the schedule queue changes.
-     */
-    void scheduleQueueChanged();
-
-    /**
      * Emitted whenever the list of configured folders changes.
      */
-    void folderListChanged(const QMap<QString, Folder *> &);
+    void folderListChanged();
     void folderRemoved(Folder *folder);
 
-public slots:
+public Q_SLOTS:
 
     /**
      * Schedules folders of newly connected accounts, terminates and
      * de-schedules folders of disconnected accounts.
      */
-    void slotAccountStateChanged();
-
-    /**
-     * restart the client as soon as it is possible, ie. no folders syncing.
-     */
-    void slotScheduleAppRestart();
+    void slotIsConnectedChanged();
 
     /**
      * Triggers a sync run once the lock on the given file is removed.
@@ -286,58 +320,30 @@ public slots:
      */
     void slotSyncOnceFileUnlocks(const QString &path, FileSystem::LockMode mode);
 
-    // slot to schedule an ETag job (from Folder only)
-    void slotScheduleETagJob(const QString &alias, RequestEtagJob *job);
+    /// This slot will tell all sync engines to reload the sync options.
+    void slotReloadSyncOptions();
 
-private slots:
+private Q_SLOTS:
     void slotFolderSyncPaused(Folder *, bool paused);
     void slotFolderCanSyncChanged();
     void slotFolderSyncStarted();
     void slotFolderSyncFinished(const SyncResult &);
 
-    void slotRunOneEtagJob();
-    void slotEtagJobDestroyed(QObject *);
-
-    // slot to take the next folder from queue and start syncing.
-    void slotStartScheduledFolderSync();
-    void slotEtagPollTimerTimeout();
-
     void slotRemoveFoldersForAccount(const AccountStatePtr &accountState);
-
-    // Wraps the Folder::syncStateChange() signal into the
-    // FolderMan::folderSyncStateChange(Folder*) signal.
-    void slotForwardFolderSyncStateChange();
 
     void slotServerVersionChanged(Account *account);
 
-    /**
-     * A file whose locks were being monitored has become unlocked.
-     *
-     * This schedules the folder for synchronization that contains
-     * the file with the given path.
-     */
-    void slotWatchedFileUnlocked(const QString &path);
-
-    /**
-     * Schedules folders whose time to sync has come.
-     *
-     * Either because a long time has passed since the last sync or
-     * because of previous failures.
-     */
-    void slotScheduleFolderByTime();
-
 private:
+    explicit FolderMan();
+
     /** Adds a new folder, does not add it to the account settings and
      *  does not set an account on the new folder.
       */
     Folder *addFolderInternal(FolderDefinition folderDefinition,
-        AccountState *accountState, std::unique_ptr<Vfs> vfs);
+        const AccountStatePtr &accountState, std::unique_ptr<Vfs> vfs);
 
     /* unloads a folder object, does not delete it */
     void unloadFolder(Folder *);
-
-    /** Will start a sync after a bit of delay. */
-    void startScheduledSyncSoon();
 
     // finds all folder configuration files
     // and create the folders
@@ -346,53 +352,33 @@ private:
     // makes the folder known to the socket api
     void registerFolderWithSocketApi(Folder *folder);
 
-    // restarts the application (Linux only)
-    void restartApplication();
-
-    void setupFoldersHelper(QSettings &settings, AccountStatePtr account, const QStringList &ignoreKeys, bool backwardsCompatible, bool foldersWithPlaceholders);
+    /// \returns false when a downgrade of the database is detected, true otherwise.
+    bool setupFoldersHelper(QSettings &settings, AccountStatePtr account);
 
     QSet<Folder *> _disabledFolders;
-    QMap<QString, Folder *> _folderMap;
+    QVector<Folder *> _folders;
     QString _folderConfigPath;
-    QPointer<Folder> _currentSyncFolder;
-    QPointer<Folder> _lastSyncFolder;
-    bool _syncEnabled;
 
     /// Folder aliases from the settings that weren't read
     QSet<QString> _additionalBlockedFolderAliases;
 
-    /// Starts regular etag query jobs
-    QTimer _etagPollTimer;
-    /// The currently running etag query
-    QPointer<RequestEtagJob> _currentEtagJob;
-
     /// Watches files that couldn't be synced due to locks
     QScopedPointer<LockWatcher> _lockWatcher;
 
-    /// Occasionally schedules folders
-    QTimer _timeScheduler;
-
     /// Scheduled folders that should be synced as soon as possible
-    QQueue<Folder *> _scheduledFolders;
+    SyncScheduler *_scheduler;
 
-    /// Picks the next scheduled folder and starts the sync
-    QTimer _startScheduledSyncTimer;
+    std::unique_ptr<SocketApi> _socketApi;
 
-    QScopedPointer<SocketApi> _socketApi;
 #ifdef Q_OS_WIN
     NavigationPaneHelper _navigationPaneHelper;
 #endif
 
-    bool _appRestartRequired;
-
     mutable QMap<QString, Result<void, QString>> _unsupportedConfigurationError;
 
     static FolderMan *_instance;
-    explicit FolderMan(QObject *parent = nullptr);
     friend class OCC::Application;
-    friend OCC::FolderMan *OCC::TestUtils::folderMan();
     friend class ::TestFolderMigration;
 };
 
 } // namespace OCC
-#endif // FOLDERMAN_H

@@ -14,44 +14,76 @@
 
 #include "systray.h"
 #include "theme.h"
-#include "config.h"
 
 #ifdef USE_FDO_NOTIFICATIONS
-#include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMessage>
-#include <QDBusPendingCall>
-#define NOTIFICATIONS_SERVICE "org.freedesktop.Notifications"
-#define NOTIFICATIONS_PATH "/org/freedesktop/Notifications"
-#define NOTIFICATIONS_IFACE "org.freedesktop.Notifications"
+
+namespace {
+auto NOTIFICATIONS_SERVICE_C()
+{
+    return QStringLiteral("org.freedesktop.Notifications");
+}
+
+auto NOTIFICATIONS_PATH_C()
+{
+    return QStringLiteral("/org/freedesktop/Notifications");
+}
+
+auto NOTIFICATIONS_IFACE_C()
+{
+    return QStringLiteral("org.freedesktop.Notifications");
+}
+}
 #endif
 
 namespace OCC {
 
+#ifdef Q_OS_MACOS
+void *createOsXNotificationCenterDelegate();
+void releaseOsXNotificationCenterDelegate(void *delegate);
+void sendOsXUserNotification(const QString &title, const QString &message);
+#endif
+
 Systray::Systray(QObject *parent)
     : QSystemTrayIcon(parent)
+#ifdef Q_OS_OSX
+    , delegate(createOsXNotificationCenterDelegate())
+#endif
 {
+}
+
+Systray::~Systray()
+{
+#ifdef Q_OS_MACOS
+    if (delegate) {
+        releaseOsXNotificationCenterDelegate(delegate);
+    }
+#endif // Q_OS_MACOS
 }
 
 void Systray::showMessage(const QString &title, const QString &message, const QIcon &icon, int millisecondsTimeoutHint)
 {
+#ifdef Q_OS_MACOS
+    Q_UNUSED(icon)
+    Q_UNUSED(millisecondsTimeoutHint)
+
+    sendOsXUserNotification(title, message);
+#else
 #ifdef USE_FDO_NOTIFICATIONS
-    if(QDBusInterface(NOTIFICATIONS_SERVICE, NOTIFICATIONS_PATH, NOTIFICATIONS_IFACE).isValid()) {
-        QList<QVariant> args = QList<QVariant>() << APPLICATION_NAME << quint32(0) << APPLICATION_ICON_NAME
-                                                 << title << message << QStringList() << QVariantMap() << qint32(-1);
-        QDBusMessage method = QDBusMessage::createMethodCall(NOTIFICATIONS_SERVICE, NOTIFICATIONS_PATH, NOTIFICATIONS_IFACE, "Notify");
+    if (QDBusInterface(NOTIFICATIONS_SERVICE_C(), NOTIFICATIONS_PATH_C(), NOTIFICATIONS_IFACE_C()).isValid()) {
+        QList<QVariant> args = QList<QVariant>() << Theme::instance()->appNameGUI() << quint32(0) << Theme::instance()->applicationIconName() << title
+                                                 << message << QStringList() << QVariantMap() << qint32(-1);
+        QDBusMessage method =
+            QDBusMessage::createMethodCall(NOTIFICATIONS_SERVICE_C(), NOTIFICATIONS_PATH_C(), NOTIFICATIONS_IFACE_C(), QStringLiteral("Notify"));
         method.setArguments(args);
         QDBusConnection::sessionBus().asyncCall(method);
-    } else
-#endif
-#ifdef Q_OS_OSX
-        if (canOsXSendUserNotification()) {
-        sendOsXUserNotification(title, message);
     } else
 #endif
     {
         QSystemTrayIcon::showMessage(title, message, icon, millisecondsTimeoutHint);
     }
+#endif // Q_OS_MACOS
 }
 
 void Systray::setToolTip(const QString &tip)

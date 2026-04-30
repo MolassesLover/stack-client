@@ -5,16 +5,22 @@
 #include "theme.h"
 
 #include "common/asserts.h"
+#include "common/chronoelapsedtimer.h"
 
 #include <QCborValue>
 #include <QLoggingCategory>
 #include <QTimer>
 
+#include <chrono>
+
+using namespace std::chrono_literals;
+
 using namespace OCC;
 
-Q_LOGGING_CATEGORY(lcCredentaislManager, "sync.credentials.manager", QtDebugMsg)
+Q_LOGGING_CATEGORY(lcCredentialsManager, "sync.credentials.manager", QtDebugMsg)
 
 namespace {
+constexpr auto tiemoutC = 5s;
 QString credentialKeyC()
 {
     return QStringLiteral("%1_credentials").arg(Theme::instance()->appName());
@@ -51,7 +57,7 @@ CredentialManager::CredentialManager(QObject *parent)
 
 CredentialJob *CredentialManager::get(const QString &key)
 {
-    qCInfo(lcCredentaislManager) << "get" << scopedKey(this, key);
+    qCInfo(lcCredentialsManager) << "get" << scopedKey(this, key);
     auto out = new CredentialJob(this, key);
     out->start();
     return out;
@@ -59,21 +65,31 @@ CredentialJob *CredentialManager::get(const QString &key)
 
 QKeychain::Job *CredentialManager::set(const QString &key, const QVariant &data)
 {
-    qCInfo(lcCredentaislManager) << "set" << scopedKey(this, key);
+    OC_ASSERT(!data.isNull());
+    qCInfo(lcCredentialsManager) << "set" << scopedKey(this, key);
     auto writeJob = new QKeychain::WritePasswordJob(Theme::instance()->appName());
     writeJob->setKey(scopedKey(this, key));
-    connect(writeJob, &QKeychain::WritePasswordJob::finished, this, [writeJob, key, this] {
+
+    auto timer = new QTimer(writeJob);
+    timer->setInterval(tiemoutC);
+
+    Utility::ChronoElapsedTimer elapsedTimer;
+    connect(timer, &QTimer::timeout, writeJob,
+        [writeJob, elapsedTimer] { qCWarning(lcCredentialsManager) << "set" << writeJob->key() << "has not yet finished." << elapsedTimer.duration(); });
+    connect(writeJob, &QKeychain::WritePasswordJob::finished, this, [writeJob, key, elapsedTimer, this] {
         if (writeJob->error() == QKeychain::NoError) {
-            qCInfo(lcCredentaislManager) << "added" << scopedKey(this, key);
+            qCInfo(lcCredentialsManager) << "added" << writeJob->key() << "after" << elapsedTimer.duration();
             // just a list, the values don't matter
             credentialsList().setValue(key, true);
         } else {
-            qCWarning(lcCredentaislManager) << "Failed to set:" << scopedKey(this, key) << writeJob->errorString();
+            qCWarning(lcCredentialsManager) << "Failed to set:" << writeJob->key() << writeJob->errorString() << "after" << elapsedTimer.duration();
         }
     });
     writeJob->setBinaryData(QCborValue::fromVariant(data).toCbor());
     // start is delayed so we can directly call it
     writeJob->start();
+    timer->start();
+
     return writeJob;
 }
 
@@ -82,15 +98,15 @@ QKeychain::Job *CredentialManager::remove(const QString &key)
     OC_ASSERT(contains(key));
     // remove immediately to prevent double invocation by clear()
     credentialsList().remove(key);
-    qCInfo(lcCredentaislManager) << "del" << scopedKey(this, key);
+    qCInfo(lcCredentialsManager) << "del" << scopedKey(this, key);
     auto keychainJob = new QKeychain::DeletePasswordJob(Theme::instance()->appName());
     keychainJob->setKey(scopedKey(this, key));
     connect(keychainJob, &QKeychain::DeletePasswordJob::finished, this, [keychainJob, key, this] {
         OC_ASSERT(keychainJob->error() != QKeychain::EntryNotFound);
         if (keychainJob->error() == QKeychain::NoError) {
-            qCInfo(lcCredentaislManager) << "removed" << scopedKey(this, key);
+            qCInfo(lcCredentialsManager) << "removed" << scopedKey(this, key);
         } else {
-            qCWarning(lcCredentaislManager) << "Failed to remove:" << scopedKey(this, key) << keychainJob->errorString();
+            qCWarning(lcCredentialsManager) << "Failed to remove:" << scopedKey(this, key) << keychainJob->errorString();
         }
     });
     // start is delayed so we can directly call it
@@ -177,7 +193,8 @@ void CredentialJob::start()
 {
     if (!_parent->contains(_key)) {
         _error = QKeychain::EntryNotFound;
-        // QKeychain is started delayed, emit the signal delayed to make sure we are connected
+        // QKeychain is started delayed, Q_EMIT the signal delayed to make sure we are connected
+        qCDebug(lcCredentialsManager) << "We don't know" << _key << "skipping retrieval from keychain";
         QTimer::singleShot(0, this, &CredentialJob::finished);
         return;
     }
@@ -190,8 +207,8 @@ void CredentialJob::start()
             // Could be that the backend was not yet available. Wait some extra seconds.
             // (Issues #4274 and #6522)
             // (For kwallet, the error is OtherError instead of NoBackendAvailable, maybe a bug in QtKeychain)
-            qCInfo(lcCredentaislManager) << "Backend unavailable (yet?) Retrying in a few seconds." << _job->errorString();
-            QTimer::singleShot(10000, this, &CredentialJob::start);
+            qCInfo(lcCredentialsManager) << "Backend unavailable (yet?) Retrying in a few seconds." << _job->errorString();
+            QTimer::singleShot(10s, this, &CredentialJob::start);
             _retryOnKeyChainError = false;
         }
 #endif
@@ -207,7 +224,7 @@ void CredentialJob::start()
             _data = obj.toVariant();
             OC_ASSERT(_data.isValid());
         } else {
-            qCWarning(lcCredentaislManager) << "Failed to read client id" << _job->errorString();
+            qCWarning(lcCredentialsManager) << "Failed to get password" << scopedKey(_parent, _key) << _job->errorString();
             _error = _job->error();
             _errorString = _job->errorString();
         }

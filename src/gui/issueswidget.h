@@ -26,8 +26,6 @@
 #include "owncloudgui.h"
 #include "progressdispatcher.h"
 
-#include "ui_issueswidget.h"
-
 class QSortFilterProxyModel;
 
 namespace OCC {
@@ -35,7 +33,7 @@ class SyncResult;
 class SyncFileItemStatusSetSortFilterProxyModel;
 
 namespace Ui {
-    class ProtocolWidget;
+    class IssuesWidget;
 }
 class Application;
 
@@ -50,24 +48,24 @@ public:
     explicit IssuesWidget(QWidget *parent = nullptr);
     ~IssuesWidget() override;
 
-public slots:
-    void slotProgressInfo(const QString &folder, const ProgressInfo &progress);
-    void slotItemCompleted(const QString &folder, const SyncFileItemPtr &item);
+public Q_SLOTS:
+    void slotProgressInfo(Folder *folder, const ProgressInfo &progress);
+    void slotItemCompleted(Folder *folder, const SyncFileItemPtr &item);
     void filterDidChange();
 
-signals:
+Q_SIGNALS:
     void issueCountUpdated(int);
 
-private slots:
+private Q_SLOTS:
     QMenu *showFilterMenu(QWidget *parent);
-    void slotItemContextMenu();
+    void slotItemContextMenu(const QPoint &pos);
 
 private:
     static void addResetFiltersAction(QMenu *menu, const QList<std::function<void()>> &resetFunctions);
     std::function<void()> addStatusFilter(QMenu *menu);
 
     ProtocolItemModel *_model;
-    SignalledQSortFilterProxyModel *_sortModel;
+    Models::SignalledQSortFilterProxyModel *_sortModel;
     SyncFileItemStatusSetSortFilterProxyModel *_statusSortModel;
 
     Ui::IssuesWidget *_ui;

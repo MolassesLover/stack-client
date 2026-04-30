@@ -34,44 +34,34 @@ void SyncResult::reset()
     *this = SyncResult();
 }
 
-QString SyncResult::statusString() const
+template <>
+QString Utility::enumToDisplayName(SyncResult::Status status)
 {
-    QString re;
-    Status stat = status();
-
-    switch (stat) {
-    case Undefined:
-        re = QStringLiteral("Undefined");
-        break;
-    case NotYetStarted:
-        re = QStringLiteral("Not yet Started");
-        break;
-    case SyncRunning:
-        re = QStringLiteral("Sync Running");
-        break;
-    case Success:
-        re = QStringLiteral("Success");
-        break;
-    case Error:
-        re = QStringLiteral("Error");
-        break;
-    case SetupError:
-        re = QStringLiteral("SetupError");
-        break;
-    case SyncPrepare:
-        re = QStringLiteral("SyncPrepare");
-        break;
-    case Problem:
-        re = QStringLiteral("Success, some files were ignored.");
-        break;
-    case SyncAbortRequested:
-        re = QStringLiteral("Sync Request aborted by user");
-        break;
-    case Paused:
-        re = QStringLiteral("Sync Paused");
-        break;
+    switch (status) {
+    case SyncResult::Status::Undefined:
+        return QStringLiteral("Undefined");
+    case SyncResult::Status::NotYetStarted:
+        return QStringLiteral("Awaiting sync");
+    case SyncResult::Status::SyncRunning:
+        return QStringLiteral("Sync running");
+    case SyncResult::Status::Success:
+        return QStringLiteral("Success");
+    case SyncResult::Status::Error:
+        return QStringLiteral("Error");
+    case SyncResult::Status::SetupError:
+        return QStringLiteral("Setup error");
+    case SyncResult::Status::SyncPrepare:
+        return QStringLiteral("Preparing to sync");
+    case SyncResult::Status::Problem:
+        return QStringLiteral("Success, some files were ignored.");
+    case SyncResult::Status::SyncAbortRequested:
+        return QStringLiteral("Aborting sync");
+    case SyncResult::Status::Paused:
+        return QStringLiteral("Sync paused");
+    case SyncResult::Status::Offline:
+        return QStringLiteral("Offline");
     }
-    return re;
+    Q_UNREACHABLE();
 }
 
 void SyncResult::setStatus(Status stat)
@@ -107,16 +97,6 @@ void SyncResult::clearErrors()
     _errors.clear();
 }
 
-void SyncResult::setFolder(const QString &folder)
-{
-    _folder = folder;
-}
-
-QString SyncResult::folder() const
-{
-    return _folder;
-}
-
 void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
 {
     if (Progress::isWarningKind(item->_status)) {
@@ -124,10 +104,8 @@ void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
         _foundFilesNotSynced = true;
     }
 
-    if (item->isDirectory() && (item->_instruction == CSYNC_INSTRUCTION_NEW
-                                  || item->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE
-                                  || item->_instruction == CSYNC_INSTRUCTION_REMOVE
-                                  || item->_instruction == CSYNC_INSTRUCTION_RENAME)) {
+    if (item->isDirectory()
+        && (item->instruction() & (CSYNC_INSTRUCTION_NEW | CSYNC_INSTRUCTION_TYPE_CHANGE | CSYNC_INSTRUCTION_REMOVE | CSYNC_INSTRUCTION_RENAME))) {
         _folderStructureWasChanged = true;
     }
 
@@ -140,7 +118,7 @@ void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
             _firstItemError = item;
         }
     } else if (item->_status == SyncFileItem::Conflict) {
-        if (item->_instruction == CSYNC_INSTRUCTION_CONFLICT) {
+        if (item->instruction() == CSYNC_INSTRUCTION_CONFLICT) {
             _numNewConflictItems++;
             if (!_firstNewConflictItem) {
                 _firstNewConflictItem = item;
@@ -150,7 +128,7 @@ void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
         }
     } else {
         if (!item->hasErrorStatus() && item->_status != SyncFileItem::FileIgnored && item->_direction == SyncFileItem::Down) {
-            switch (item->_instruction) {
+            switch (item->instruction()) {
             case CSYNC_INSTRUCTION_NEW:
             case CSYNC_INSTRUCTION_TYPE_CHANGE:
                 _numNewItems++;
@@ -177,7 +155,7 @@ void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
                 // nothing.
                 break;
             }
-        } else if (item->_instruction == CSYNC_INSTRUCTION_IGNORE && item->_hasBlacklistEntry) {
+        } else if (item->instruction() == CSYNC_INSTRUCTION_IGNORE && item->_hasBlacklistEntry) {
             if (item->_hasBlacklistEntry) {
                 _numBlacklistErrors++;
             }

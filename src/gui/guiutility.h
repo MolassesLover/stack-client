@@ -12,19 +12,24 @@
  * for more details.
  */
 
-#ifndef GUIUTILITY_H
-#define GUIUTILITY_H
+#pragma once
 
+#include "gui/owncloudguilib.h"
+
+#include "common/pinstate.h"
+
+#include <QLoggingCategory>
 #include <QString>
 #include <QUrl>
 #include <QWidget>
 
-#include "common/pinstate.h"
-
 namespace OCC {
+
+Q_DECLARE_LOGGING_CATEGORY(lcGuiUtility)
+
 namespace Utility {
 
-    /** Open an url in the browser.
+    /** Open a URL in the browser.
      *
      * If launching the browser fails, display a message.
      */
@@ -37,26 +42,18 @@ namespace Utility {
     bool openEmailComposer(const QString &subject, const QString &body,
         QWidget *errorWidgetParent);
 
-    /** Returns a translated string indicating the current availability.
-     *
-     * This will be used in context menus to describe the current state.
-     */
-    QString vfsCurrentAvailabilityText(VfsItemAvailability availability);
-
     /** Translated text for "making items always available locally" */
     QString vfsPinActionText();
 
     /** Translated text for "free up local space" (and unpinning the item) */
     QString vfsFreeSpaceActionText();
 
-    QIcon getCoreIcon(const QString &icon_name);
+    void startShellIntegration();
 
-#ifdef Q_OS_WIN
-    // utility thread that takes care of proper Windows logout handling
-    void startShutdownWatcher();
-#endif
+    QString socketApiSocketPath();
 
+    OWNCLOUDGUI_EXPORT void markDirectoryAsSyncRoot(const QString &path, const QUuid &accountUuid);
+    std::pair<QString, QUuid> getDirectorySyncRootMarkings(const QString &path);
+    void unmarkDirectoryAsSyncRoot(const QString &path);
 } // namespace Utility
 } // namespace OCC
-
-#endif

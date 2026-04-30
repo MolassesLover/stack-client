@@ -26,8 +26,6 @@
 #include <dirent.h>
 #include <stdio.h>
 
-#include "c_private.h"
-#include "c_lib.h"
 #include "csync.h"
 
 #include "vio/csync_vio_local.h"
@@ -44,50 +42,42 @@ Q_LOGGING_CATEGORY(lcCSyncVIOLocal, "sync.csync.vio_local", QtInfoMsg)
 
 struct csync_vio_handle_t {
   DIR *dh;
-  QByteArray path;
+  QString path;
 };
 
-static int _csync_vio_local_stat_mb(const mbchar_t *wuri, csync_file_stat_t *buf);
-
 csync_vio_handle_t *csync_vio_local_opendir(const QString &name) {
-    QScopedPointer<csync_vio_handle_t> handle(new csync_vio_handle_t{});
+    std::unique_ptr<csync_vio_handle_t> handle(new csync_vio_handle_t{});
 
     auto dirname = QFile::encodeName(name);
 
-    handle->dh = _topendir(dirname.constData());
+    handle->dh = opendir(dirname.constData());
     if (!handle->dh) {
         return nullptr;
     }
 
-    handle->path = dirname;
-    return handle.take();
+    handle->path = name;
+    return handle.release();
 }
 
 int csync_vio_local_closedir(csync_vio_handle_t *dhandle) {
     Q_ASSERT(dhandle);
-    auto rc = _tclosedir(dhandle->dh);
+    auto rc = closedir(dhandle->dh);
     delete dhandle;
     return rc;
 }
 
 std::unique_ptr<csync_file_stat_t> csync_vio_local_readdir(csync_vio_handle_t *handle, OCC::Vfs *vfs) {
+    struct dirent *dirent = nullptr;
+    std::unique_ptr<csync_file_stat_t> file_stat;
 
-  struct _tdirent *dirent = nullptr;
-  std::unique_ptr<csync_file_stat_t> file_stat;
-
-  do {
-      dirent = _treaddir(handle->dh);
-      if (dirent == nullptr)
-          return {};
-  } while (qstrcmp(dirent->d_name, ".") == 0 || qstrcmp(dirent->d_name, "..") == 0);
+    do {
+        dirent = readdir(handle->dh);
+        if (dirent == nullptr)
+            return {};
+    } while (qstrcmp(dirent->d_name, ".") == 0 || qstrcmp(dirent->d_name, "..") == 0);
 
   file_stat.reset(new csync_file_stat_t);
-  file_stat->path = QFile::decodeName(dirent->d_name).toUtf8();
-  QByteArray fullPath = handle->path % '/' % QByteArray() % const_cast<const char *>(dirent->d_name);
-  if (file_stat->path.isNull()) {
-      file_stat->original_path = fullPath;
-      qCWarning(lcCSyncVIOLocal) << "Invalid characters in file/directory name, please rename:" << dirent->d_name << handle->path;
-  }
+  file_stat->path = QFile::decodeName(dirent->d_name);
 
   /* Check for availability of d_type, see manpage. */
 #if defined(_DIRENT_HAVE_D_TYPE) || defined(__APPLE__)
@@ -110,10 +100,7 @@ std::unique_ptr<csync_file_stat_t> csync_vio_local_readdir(csync_vio_handle_t *h
   }
 #endif
 
-  if (file_stat->path.isNull())
-      return file_stat;
-
-  if (_csync_vio_local_stat_mb(fullPath.constData(), file_stat.get()) < 0) {
+  if (csync_vio_local_stat(handle->path + QLatin1Char('/') + file_stat->path, file_stat.get()) < 0) {
       // Will get excluded by _csync_detect_update.
       file_stat->type = ItemTypeSkip;
   }
@@ -131,14 +118,9 @@ std::unique_ptr<csync_file_stat_t> csync_vio_local_readdir(csync_vio_handle_t *h
 
 int csync_vio_local_stat(const QString &uri, csync_file_stat_t *buf)
 {
-    return _csync_vio_local_stat_mb(QFile::encodeName(uri).constData(), buf);
-}
+    struct stat sb;
 
-static int _csync_vio_local_stat_mb(const mbchar_t *wuri, csync_file_stat_t *buf)
-{
-    csync_stat_t sb;
-
-    if (_tstat(wuri, &sb) < 0) {
+    if (lstat(QFile::encodeName(uri).constData(), &sb) < 0) {
         return -1;
     }
 

@@ -20,12 +20,15 @@
 #include "updater/sparkleupdater.h"
 #include "updater/ocupdater.h"
 
-#include "theme.h"
-#include "common/utility.h"
-#include "version.h"
-#include "configfile.h"
+#ifdef WITH_APPIMAGEUPDATER
+#include "updater/appimageupdater.h"
+#endif
 
-#include "config.h"
+#include "common/restartmanager.h"
+#include "common/utility.h"
+#include "common/version.h"
+#include "configfile.h"
+#include "theme.h"
 
 namespace OCC {
 
@@ -45,9 +48,9 @@ QUrl Updater::updateUrl()
 {
     QUrl updateBaseUrl(QString::fromLocal8Bit(qgetenv("OCC_UPDATE_URL")));
     if (updateBaseUrl.isEmpty()) {
-        updateBaseUrl = QUrl(QLatin1String(APPLICATION_UPDATE_URL));
+        updateBaseUrl = Theme::instance()->updateCheckUrl();
     }
-    if (!updateBaseUrl.isValid() || updateBaseUrl.host() == ".") {
+    if (!updateBaseUrl.isValid() || updateBaseUrl.host() == QLatin1String(".")) {
         return QUrl();
     }
 
@@ -66,6 +69,13 @@ QUrl Updater::updateUrl()
     return updateBaseUrl;
 }
 
+void Updater::validateUpdate() { }
+
+void Updater::applyUpdateAndRestart()
+{
+    RestartManager::requestRestart();
+}
+
 QUrlQuery Updater::getQueryParams()
 {
     QUrlQuery query;
@@ -81,22 +91,33 @@ QUrlQuery Updater::getQueryParams()
         platform = QStringLiteral("macos");
     }
 
-    QString sysInfo = getSystemInfo();
-    if (!sysInfo.isEmpty()) {
-        query.addQueryItem(QStringLiteral("client"), sysInfo);
-    }
-    query.addQueryItem(QStringLiteral("version"), clientVersion());
+    query.addQueryItem(QStringLiteral("version"), Version::versionWithBuildNumber().toString());
     query.addQueryItem(QStringLiteral("platform"), platform);
     query.addQueryItem(QStringLiteral("oem"), theme->appName());
     query.addQueryItem(QStringLiteral("buildArch"), QSysInfo::buildCpuArchitecture());
-    query.addQueryItem(QStringLiteral("currentArch"), QSysInfo::currentCpuArchitecture());
+    query.addQueryItem(QStringLiteral("currentArch"), Utility::currentCpuArch());
 
-    query.addQueryItem(QStringLiteral("versionsuffix"), MIRALL_VERSION_SUFFIX());
+    // client updater server is now aware of packaging format
+    // TODO: add packaging string for other supported platforms, too
+#ifdef WITH_APPIMAGEUPDATER
+    query.addQueryItem(QStringLiteral("packaging"), QStringLiteral("AppImage"));
+#endif
+
+
+    query.addQueryItem(QStringLiteral("versionsuffix"), OCC::Version::suffix());
 
     auto channel = ConfigFile().updateChannel();
     if (channel != QLatin1String("stable")) {
         query.addQueryItem(QStringLiteral("channel"), channel);
     }
+
+    // requested by #11328
+    // we use the names Qt gives us instead of inventing our own labels
+    // see https://doc.qt.io/qt-6/qsysinfo.html#productVersion
+    query.addQueryItem(QStringLiteral("kernelType"), QSysInfo::kernelType());
+    query.addQueryItem(QStringLiteral("kernelVersion"), QSysInfo::kernelVersion());
+    query.addQueryItem(QStringLiteral("productType"), QSysInfo::productType());
+    query.addQueryItem(QStringLiteral("productVersion"), QSysInfo::productVersion());
 
     // updateSegment (see configfile.h)
     ConfigFile cfg;
@@ -104,24 +125,6 @@ QUrlQuery Updater::getQueryParams()
     query.addQueryItem(QLatin1String("updatesegment"), QString::number(updateSegment));
 
     return query;
-}
-
-
-QString Updater::getSystemInfo()
-{
-#ifdef Q_OS_LINUX
-    QProcess process;
-    process.start(QLatin1String("lsb_release -a"));
-    process.waitForFinished();
-    QByteArray output = process.readAllStandardOutput();
-    qCDebug(lcUpdater) << "Sys Info size: " << output.length();
-    if (output.length() > 1024)
-        output.clear(); // don't send too much.
-
-    return QString::fromLocal8Bit(output.toBase64());
-#else
-    return QString();
-#endif
 }
 
 // To test, cmake with -DAPPLICATION_UPDATE_URL="http://127.0.0.1:8080/test.rss"
@@ -138,38 +141,17 @@ Updater *Updater::create()
     return new SparkleUpdater(url);
 #elif defined(Q_OS_WIN32)
     // Also for MSI
-    return new NSISUpdater(url);
+    return new WindowsUpdater(url);
 #else
+#ifdef WITH_APPIMAGEUPDATER
+    if (Utility::runningInAppImage()) {
+        return new AppImageUpdater(url);
+    }
+#endif
+
     // the best we can do is notify about updates
     return new PassiveUpdateNotifier(url);
 #endif
-}
-
-
-qint64 Updater::Helper::versionToInt(qint64 major, qint64 minor, qint64 patch, qint64 build)
-{
-    return major << 56 | minor << 48 | patch << 40 | build;
-}
-
-qint64 Updater::Helper::currentVersionToInt()
-{
-    return versionToInt(MIRALL_VERSION_MAJOR, MIRALL_VERSION_MINOR,
-        MIRALL_VERSION_PATCH, MIRALL_VERSION_BUILD);
-}
-
-qint64 Updater::Helper::stringVersionToInt(const QString &version)
-{
-    if (version.isEmpty())
-        return 0;
-    QByteArray baVersion = version.toLatin1();
-    int major = 0, minor = 0, patch = 0, build = 0;
-    sscanf(baVersion, "%d.%d.%d.%d", &major, &minor, &patch, &build);
-    return versionToInt(major, minor, patch, build);
-}
-
-QString Updater::clientVersion()
-{
-    return MIRALL_VERSION_FULL();
 }
 
 } // namespace OCC

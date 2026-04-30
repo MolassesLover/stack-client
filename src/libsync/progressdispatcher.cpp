@@ -24,7 +24,7 @@ ProgressDispatcher *ProgressDispatcher::_instance = nullptr;
 
 QString Progress::asResultString(const SyncFileItem &item)
 {
-    switch (item._instruction) {
+    switch (item.instruction()) {
     case CSYNC_INSTRUCTION_SYNC:
     case CSYNC_INSTRUCTION_NEW:
     case CSYNC_INSTRUCTION_TYPE_CHANGE:
@@ -40,22 +40,18 @@ QString Progress::asResultString(const SyncFileItem &item)
             return QCoreApplication::translate("progress", "Uploaded");
         }
     case CSYNC_INSTRUCTION_CONFLICT:
-        return QCoreApplication::translate("progress", "Server version downloaded, copied changed local file into conflict file");
+        return QCoreApplication::translate("progress", "Server version downloaded, local copy was backed up as conflict file");
     case CSYNC_INSTRUCTION_REMOVE:
         return QCoreApplication::translate("progress", "Deleted");
-    case CSYNC_INSTRUCTION_EVAL_RENAME:
     case CSYNC_INSTRUCTION_RENAME:
         return QCoreApplication::translate("progress", "%1 moved to %2").arg(item._file, item._renameTarget);
     case CSYNC_INSTRUCTION_IGNORE:
         return QCoreApplication::translate("progress", "Ignored");
-    case CSYNC_INSTRUCTION_STAT_ERROR:
-        return QCoreApplication::translate("progress", "Filesystem access error");
     case CSYNC_INSTRUCTION_ERROR:
         return QCoreApplication::translate("progress", "Error");
     case CSYNC_INSTRUCTION_UPDATE_METADATA:
         return QCoreApplication::translate("progress", "Updated local metadata");
     case CSYNC_INSTRUCTION_NONE:
-    case CSYNC_INSTRUCTION_EVAL:
         return QCoreApplication::translate("progress", "Unknown");
     }
     return QCoreApplication::translate("progress", "Unknown");
@@ -63,7 +59,7 @@ QString Progress::asResultString(const SyncFileItem &item)
 
 QString Progress::asActionString(const SyncFileItem &item)
 {
-    switch (item._instruction) {
+    switch (item.instruction()) {
     case CSYNC_INSTRUCTION_CONFLICT:
     case CSYNC_INSTRUCTION_SYNC:
     case CSYNC_INSTRUCTION_NEW:
@@ -74,19 +70,15 @@ QString Progress::asActionString(const SyncFileItem &item)
             return QCoreApplication::translate("progress", "uploading");
     case CSYNC_INSTRUCTION_REMOVE:
         return QCoreApplication::translate("progress", "deleting");
-    case CSYNC_INSTRUCTION_EVAL_RENAME:
     case CSYNC_INSTRUCTION_RENAME:
         return QCoreApplication::translate("progress", "moving");
     case CSYNC_INSTRUCTION_IGNORE:
         return QCoreApplication::translate("progress", "ignoring");
-    case CSYNC_INSTRUCTION_STAT_ERROR:
-        return QCoreApplication::translate("progress", "error");
     case CSYNC_INSTRUCTION_ERROR:
         return QCoreApplication::translate("progress", "error");
     case CSYNC_INSTRUCTION_UPDATE_METADATA:
         return QCoreApplication::translate("progress", "updating local metadata");
     case CSYNC_INSTRUCTION_NONE:
-    case CSYNC_INSTRUCTION_EVAL:
         break;
     }
     return QString();
@@ -165,13 +157,10 @@ bool ProgressInfo::isUpdatingEstimates() const
 
 static bool shouldCountProgress(const SyncFileItem &item)
 {
-    const auto instruction = item._instruction;
+    const auto instruction = item.instruction();
 
     // Skip any ignored, error or non-propagated files and directories.
-    if (instruction == CSYNC_INSTRUCTION_NONE
-        || instruction == CSYNC_INSTRUCTION_UPDATE_METADATA
-        || instruction == CSYNC_INSTRUCTION_IGNORE
-        || instruction == CSYNC_INSTRUCTION_ERROR) {
+    if (instruction & (CSYNC_INSTRUCTION_NONE | CSYNC_INSTRUCTION_UPDATE_METADATA | CSYNC_INSTRUCTION_IGNORE | CSYNC_INSTRUCTION_ERROR)) {
         return false;
     }
 
@@ -364,7 +353,7 @@ void ProgressInfo::updateEstimates()
 void ProgressInfo::recomputeCompletedSize()
 {
     qint64 r = _totalSizeOfCompletedJobs;
-    for (const auto &i : qAsConst(_currentItems)) {
+    for (const auto &i : std::as_const(_currentItems)) {
         if (isSizeDependent(i._item))
             r += i._progress._completed;
     }

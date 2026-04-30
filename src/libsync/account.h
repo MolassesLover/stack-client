@@ -16,31 +16,34 @@
 #ifndef SERVERCONNECTION_H
 #define SERVERCONNECTION_H
 
-#include <QByteArray>
-#include <QUrl>
-#include <QUuid>
-#include <QNetworkCookie>
-#include <QNetworkRequest>
-#include <QSslSocket>
-#include <QSslCertificate>
-#include <QSslConfiguration>
-#include <QSslCipher>
-#include <QSslError>
-#include <QSharedPointer>
-
-#ifndef TOKEN_AUTH_ONLY
-#include <QPixmap>
-#endif
-
 #include "common/utility.h"
-#include <memory>
+
+#include "appprovider.h"
 #include "capabilities.h"
 #include "jobqueue.h"
+#include "resources/resources.h"
+
+#include <QByteArray>
+#include <QGradient>
+#include <QNetworkAccessManager>
+#include <QNetworkCookie>
+#include <QNetworkDiskCache>
+#include <QNetworkRequest>
+#include <QPixmap>
+#include <QSharedPointer>
+#include <QSslCertificate>
+#include <QSslCipher>
+#include <QSslConfiguration>
+#include <QSslError>
+#include <QSslSocket>
+#include <QUrl>
+#include <QUuid>
+#include <QtQmlIntegration/QtQmlIntegration>
 
 class QSettings;
 class QNetworkReply;
 class QUrl;
-class QNetworkAccessManager;
+class AccessManager;
 
 namespace OCC {
 
@@ -48,21 +51,14 @@ class CredentialManager;
 class AbstractCredentials;
 class Account;
 typedef QSharedPointer<Account> AccountPtr;
-class QuotaInfo;
 class AccessManager;
 class SimpleNetworkJob;
 
+namespace GraphApi {
+    class SpacesManager;
+}
 
-/**
- * @brief Reimplement this to handle SSL errors from libsync
- * @ingroup libsync
- */
-class AbstractSslErrorHandler
-{
-public:
-    virtual ~AbstractSslErrorHandler() {}
-    virtual bool handleErrors(const QList<QSslError> &, const QSslConfiguration &conf, QList<QSslCertificate> *, AccountPtr) = 0;
-};
+class ResourcesCache;
 
 /**
  * @brief The Account class represents an account on an ownCloud Server
@@ -74,14 +70,29 @@ public:
 class OWNCLOUDSYNC_EXPORT Account : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(QString id MEMBER _id)
+    Q_PROPERTY(QUuid uid READ uuid CONSTANT)
     Q_PROPERTY(QString davUser MEMBER _davUser)
-    Q_PROPERTY(QString displayName MEMBER _displayName)
-    Q_PROPERTY(QUrl url MEMBER _url)
+    Q_PROPERTY(QString davDisplayName READ davDisplayName NOTIFY displayNameChanged)
+    Q_PROPERTY(QString displayNameWithHost READ displayNameWithHost NOTIFY displayNameChanged)
+    Q_PROPERTY(QString initials READ initials NOTIFY displayNameChanged)
+    Q_PROPERTY(QString hostName READ hostName NOTIFY urlChanged)
+    Q_PROPERTY(bool hasAvatar READ hasAvatar NOTIFY avatarChanged)
+    Q_PROPERTY(QGradient::Preset avatarGradient READ avatarGradient NOTIFY displayNameChanged)
+    Q_PROPERTY(QUrl url READ url NOTIFY urlChanged)
+    QML_ELEMENT
+    QML_UNCREATABLE("Only created in the C++ code")
 
 public:
-    static AccountPtr create();
+    /**
+     * Set a custom directory which all accounts created after this call will share to store their cached files in.
+     */
+    static void setCommonCacheDirectory(const QString &directory);
+    static QString commonCacheDirectory();
+
+    static AccountPtr create(const QUuid &uuid);
     ~Account() override;
+
+    void cleanupForRemoval();
 
     AccountPtr sharedFromThis();
 
@@ -94,23 +105,43 @@ public:
     QString davUser() const;
     void setDavUser(const QString &newDavUser);
 
+    /***
+     * With OC 10 this is the equivalent to the sync root.
+     * With ocis and spaces this will be the default folder containing all spaces.
+     * This function will assert if the sync root is empty.
+     */
+    QString defaultSyncRoot() const;
+
+    /***
+     * Whether we have defaultSyncRoot defined.
+     */
+    bool hasDefaultSyncRoot() const;
+
+    /***
+     * Set defaultSyncRoot and creates the path on the filesystem.
+     * Setting an empty string will have no effect.
+     */
+    void setDefaultSyncRoot(const QString &syncRoot);
+
     QString davDisplayName() const;
     void setDavDisplayName(const QString &newDisplayName);
 
-#ifndef TOKEN_AUTH_ONLY
-    QPixmap avatar() const;
-    void setAvatar(const QPixmap &img);
-#endif
+    QIcon avatar() const;
+    void setAvatar(const QIcon &img);
+    bool hasAvatar() const;
 
     /// The name of the account as shown in the toolbar
-    QString displayName() const;
+    QString displayNameWithHost() const;
+    QString initials() const;
+    QGradient::Preset avatarGradient() const;
 
     /// The internal id of the account.
     Q_DECL_DEPRECATED_X("Use uuid") QString id() const;
 
     /** Server url of the account */
     void setUrl(const QUrl &url);
-    QUrl url() const { return _url; }
+    QUrl url() const;
+    QString hostName() const;
 
     /**
      * @brief The possibly themed dav path for the account. It has
@@ -118,9 +149,8 @@ public:
      * @returns the (themeable) dav path for the account.
      */
     QString davPath() const;
-    void setDavPath(const QString &s) { _davPath = s; }
 
-    /** Returns webdav entry URL, based on url() */
+    /** Returns WebDAV entry URL, based on url() */
     QUrl davUrl() const;
 
     /** Holds the accounts credentials */
@@ -138,28 +168,18 @@ public:
         QNetworkRequest req = QNetworkRequest(),
         QIODevice *data = nullptr);
 
-    /** The ssl configuration during the first connection */
-    QSslConfiguration getOrCreateSslConfig();
-    QSslConfiguration sslConfiguration() const { return _sslConfiguration; }
-    void setSslConfiguration(const QSslConfiguration &config);
-    // Because of bugs in Qt, we use this to store info needed for the SSL Button
-    QSslCipher _sessionCipher;
-    QByteArray _sessionTicket;
-    QList<QSslCertificate> _peerCertificateChain;
-
-
     /** The certificates of the account */
-    QList<QSslCertificate> approvedCerts() const { return _approvedCerts; }
-    void setApprovedCerts(const QList<QSslCertificate> certs);
-    void addApprovedCerts(const QList<QSslCertificate> certs);
+    QSet<QSslCertificate> approvedCerts() const { return _approvedCerts; }
 
-    // Usually when a user explicitly rejects a certificate we don't
-    // ask again. After this call, a dialog will again be shown when
-    // the next unknown certificate is encountered.
-    void resetRejectedCertificates();
+    /***
+     * Warning calling those will break running network jobs on the current access manager
+     */
+    void setApprovedCerts(const QList<QSslCertificate> &certs);
 
-    // pluggable handler
-    void setSslErrorHandler(AbstractSslErrorHandler *handler);
+    /***
+     * Warning calling those will break running network jobs on the current access manager
+     */
+    void addApprovedCerts(const QSet<QSslCertificate> &certs);
 
     // To be called by credentials only, for storing username and the like
     QVariant credentialSetting(const QString &key) const;
@@ -167,49 +187,28 @@ public:
 
     /** Access the server capabilities */
     const Capabilities &capabilities() const;
-    void setCapabilities(const QVariantMap &caps);
+    void setCapabilities(const Capabilities &caps);
 
-    /** Access the server version
-     *
-     * For servers >= 10.0.0, this can be the empty string until capabilities
-     * have been received.
-     */
-    QString serverVersion() const;
+    bool hasCapabilities() const;
 
-    /** Server version for easy comparison.
-     *
-     * Example: serverVersionInt() >= makeServerVersion(11, 2, 3)
-     *
-     * Will be 0 if the version is not available yet.
-     */
-    int serverVersionInt() const;
+    void setAppProvider(AppProvider &&p);
+    const AppProvider &appProvider() const;
 
-    static int makeServerVersion(int majorVersion, int minorVersion, int patchVersion);
-    void setServerVersion(const QString &version);
-
-    /** Whether the server is too old.
-     *
-     * Not supporting server versions is a gradual process. There's a hard
-     * compatibility limit (see ConnectionValidator) that forbids connecting
-     * to extremely old servers. And there's a weak "untested, not
-     * recommended, potentially dangerous" limit, that users might want
-     * to go beyond.
-     *
-     * This function returns true if the server is beyond the weak limit.
-     */
-    bool serverVersionUnsupported() const;
+    enum class ServerSupportLevel {
+        Supported,
+        Unknown,
+        Unsupported
+    };
+    Q_ENUMS(ServerSupportLevel)
+    ServerSupportLevel serverSupportLevel() const;
 
     /** True when the server connection is using HTTP2  */
     bool isHttp2Supported() { return _http2Supported; }
     void setHttp2Supported(bool value) { _http2Supported = value; }
 
     void clearCookieJar();
-    void lendCookieJarTo(QNetworkAccessManager *guest);
-    QString cookieJarPath();
 
-    void resetNetworkAccessManager();
-    QNetworkAccessManager *networkAccessManager();
-    QSharedPointer<QNetworkAccessManager> sharedNetworkAccessManager();
+    AccessManager *accessManager();
 
     JobQueue *jobQueue();
 
@@ -217,42 +216,49 @@ public:
 
     CredentialManager *credentialManager() const;
 
-public slots:
+    GraphApi::SpacesManager *spacesManager() const { return _spacesManager; }
+
+    /**
+     * We encountered an authentication error.
+     */
+    void invalidCredentialsEncountered();
+
+    ResourcesCache *resourcesCache() const;
+
+public Q_SLOTS:
     /// Used when forgetting credentials
-    void clearQNAMCache();
-    void slotHandleSslErrors(QPointer<QNetworkReply>, const QList<QSslError> &);
+    void clearAMCache();
 
-signals:
-    /// Emitted whenever there's network activity
-    void propagatorNetworkActivity();
+Q_SIGNALS:
+    /// Triggered by invalidCredentialsEncountered()
+    // this signal is emited when a network job failed due to invalid credentials
+    void invalidCredentials(QPrivateSignal);
 
-    /// Triggered by handleInvalidCredentials()
-    void invalidCredentials();
-
-    void credentialsFetched(AbstractCredentials *credentials);
-    void credentialsAsked(AbstractCredentials *credentials);
-
-    /// Forwards from QNetworkAccessManager::proxyAuthenticationRequired().
-    void proxyAuthenticationRequired(const QNetworkProxy &, QAuthenticator *);
+    void credentialsFetched();
+    void credentialsAsked();
 
     // e.g. when the approved SSL certificates changed
     void wantsAccountSaved(Account *acc);
 
-    void serverVersionChanged(Account *account, const QString &newVersion, const QString &oldVersion);
+    void serverVersionChanged();
 
-    void accountChangedAvatar();
-    void accountChangedDisplayName();
+    void avatarChanged();
+    void displayNameChanged();
 
     void unknownConnectionState();
 
     void requestUrlUpdate(const QUrl &newUrl);
 
-protected Q_SLOTS:
-    void slotCredentialsFetched();
-    void slotCredentialsAsked();
+    // the signal exists on the Account object as the Approvider itself can change during runtime
+    void appProviderErrorOccured(const QString &error);
+
+    void urlChanged();
 
 private:
-    Account(QObject *parent = nullptr);
+    // directory all newly created accounts store their various caches in
+    static QString _customCommonCacheDirectory;
+
+    Account(const QUuid &uuid, QObject *parent = nullptr);
     void setSharedThis(AccountPtr sharedThis);
 
     QWeakPointer<Account> _sharedThis;
@@ -260,35 +266,33 @@ private:
     QUuid _uuid;
     QString _davUser;
     QString _displayName;
-#ifndef TOKEN_AUTH_ONLY
-    QPixmap _avatarImg;
-#endif
+    QString _defaultSyncRoot;
+    QIcon _avatarImg;
     QMap<QString, QVariant> _settingsMap;
     QUrl _url;
+    QString _cacheDirectory;
 
-    QList<QSslCertificate> _approvedCerts;
-    QSslConfiguration _sslConfiguration;
+    QSet<QSslCertificate> _approvedCerts;
     Capabilities _capabilities;
-    QString _serverVersion;
-    QScopedPointer<AbstractSslErrorHandler> _sslErrorHandler;
-    QuotaInfo *_quotaInfo;
-    QSharedPointer<QNetworkAccessManager> _am;
+    QPointer<AccessManager> _am;
+    QPointer<QNetworkDiskCache> _networkCache = nullptr;
+    QPointer<ResourcesCache> _resourcesCache;
     QScopedPointer<AbstractCredentials> _credentials;
     bool _http2Supported = false;
 
-    /// Certificates that were explicitly rejected by the user
-    QList<QSslCertificate> _rejectedCertificates;
-
-    static QString _configFileName;
-
-    QString _davPath; // defaults to value from theme, might be overwritten in brandings
     JobQueue _jobQueue;
     JobQueueGuard _queueGuard;
     CredentialManager *_credentialManager;
+    AppProvider _appProvider;
+
+    GraphApi::SpacesManager *_spacesManager = nullptr;
     friend class AccountManager;
 };
 }
 
 Q_DECLARE_METATYPE(OCC::AccountPtr)
+
+
+QDebug OWNCLOUDSYNC_EXPORT operator<<(QDebug debug, const OCC::Account *job);
 
 #endif //SERVERCONNECTION_H

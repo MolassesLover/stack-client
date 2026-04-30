@@ -29,7 +29,7 @@ class OCSYNC_EXPORT PreparedSqlQuery
 public:
     ~PreparedSqlQuery();
 
-    explicit operator bool() const { return _ok; }
+    operator bool() const { return _ok; }
 
     SqlQuery *operator->() const
     {
@@ -71,6 +71,7 @@ public:
         SetDownloadInfoQuery,
         DeleteDownloadInfoQuery,
         GetUploadInfoQuery,
+        GetAllUploadInfoQuery,
         SetUploadInfoQuery,
         DeleteUploadInfoQuery,
         DeleteFileRecordPhash,
@@ -94,6 +95,8 @@ public:
         SetPinStateQuery,
         WipePinStateQuery,
 
+        GetFileReocrdsWithDirtyPlaceholdersQuery,
+
         PreparedQueryCount
     };
     PreparedSqlQueryManager() = default;
@@ -108,7 +111,7 @@ public:
 
 private:
     SqlQuery _queries[PreparedQueryCount];
-    Q_DISABLE_COPY(PreparedSqlQueryManager);
+    Q_DISABLE_COPY(PreparedSqlQueryManager)
 };
 
 }

@@ -6,18 +6,28 @@
  */
 
 #include "syncenginetestutils.h"
+#include "testutils.h"
 
-#include "httplogger.h"
 #include "accessmanager.h"
+#include "gui/accountmanager.h"
+#include "httplogger.h"
 #include "libsync/configfile.h"
+#include "libsync/syncresult.h"
 
-PathComponents::PathComponents(const char *path)
-    : PathComponents { QString::fromUtf8(path) }
+#include <thread>
+
+using namespace std::chrono_literals;
+using namespace std::chrono;
+
+namespace {
+inline auto chunkingNgUploadPathC()
 {
+    return QStringLiteral("/owncloud/remote.php/dav/uploads/admin/");
+}
 }
 
 PathComponents::PathComponents(const QString &path)
-    : QStringList { path.split(QLatin1Char('/'), QString::SkipEmptyParts) }
+    : QStringList { path.split(QLatin1Char('/'), Qt::SkipEmptyParts) }
 {
 }
 
@@ -38,76 +48,95 @@ PathComponents PathComponents::subComponents() const &
 
 void DiskFileModifier::remove(const QString &relativePath)
 {
-    QFileInfo fi { _rootDir.filePath(relativePath) };
-    if (fi.isFile())
-        QVERIFY(_rootDir.remove(relativePath));
-    else
-        QVERIFY(QDir { fi.filePath() }.removeRecursively());
+    _processArguments.append({QStringLiteral("remove"), relativePath});
 }
 
-void DiskFileModifier::insert(const QString &relativePath, qint64 size, char contentChar)
+void DiskFileModifier::insert(const QString &relativePath, quint64 size, char contentChar)
 {
-    QFile file { _rootDir.filePath(relativePath) };
-    QVERIFY(!file.exists());
-    file.open(QFile::WriteOnly);
-    QByteArray buf(1024, contentChar);
-    for (int x = 0; x < size / buf.size(); ++x) {
-        file.write(buf);
-    }
-    file.write(buf.data(), size % buf.size());
-    file.close();
-    // Set the mtime 30 seconds in the past, for some tests that need to make sure that the mtime differs.
-    OCC::FileSystem::setModTime(file.fileName(), OCC::Utility::qDateTimeToTime_t(QDateTime::currentDateTimeUtc().addSecs(-30)));
-    QCOMPARE(file.size(), size);
+    // In the test helper, the insert command is implemented by filling a QByteArray, and then
+    // writing that to disk. The size of the QByteArray is an int, so make sure that we don't end
+    // up with a negative int when converting from quint64 -> int.
+    Q_ASSERT(size <= std::numeric_limits<int>::max());
+
+    _processArguments.append({QStringLiteral("insert"), relativePath, QString::number(size), QChar::fromLatin1(contentChar)});
 }
 
-void DiskFileModifier::setContents(const QString &relativePath, char contentChar)
+void DiskFileModifier::setContents(const QString &relativePath, quint64 newSize, char contentChar)
 {
-    QFile file { _rootDir.filePath(relativePath) };
-    QVERIFY(file.exists());
-    qint64 size = file.size();
-    file.open(QFile::WriteOnly);
-    file.write(QByteArray {}.fill(contentChar, size));
+    _processArguments.append({QStringLiteral("contents"), relativePath, QString::number(newSize), QChar::fromLatin1(contentChar)});
 }
 
 void DiskFileModifier::appendByte(const QString &relativePath, char contentChar)
 {
-    QFile file { _rootDir.filePath(relativePath) };
-    QVERIFY(file.exists());
-    file.open(QFile::ReadWrite);
-    QByteArray contents;
-    if (contentChar)
-        contents += contentChar;
-    else
-        contents = file.read(1);
-    file.seek(file.size());
-    file.write(contents);
-}
-
-void DiskFileModifier::modifyByte(const QString &relativePath, quint64 offset, char contentChar)
-{
-    QFile file { _rootDir.filePath(relativePath) };
-    QVERIFY(file.exists());
-    file.open(QFile::ReadWrite);
-    file.seek(offset);
-    file.write(&contentChar, 1);
-    file.close();
+    _processArguments.append({QStringLiteral("appendbyte"), relativePath, QChar::fromLatin1(contentChar)});
 }
 
 void DiskFileModifier::mkdir(const QString &relativePath)
 {
-    _rootDir.mkpath(relativePath);
+    _processArguments.append({QStringLiteral("mkdir"), relativePath});
 }
 
 void DiskFileModifier::rename(const QString &from, const QString &to)
 {
-    QVERIFY(_rootDir.exists(from));
-    QVERIFY(_rootDir.rename(from, to));
+    _processArguments.append({QStringLiteral("rename"), from, to});
 }
 
 void DiskFileModifier::setModTime(const QString &relativePath, const QDateTime &modTime)
 {
-    OCC::FileSystem::setModTime(_rootDir.filePath(relativePath), OCC::Utility::qDateTimeToTime_t(modTime));
+    _processArguments.append({QStringLiteral("mtime"), relativePath, QString::number(modTime.toSecsSinceEpoch())});
+}
+
+class HelperProcess : public QProcess
+{
+public:
+    HelperProcess(const QDir &rootDir, QStringList processArguments) // copy is on purpose
+    {
+        if (processArguments.isEmpty()) { // fast-path:
+            finished = true;
+            succeeded = true;
+            return;
+        }
+
+        setProcessChannelMode(QProcess::MergedChannels);
+        processArguments.prepend(rootDir.absolutePath());
+        QObject::connect(this, &QProcess::readyRead, [this]() {
+            while (canReadLine()) {
+                qDebug() << "helper output:" << readLine();
+            }
+        });
+        QObject::connect(this, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            [this](int exitCode, QProcess::ExitStatus exitStatus) {
+                qDebug() << "helper finished:" << exitCode << exitStatus;
+                this->finished = true;
+                this->succeeded = exitStatus == QProcess::NormalExit && exitCode == 0;
+            });
+
+        qDebug() << "Starting helper:" << TEST_HELPER_EXE << processArguments;
+        start(QStringLiteral(TEST_HELPER_EXE), processArguments);
+    }
+
+public:
+    bool finished = false;
+    bool succeeded = true;
+};
+
+bool DiskFileModifier::applyModifications()
+{
+    if (_processArguments.isEmpty()) {
+        return true;
+    }
+
+    HelperProcess helper(_rootDir, _processArguments);
+    helper.waitForStarted();
+    _processArguments.clear(); // the helper has a copy, we clean it now for the next run
+    do {
+        std::this_thread::sleep_for(50ms);
+        QThread::currentThread()->eventDispatcher()->processEvents(QEventLoop::AllEvents);
+    } while (!helper.finished);
+    if (!helper.succeeded) {
+        qWarning() << Q_FUNC_INFO << "failed";
+    }
+    return helper.succeeded;
 }
 
 FileInfo FileInfo::A12_B12_C12_S12()
@@ -145,40 +174,34 @@ void FileInfo::remove(const QString &relativePath)
     const PathComponents pathComponents { relativePath };
     FileInfo *parent = findInvalidatingEtags(pathComponents.parentDirComponents());
     Q_ASSERT(parent);
-    parent->children.erase(std::find_if(parent->children.begin(), parent->children.end(),
-        [&pathComponents](const FileInfo &fi) { return fi.name == pathComponents.fileName(); }));
+    parent->children.remove(pathComponents.fileName());
 }
 
-void FileInfo::insert(const QString &relativePath, qint64 size, char contentChar)
+void FileInfo::insert(const QString &relativePath, quint64 size, char contentChar)
 {
     create(relativePath, size, contentChar);
 }
 
-void FileInfo::setContents(const QString &relativePath, char contentChar)
+void FileInfo::setContents(const QString &relativePath, quint64 newSize, char contentChar)
 {
     FileInfo *file = findInvalidatingEtags(relativePath);
     Q_ASSERT(file);
     file->contentChar = contentChar;
+    file->contentSize = newSize;
+    if (!file->isDehydratedPlaceholder) {
+        file->fileSize = newSize;
+    }
 }
 
 void FileInfo::appendByte(const QString &relativePath, char contentChar)
 {
-    Q_UNUSED(contentChar);
+    Q_UNUSED(contentChar)
     FileInfo *file = findInvalidatingEtags(relativePath);
     Q_ASSERT(file);
     if (!file->isDehydratedPlaceholder) {
         file->contentSize += 1;
     }
     file->fileSize += 1;
-}
-
-void FileInfo::modifyByte(const QString &relativePath, quint64 offset, char contentChar)
-{
-    Q_UNUSED(offset);
-    Q_UNUSED(contentChar);
-    FileInfo *file = findInvalidatingEtags(relativePath);
-    Q_ASSERT(file);
-    Q_ASSERT(!"unimplemented");
 }
 
 void FileInfo::mkdir(const QString &relativePath)
@@ -241,7 +264,7 @@ FileInfo *FileInfo::createDir(const QString &relativePath)
     return &child;
 }
 
-FileInfo *FileInfo::create(const QString &relativePath, qint64 size, char contentChar)
+FileInfo *FileInfo::create(const QString &relativePath, quint64 size, char contentChar)
 {
     const PathComponents pathComponents { relativePath };
     FileInfo *parent = findInvalidatingEtags(pathComponents.parentDirComponents());
@@ -258,35 +281,42 @@ bool FileInfo::equals(const FileInfo &other, CompareWhat compareWhat) const
     // Only check the content and contentSize if both files are hydrated:
     if (!isDehydratedPlaceholder && !other.isDehydratedPlaceholder) {
         if (contentSize != other.contentSize || contentChar != other.contentChar) {
+            qDebug() << "1" << name << "!=" << other.name;
             return false;
         }
     }
 
     // We need to check this before we use isDir in the next if-statement:
     if (isDir != other.isDir) {
+        qDebug() << "2" << name << "!=" << other.name;
         return false;
     }
 
     if (compareWhat == CompareLastModified) {
         // Don't check directory mtime: it might change when (unsynced) files get created.
         if (!isDir && _lastModifiedInSecondsUTC != other._lastModifiedInSecondsUTC) {
+            qDebug() << "3" << name << "!=" << other.name;
             return false;
         }
     }
 
     if (name != other.name || fileSize != other.fileSize) {
+        qDebug() << "4" << name << "!=" << other.name;
         return false;
     }
 
     if (children.size() != other.children.size()) {
+        qDebug() << "5" << name << "!=" << other.name;
         return false;
     }
 
     for (auto it = children.constBegin(), eit = children.constEnd(); it != eit; ++it) {
         auto oit = other.children.constFind(it.key());
         if (oit == other.children.constEnd()) {
+            qDebug() << "6" << name << "!=" << other.name;
             return false;
         } else if (!it.value().equals(oit.value(), compareWhat)) {
+            qDebug() << "7" << name << "!=" << other.name;
             return false;
         }
     }
@@ -335,10 +365,10 @@ FakePropfindReply::FakePropfindReply(FileInfo &remoteRootFileInfo, QNetworkAcces
     Q_ASSERT(!fileName.isNull()); // for root, it should be empty
     const FileInfo *fileInfo = remoteRootFileInfo.find(fileName);
     if (!fileInfo) {
-        QMetaObject::invokeMethod(this, "respond404", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &FakePropfindReply::respond404, Qt::QueuedConnection);
         return;
     }
-    const QString prefix = request.url().path().left(request.url().path().size() - fileName.size());
+    const auto prefix = QUrl(request.url().path().left(request.url().path().size() - fileName.size()));
 
     // Don't care about the request and just return a full propfind
     const QString davUri { QStringLiteral("DAV:") };
@@ -365,10 +395,9 @@ FakePropfindReply::FakePropfindReply(FileInfo &remoteRootFileInfo, QNetworkAcces
             xml.writeEmptyElement(davUri, QStringLiteral("resourcetype"));
 
         auto gmtDate = fileInfo.lastModifiedInUtc();
-        auto stringDate = QLocale::c().toString(gmtDate, QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'"));
-        xml.writeTextElement(davUri, QStringLiteral("getlastmodified"), stringDate);
+        xml.writeTextElement(davUri, QStringLiteral("getlastmodified"), OCC::Utility::formatRFC1123Date(gmtDate));
         xml.writeTextElement(davUri, QStringLiteral("getcontentlength"), QString::number(fileInfo.contentSize));
-        xml.writeTextElement(davUri, QStringLiteral("getetag"), QStringLiteral("\"%1\"").arg(QString::fromLatin1(fileInfo.etag)));
+        xml.writeTextElement(davUri, QStringLiteral("getetag"), QStringLiteral("\"%1\"").arg(QString::fromUtf8(fileInfo.etag)));
         xml.writeTextElement(ocUri, QStringLiteral("permissions"), !fileInfo.permissions.isNull() ? QString(fileInfo.permissions.toString()) : fileInfo.isShared ? QStringLiteral("SRDNVCKW")
                                                                                                                                                                  : QStringLiteral("RDNVCKW"));
         xml.writeTextElement(ocUri, QStringLiteral("id"), QString::fromUtf8(fileInfo.fileId));
@@ -391,7 +420,7 @@ FakePropfindReply::FakePropfindReply(FileInfo &remoteRootFileInfo, QNetworkAcces
     xml.writeEndElement(); // multistatus
     xml.writeEndDocument();
 
-    QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &FakePropfindReply::respond, Qt::QueuedConnection);
 }
 
 void FakePropfindReply::respond()
@@ -399,19 +428,22 @@ void FakePropfindReply::respond()
     setHeader(QNetworkRequest::ContentLengthHeader, payload.size());
     setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/xml; charset=utf-8"));
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 207);
-    setFinished(true);
-    emit metaDataChanged();
+    Q_EMIT metaDataChanged();
     if (bytesAvailable())
-        emit readyRead();
-    emit finished();
+        Q_EMIT readyRead();
+    checkedFinished();
 }
 
 void FakePropfindReply::respond404()
 {
+    if (isFinished()) {
+        return;
+    }
+
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 404);
     setError(InternalServerError, QStringLiteral("Not Found"));
-    emit metaDataChanged();
-    emit finished();
+    Q_EMIT metaDataChanged();
+    checkedFinished();
 }
 
 qint64 FakePropfindReply::bytesAvailable() const
@@ -435,7 +467,7 @@ FakePutReply::FakePutReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager::
     setOperation(op);
     open(QIODevice::ReadOnly);
     fileInfo = perform(remoteRootFileInfo, request, putPayload);
-    QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &FakePutReply::respond, Qt::QueuedConnection);
 }
 
 FileInfo *FakePutReply::perform(FileInfo &remoteRootFileInfo, const QNetworkRequest &request, const QByteArray &putPayload)
@@ -458,20 +490,14 @@ FileInfo *FakePutReply::perform(FileInfo &remoteRootFileInfo, const QNetworkRequ
 
 void FakePutReply::respond()
 {
-    emit uploadProgress(fileInfo->contentSize, fileInfo->contentSize);
+    Q_EMIT uploadProgress(fileInfo->contentSize, fileInfo->contentSize);
     setRawHeader("OC-ETag", fileInfo->etag);
     setRawHeader("ETag", fileInfo->etag);
     setRawHeader("OC-FileID", fileInfo->fileId);
     setRawHeader("X-OC-MTime", "accepted"); // Prevents Q_ASSERT(!_runningNow) since we'll call PropagateItemJob::done twice in that case.
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
-    emit metaDataChanged();
-    emit finished();
-}
-
-void FakePutReply::abort()
-{
-    setError(OperationCanceledError, QStringLiteral("abort"));
-    emit finished();
+    Q_EMIT metaDataChanged();
+    checkedFinished();
 }
 
 FakeMkcolReply::FakeMkcolReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager::Operation op, const QNetworkRequest &request, QObject *parent)
@@ -490,15 +516,18 @@ FakeMkcolReply::FakeMkcolReply(FileInfo &remoteRootFileInfo, QNetworkAccessManag
         abort();
         return;
     }
-    QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &FakeMkcolReply::respond, Qt::QueuedConnection);
 }
 
 void FakeMkcolReply::respond()
 {
-    setRawHeader("OC-FileId", fileInfo->fileId);
-    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 201);
-    emit metaDataChanged();
-    emit finished();
+    if (error() == QNetworkReply::NoError) {
+        setRawHeader("OC-FileId", fileInfo->fileId);
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 201);
+        Q_EMIT metaDataChanged();
+    }
+
+    checkedFinished();
 }
 
 FakeDeleteReply::FakeDeleteReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager::Operation op, const QNetworkRequest &request, QObject *parent)
@@ -512,14 +541,15 @@ FakeDeleteReply::FakeDeleteReply(FileInfo &remoteRootFileInfo, QNetworkAccessMan
     QString fileName = getFilePathFromUrl(request.url());
     Q_ASSERT(!fileName.isEmpty());
     remoteRootFileInfo.remove(fileName);
-    QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &FakeDeleteReply::respond, Qt::QueuedConnection);
 }
 
 void FakeDeleteReply::respond()
 {
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 204);
-    emit metaDataChanged();
-    emit finished();
+    Q_EMIT metaDataChanged();
+
+    checkedFinished();
 }
 
 FakeMoveReply::FakeMoveReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager::Operation op, const QNetworkRequest &request, QObject *parent)
@@ -535,18 +565,22 @@ FakeMoveReply::FakeMoveReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager
     QString dest = getFilePathFromUrl(QUrl::fromEncoded(request.rawHeader("Destination")));
     Q_ASSERT(!dest.isEmpty());
     remoteRootFileInfo.rename(fileName, dest);
-    QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &FakeMoveReply::respond, Qt::QueuedConnection);
 }
 
 void FakeMoveReply::respond()
 {
-    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 201);
-    emit metaDataChanged();
-    emit finished();
+    if (error() == QNetworkReply::NoError) {
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 201);
+        Q_EMIT metaDataChanged();
+    }
+
+    checkedFinished();
 }
 
 FakeGetReply::FakeGetReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager::Operation op, const QNetworkRequest &request, QObject *parent)
     : FakeReply { parent }
+    , _range(parseRange(request))
 {
     setRequest(request);
     setUrl(request.url());
@@ -557,45 +591,90 @@ FakeGetReply::FakeGetReply(FileInfo &remoteRootFileInfo, QNetworkAccessManager::
     Q_ASSERT(!fileName.isEmpty());
     fileInfo = remoteRootFileInfo.find(fileName);
     if (!fileInfo) {
-        qDebug() << "meh;";
+        qDebug() << "Could not find file" << fileName << "on the remote";
+        state = State::FileNotFound;
     }
-    Q_ASSERT_X(fileInfo, Q_FUNC_INFO, "Could not find file on the remote");
     QMetaObject::invokeMethod(this, &FakeGetReply::respond, Qt::QueuedConnection);
+}
+
+std::pair<qint64, qint64> FakeGetReply::parseRange(const QNetworkRequest &request)
+{
+    if (request.hasRawHeader("Range")) {
+        const QString range = QString::fromUtf8(request.rawHeader("Range"));
+        const QRegularExpression bytesPattern(QStringLiteral(R"(bytes=(?P<start>\d+)-(?P<end>\d*))"));
+        const QRegularExpressionMatch match = bytesPattern.match(range);
+        if (match.hasMatch()) {
+            const int start = match.captured(QStringLiteral("start")).toInt();
+            const QString end = match.captured(QStringLiteral("end"));
+            if (end.isEmpty()) {
+                // until the end
+                return { start, -1 };
+            } else {
+                // to the end of the range
+                return { start, end.toLongLong() };
+            }
+        }
+    }
+    return { 0, 0 };
 }
 
 void FakeGetReply::respond()
 {
-    if (aborted) {
-        setError(OperationCanceledError, QStringLiteral("Operation Canceled"));
-        emit metaDataChanged();
-        emit finished();
-        return;
+    qDebug() << this << state;
+    if (state != State::Aborted) {
+        switch (state) {
+        case State::Aborted:
+            Q_UNREACHABLE();
+        case State::FileNotFound:
+            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 404);
+            setError(ContentNotFoundError, QStringLiteral("File Not Found"));
+            Q_EMIT metaDataChanged();
+            break;
+        case State::Ok:
+            payload = fileInfo->contentChar;
+            if (_range.second != 0) {
+                if (_range.second == -1) {
+                    size = fileInfo->contentSize - _range.first;
+                } else {
+                    size = _range.second - _range.first;
+                }
+                setRawHeader("Content-Range", QByteArrayLiteral("bytes ") + QByteArray::number(_range.first) + '-');
+            } else {
+                size = fileInfo->contentSize;
+            }
+            setHeader(QNetworkRequest::ContentLengthHeader, size);
+            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+            setRawHeader("OC-ETag", fileInfo->etag);
+            setRawHeader("ETag", fileInfo->etag);
+            setRawHeader("OC-FileId", fileInfo->fileId);
+            setRawHeader("X-OC-Mtime", QByteArray::number(fileInfo->lastModifiedInSecondsUTC()));
+
+            Q_EMIT metaDataChanged();
+            if (bytesAvailable()) {
+                Q_EMIT readyRead();
+            }
+        }
+        checkedFinished();
     }
-    payload = fileInfo->contentChar;
-    size = fileInfo->contentSize;
-    setHeader(QNetworkRequest::ContentLengthHeader, size);
-    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
-    setRawHeader("OC-ETag", fileInfo->etag);
-    setRawHeader("ETag", fileInfo->etag);
-    setRawHeader("OC-FileId", fileInfo->fileId);
-    setRawHeader("X-OC-Mtime", QByteArray::number(fileInfo->lastModifiedInSecondsUTC()));
-    emit metaDataChanged();
-    if (bytesAvailable())
-        emit readyRead();
-    emit finished();
 }
 
 void FakeGetReply::abort()
 {
-    setError(OperationCanceledError, QStringLiteral("Operation Canceled"));
-    aborted = true;
+    state = State::Aborted;
+    FakeReply::abort();
 }
 
 qint64 FakeGetReply::bytesAvailable() const
 {
-    if (aborted)
+    switch (state) {
+    case State::Ok:
+        return size + QIODevice::bytesAvailable();
+    case State::Aborted:
+        Q_FALLTHROUGH();
+    case State::FileNotFound:
         return 0;
-    return size + QIODevice::bytesAvailable();
+    }
+    Q_UNREACHABLE(); // Unreachable, but GCC on CentOS 7 does not understand that.
 }
 
 qint64 FakeGetReply::readData(char *data, qint64 maxlen)
@@ -603,74 +682,6 @@ qint64 FakeGetReply::readData(char *data, qint64 maxlen)
     qint64 len = std::min(qint64 { size }, maxlen);
     std::fill_n(data, len, payload);
     size -= len;
-    return len;
-}
-
-FakeGetWithDataReply::FakeGetWithDataReply(FileInfo &remoteRootFileInfo, const QByteArray &data, QNetworkAccessManager::Operation op, const QNetworkRequest &request, QObject *parent)
-    : FakeReply { parent }
-{
-    setRequest(request);
-    setUrl(request.url());
-    setOperation(op);
-    open(QIODevice::ReadOnly);
-
-    Q_ASSERT(!data.isEmpty());
-    payload = data;
-    QString fileName = getFilePathFromUrl(request.url());
-    Q_ASSERT(!fileName.isEmpty());
-    fileInfo = remoteRootFileInfo.find(fileName);
-    QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
-
-    if (request.hasRawHeader("Range")) {
-        const QString range = QString::fromUtf8(request.rawHeader("Range"));
-        const QRegularExpression bytesPattern(QStringLiteral("bytes=(?<start>\\d+)-(?<end>\\d+)"));
-        const QRegularExpressionMatch match = bytesPattern.match(range);
-        if (match.hasMatch()) {
-            const int start = match.captured(QStringLiteral("start")).toInt();
-            const int end = match.captured(QStringLiteral("end")).toInt();
-            payload = payload.mid(start, end - start + 1);
-        }
-    }
-}
-
-void FakeGetWithDataReply::respond()
-{
-    if (aborted) {
-        setError(OperationCanceledError, QStringLiteral("Operation Canceled"));
-        emit metaDataChanged();
-        emit finished();
-        return;
-    }
-    setHeader(QNetworkRequest::ContentLengthHeader, payload.size());
-    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
-    setRawHeader("OC-ETag", fileInfo->etag);
-    setRawHeader("ETag", fileInfo->etag);
-    setRawHeader("OC-FileId", fileInfo->fileId);
-    setRawHeader("X-OC-Mtime", QByteArray::number(fileInfo->lastModifiedInSecondsUTC()));
-    emit metaDataChanged();
-    if (bytesAvailable())
-        emit readyRead();
-    emit finished();
-}
-
-void FakeGetWithDataReply::abort()
-{
-    setError(OperationCanceledError, QStringLiteral("Operation Canceled"));
-    aborted = true;
-}
-
-qint64 FakeGetWithDataReply::bytesAvailable() const
-{
-    if (aborted)
-        return 0;
-    return payload.size() - offset + QIODevice::bytesAvailable();
-}
-
-qint64 FakeGetWithDataReply::readData(char *data, qint64 maxlen)
-{
-    qint64 len = std::min(payload.size() - offset, quint64(maxlen));
-    std::memcpy(data, payload.constData() + offset, len);
-    offset += len;
     return len;
 }
 
@@ -757,22 +768,16 @@ void FakeChunkMoveReply::respond()
     setRawHeader("OC-ETag", fileInfo->etag);
     setRawHeader("ETag", fileInfo->etag);
     setRawHeader("OC-FileId", fileInfo->fileId);
-    emit metaDataChanged();
-    emit finished();
+    Q_EMIT metaDataChanged();
+    checkedFinished();
 }
 
 void FakeChunkMoveReply::respondPreconditionFailed()
 {
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 412);
     setError(InternalServerError, QStringLiteral("Precondition Failed"));
-    emit metaDataChanged();
-    emit finished();
-}
-
-void FakeChunkMoveReply::abort()
-{
-    setError(OperationCanceledError, QStringLiteral("abort"));
-    emit finished();
+    Q_EMIT metaDataChanged();
+    checkedFinished();
 }
 
 FakePayloadReply::FakePayloadReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request, const QByteArray &body, QObject *parent)
@@ -783,17 +788,18 @@ FakePayloadReply::FakePayloadReply(QNetworkAccessManager::Operation op, const QN
     setUrl(request.url());
     setOperation(op);
     open(QIODevice::ReadOnly);
-    QTimer::singleShot(10, this, &FakePayloadReply::respond);
+    QTimer::singleShot(10ms, this, &FakePayloadReply::respond);
+    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
 }
 
 void FakePayloadReply::respond()
 {
-    setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
-    setHeader(QNetworkRequest::ContentLengthHeader, _body.size());
-    emit metaDataChanged();
-    emit readyRead();
-    setFinished(true);
-    emit finished();
+    if (error() == QNetworkReply::NoError) {
+        setHeader(QNetworkRequest::ContentLengthHeader, _body.size());
+        Q_EMIT metaDataChanged();
+        Q_EMIT readyRead();
+        checkedFinished();
+    }
 }
 
 qint64 FakePayloadReply::readData(char *buf, qint64 max)
@@ -818,22 +824,30 @@ FakeErrorReply::FakeErrorReply(QNetworkAccessManager::Operation op, const QNetwo
     setOperation(op);
     open(QIODevice::ReadOnly);
     setAttribute(QNetworkRequest::HttpStatusCodeAttribute, httpErrorCode);
-    setError(InternalServerError, QStringLiteral("Internal Server Fake Error"));
+    switch (httpErrorCode) {
+    case 401:
+        setError(AuthenticationRequiredError, QStringLiteral("Fake credentials error"));
+        break;
+    case 403:
+        setError(ContentAccessDenied, QStringLiteral("Fake access denied error"));
+        break;
+    default:
+        setError(InternalServerError, QStringLiteral("Internal Server Fake Error"));
+    }
     QMetaObject::invokeMethod(this, &FakeErrorReply::respond, Qt::QueuedConnection);
 }
 
 void FakeErrorReply::respond()
 {
-    emit metaDataChanged();
-    emit readyRead();
+    Q_EMIT metaDataChanged();
+    Q_EMIT readyRead();
     // finishing can come strictly after readyRead was called
-    QTimer::singleShot(5, this, &FakeErrorReply::slotSetFinished);
+    QTimer::singleShot(5ms, this, &FakeErrorReply::slotSetFinished);
 }
 
 void FakeErrorReply::slotSetFinished()
 {
-    setFinished(true);
-    emit finished();
+    checkedFinished();
 }
 
 qint64 FakeErrorReply::readData(char *buf, qint64 max)
@@ -858,23 +872,14 @@ FakeHangingReply::FakeHangingReply(QNetworkAccessManager::Operation op, const QN
     open(QIODevice::ReadOnly);
 }
 
-void FakeHangingReply::abort()
-{
-    // Follow more or less the implementation of QNetworkReplyImpl::abort
-    close();
-    setError(OperationCanceledError, tr("Operation canceled"));
-    emit error(OperationCanceledError);
-    setFinished(true);
-    emit finished();
-}
-
-FakeQNAM::FakeQNAM(FileInfo initialRoot)
-    : _remoteRootFileInfo { std::move(initialRoot) }
+FakeAM::FakeAM(FileInfo initialRoot, QObject *parent)
+    : OCC::AccessManager(parent)
+    , _remoteRootFileInfo{std::move(initialRoot)}
 {
     setCookieJar(new OCC::CookieJar);
 }
 
-QNetworkReply *FakeQNAM::createRequest(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *outgoingData)
+QNetworkReply *FakeAM::createRequest(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *outgoingData)
 {
     QNetworkReply *reply = nullptr;
     auto newRequest = request;
@@ -886,78 +891,96 @@ QNetworkReply *FakeQNAM::createRequest(QNetworkAccessManager::Operation op, cons
     }
     if (!reply) {
         const QString fileName = getFilePathFromUrl(newRequest.url());
-        Q_ASSERT(!fileName.isNull());
-        if (_errorPaths.contains(fileName)) {
+        if (fileName.isNull()) {
+            // we don't actually handle this case but thats ok for now
+            newRequest.setTransferTimeout(duration_cast<milliseconds>(5min).count());
+            qWarning() << "Ignoring request to" << newRequest.url();
+            reply = new FakeHangingReply(op, newRequest, this);
+        } else if (_errorPaths.contains(fileName)) {
             reply = new FakeErrorReply { op, newRequest, this, _errorPaths[fileName] };
         }
     }
     if (!reply) {
-        const bool isUpload = newRequest.url().path().startsWith(sUploadUrl.path());
+        // detect chunking ng upload
+        const bool isUpload = newRequest.url().path().startsWith(chunkingNgUploadPathC());
         FileInfo &info = isUpload ? _uploadFileInfo : _remoteRootFileInfo;
 
-        auto verb = newRequest.attribute(QNetworkRequest::CustomVerbAttribute);
-        if (verb == QLatin1String("PROPFIND"))
+        const auto verb = newRequest.attribute(QNetworkRequest::CustomVerbAttribute).toByteArray();
+        if (verb == QByteArrayLiteral("PROPFIND"))
             // Ignore outgoingData always returning somethign good enough, works for now.
             reply = new FakePropfindReply { info, op, newRequest, this };
-        else if (verb == QLatin1String("GET") || op == QNetworkAccessManager::GetOperation)
+        else if (verb == QByteArrayLiteral("GET") || op == QNetworkAccessManager::GetOperation)
             reply = new FakeGetReply { info, op, newRequest, this };
-        else if (verb == QLatin1String("PUT") || op == QNetworkAccessManager::PutOperation)
+        else if (verb == QByteArrayLiteral("PUT") || op == QNetworkAccessManager::PutOperation)
             reply = new FakePutReply { info, op, newRequest, outgoingData->readAll(), this };
-        else if (verb == QLatin1String("MKCOL"))
+        else if (verb == QByteArrayLiteral("MKCOL"))
             reply = new FakeMkcolReply { info, op, newRequest, this };
-        else if (verb == QLatin1String("DELETE") || op == QNetworkAccessManager::DeleteOperation)
+        else if (verb == QByteArrayLiteral("DELETE") || op == QNetworkAccessManager::DeleteOperation)
             reply = new FakeDeleteReply { info, op, newRequest, this };
-        else if (verb == QLatin1String("MOVE") && !isUpload)
+        else if (verb == QByteArrayLiteral("MOVE") && !isUpload)
             reply = new FakeMoveReply { info, op, newRequest, this };
-        else if (verb == QLatin1String("MOVE") && isUpload)
+        else if (verb == QByteArrayLiteral("MOVE") && isUpload)
             reply = new FakeChunkMoveReply { info, _remoteRootFileInfo, op, newRequest, this };
         else {
             qDebug() << verb << outgoingData;
             Q_UNREACHABLE();
         }
     }
+    // timeout would be handled by Qt
+    if (request.transferTimeout() != 0) {
+        QTimer::singleShot(request.transferTimeout(), reply, [reply] {
+            reply->abort();
+        });
+    }
     OCC::HttpLogger::logRequest(reply, op, outgoingData);
     return reply;
 }
 
-FakeFolder::FakeFolder(const FileInfo &fileTemplate, OCC::Vfs::Mode vfsMode)
+FakeFolder::FakeFolder(const FileInfo &fileTemplate, OCC::Vfs::Mode vfsMode, bool filesAreDehydrated)
     : _localModifier(_tempDir.path())
-    , _vfsMode(vfsMode)
 {
     // Needs to be done once
-    OCC::SyncEngine::minimumFileAgeForUpload = std::chrono::milliseconds(0);
+    OCC::SyncEngine::minimumFileAgeForUpload = 0s;
 
     QDir rootDir { _tempDir.path() };
     qDebug() << "FakeFolder operating on" << rootDir;
-    toDisk(rootDir, fileTemplate);
+    toDisk(rootDir, filesAreDehydrated ? FileInfo() : fileTemplate);
 
-    _fakeQnam = new FakeQNAM(fileTemplate);
-    _account = OCC::Account::create();
-    _account->setUrl(QUrl(QStringLiteral("http://admin:admin@localhost/owncloud")));
-    _account->setCredentials(new FakeCredentials { _fakeQnam });
-    _account->setDavDisplayName(QStringLiteral("fakename"));
-    _account->setServerVersion(QStringLiteral("10.0.0"));
+    _fakeAm = new FakeAM(fileTemplate, this);
+    _accountState = std::move(OCC::TestUtils::createDummyAccount());
+    account()->setCredentials(new FakeCredentials{_fakeAm});
 
     _journalDb.reset(new OCC::SyncJournalDb(localPath() + QStringLiteral(".sync_test.db")));
-    _syncEngine.reset(new OCC::SyncEngine(_account, localPath(), QString(), _journalDb.get()));
+    // TODO: davUrl
+
+    _syncEngine.reset(new OCC::SyncEngine(account(), account()->davUrl(), localPath(), QString(), _journalDb.get()));
+    _syncEngine->setSyncOptions(OCC::SyncOptions { QSharedPointer<OCC::Vfs>(OCC::VfsPluginManager::instance().createVfsFromPlugin(vfsMode).release()) });
+
     // Ignore temporary files from the download. (This is in the default exclude list, but we don't load it)
-    _syncEngine->excludedFiles().addManualExclude(QStringLiteral("]*.~*"));
+    _syncEngine->addManualExclude(QStringLiteral("]*.~*"));
 
-    // handle aboutToRemoveAllFiles with a timeout in case our test does not handle it
-    QObject::connect(_syncEngine.get(), &OCC::SyncEngine::aboutToRemoveAllFiles, _syncEngine.get(), [this](OCC::SyncFileItem::Direction, std::function<void(bool)> callback) {
-        QTimer::singleShot(1 * 1000, _syncEngine.get(), [callback] {
-            callback(false);
-        });
-    });
+    auto vfs = _syncEngine->syncOptions()._vfs;
+    if (vfsMode != vfs->mode()) {
+        vfs.reset(OCC::VfsPluginManager::instance().createVfsFromPlugin(vfsMode).release());
+        Q_ASSERT(vfs);
+    }
 
-    // Ensure we have a valid VfsOff instance "running"
-    switchToVfs(_syncEngine->syncOptions()._vfs);
+    // Ensure we have a valid Vfs instance "running"
+    switchToVfs(vfs);
+
+    if (vfsMode != OCC::Vfs::Off) {
+        const auto pinState = filesAreDehydrated ? OCC::PinState::OnlineOnly : OCC::PinState::AlwaysLocal;
+        syncJournal().internalPinStates().setForPath("", pinState);
+        OC_ENFORCE(vfs->setPinState(QString(), pinState));
+    }
 
     // A new folder will update the local file state database on first sync.
     // To have a state matching what users will encounter, we have to a sync
     // using an identical local/remote file tree first.
-    OC_ENFORCE(syncOnce());
+    OC_ENFORCE(syncOnce())
 }
+
+FakeFolder::~FakeFolder() { }
 
 void FakeFolder::switchToVfs(QSharedPointer<OCC::Vfs> vfs)
 {
@@ -969,18 +992,20 @@ void FakeFolder::switchToVfs(QSharedPointer<OCC::Vfs> vfs)
     opts._vfs = vfs;
     _syncEngine->setSyncOptions(opts);
 
-    OCC::VfsSetupParams vfsParams;
+    OCC::VfsSetupParams vfsParams(account(), account()->davUrl(), false, &syncEngine());
     vfsParams.filesystemPath = localPath();
     vfsParams.remotePath = QLatin1Char('/');
-    vfsParams.account = _account;
     vfsParams.journal = _journalDb.get();
     vfsParams.providerName = QStringLiteral("OC-TEST");
     vfsParams.providerDisplayName = QStringLiteral("OC-TEST");
-    vfsParams.providerVersion = QStringLiteral("0.1");
+    vfsParams.providerVersion = QVersionNumber(0, 1, 0);
+    vfsParams.multipleAccountsRegistered = false;
     QObject::connect(_syncEngine.get(), &QObject::destroyed, vfs.data(), [vfs]() {
         vfs->stop();
         vfs->unregisterFolder();
     });
+    QObject::connect(&_syncEngine->syncFileStatusTracker(), &OCC::SyncFileStatusTracker::fileStatusChanged,
+        vfs.data(), &OCC::Vfs::fileStatusChanged);
 
     QObject::connect(vfs.get(), &OCC::Vfs::error, vfs.get(), [](const QString &error) {
         QFAIL(qUtf8Printable(error));
@@ -1014,7 +1039,7 @@ QString FakeFolder::localPath() const
 void FakeFolder::scheduleSync()
 {
     // Have to be done async, else, an error before exec() does not terminate the event loop.
-    QMetaObject::invokeMethod(_syncEngine.get(), "startSync", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(_syncEngine.get(), &OCC::SyncEngine::startSync, Qt::QueuedConnection);
 }
 
 void FakeFolder::execUntilBeforePropagation()
@@ -1042,7 +1067,12 @@ void FakeFolder::execUntilItemCompleted(const QString &relativePath)
 
 bool FakeFolder::isDehydratedPlaceholder(const QString &filePath)
 {
-    return _syncEngine->syncOptions()._vfs->isDehydratedPlaceholder(filePath);
+    return vfs()->isDehydratedPlaceholder(filePath);
+}
+
+QSharedPointer<OCC::Vfs> FakeFolder::vfs() const
+{
+    return _syncEngine->syncOptions()._vfs;
 }
 
 void FakeFolder::toDisk(QDir &dir, const FileInfo &templateFi)
@@ -1067,6 +1097,11 @@ void FakeFolder::fromDisk(QDir &dir, FileInfo &templateFi)
 {
     const auto infoList = dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot);
     for (const auto &diskChild : infoList) {
+        if (diskChild.isHidden() || diskChild.fileName().startsWith(QStringLiteral(".sync_"))) {
+            // Skip system files, sqlite db files, sync log, etc.
+            continue;
+        }
+
         if (diskChild.isDir()) {
             QDir subDir = dir;
             subDir.cd(diskChild.fileName());
@@ -1081,15 +1116,17 @@ void FakeFolder::fromDisk(QDir &dir, FileInfo &templateFi)
             fi.setLastModified(diskChild.lastModified());
             if (fi.isDehydratedPlaceholder) {
                 fi.contentChar = '\0';
+                fi.contentSize = 0;
             } else {
                 QFile f { diskChild.filePath() };
-                f.open(QFile::ReadOnly);
+                OC_ENFORCE(f.open(QFile::ReadOnly));
                 auto content = f.read(1);
                 if (content.size() == 0) {
                     qWarning() << "Empty file at:" << diskChild.filePath();
-                    continue;
+                    fi.contentChar = FileInfo::DefaultContentChar;
+                } else {
+                    fi.contentChar = content.at(0);
                 }
-                fi.contentChar = content.at(0);
                 fi.contentSize = fi.fileSize;
             }
 
@@ -1098,7 +1135,7 @@ void FakeFolder::fromDisk(QDir &dir, FileInfo &templateFi)
     }
 }
 
-FileInfo &findOrCreateDirs(FileInfo &base, PathComponents components)
+FileInfo &findOrCreateDirs(FileInfo &base, const PathComponents &components)
 {
     if (components.isEmpty())
         return base;
@@ -1134,6 +1171,31 @@ FileInfo FakeFolder::dbState() const
     return result;
 }
 
+bool FakeFolder::execUntilFinished()
+{
+    QSignalSpy spy(_syncEngine.get(), &OCC::SyncEngine::finished);
+    bool ok = spy.wait(3600000);
+    Q_ASSERT(ok && "Sync timed out");
+    return spy[0][0].toBool();
+}
+
+bool FakeFolder::syncOnce()
+{
+    QObject connectScope;
+    QList<QPair<QString, OCC::ErrorCategory>> errors;
+    connect(_syncEngine.get(), &OCC::SyncEngine::syncError, &connectScope,
+        [&errors](const QString &message, OCC::ErrorCategory category) { errors << qMakePair(message, category); });
+    OCC::SyncResult result;
+    connect(
+        _syncEngine.get(), &OCC::SyncEngine::itemCompleted, &connectScope, [&result](const OCC::SyncFileItemPtr &item) { result.processCompletedItem(item); });
+    scheduleSync();
+    const bool ok = execUntilFinished();
+    if (!ok) {
+        qWarning() << Q_FUNC_INFO << "failed. Errors:" << errors << "Another sync needed:" << _syncEngine->isAnotherSyncNeeded() << result.errorStrings();
+    }
+    return ok;
+}
+
 OCC::SyncFileItemPtr ItemCompletedSpy::findItem(const QString &path) const
 {
     for (const QList<QVariant> &args : *this) {
@@ -1147,9 +1209,52 @@ OCC::SyncFileItemPtr ItemCompletedSpy::findItem(const QString &path) const
 FakeReply::FakeReply(QObject *parent)
     : QNetworkReply(parent)
 {
-    setRawHeader(QByteArrayLiteral("Date"), QDateTime::currentDateTimeUtc().toString(Qt::RFC2822Date).toUtf8());
+    setRawHeader(QByteArrayLiteral("Date"), OCC::Utility::formatRFC1123Date(QDateTime::currentDateTimeUtc()).toUtf8());
+    QTimer::singleShot(0, this, [this] {
+        // emulate the real world
+        // don't Q_EMIT if we where already aborted
+        if (!isFinished() && error() != QNetworkReply::OperationCanceledError) {
+            Q_EMIT requestSent();
+        }
+    });
 }
 
-FakeReply::~FakeReply()
+FakeReply::~FakeReply() { }
+
+void FakeReply::checkedFinished()
 {
+    // It can happen that this job is cancelled before the full data is read, and the job is aborted. This being the test framework, processing happens
+    // synchronously, so between the signals above and here, the job can get aborted, which emits the finished signal. So do NOT emit it again if
+    // this is the case.
+    if (!isFinished()) {
+        setFinished(true);
+        Q_EMIT finished();
+    }
+}
+
+void FakeReply::abort()
+{
+    if (!isFinished()) {
+        setError(OperationCanceledError, QStringLiteral("Operation Canceled"));
+        Q_EMIT metaDataChanged();
+        checkedFinished();
+    }
+}
+
+QString getFilePathFromUrl(const QUrl &url)
+{
+    const QString path = url.path();
+    // old school dav url
+    const QString sRootUrl = QStringLiteral("/owncloud/remote.php/webdav/");
+    // more modern dav url including user name
+    const QString sRootUrl2 = QStringLiteral("/owncloud/remote.php/dav/files/admin/");
+
+    if (path.startsWith(sRootUrl)) {
+        return path.mid(sRootUrl.length());
+    } else if (path.startsWith(sRootUrl2)) {
+        return path.mid(sRootUrl2.length());
+    } else if (path.startsWith(chunkingNgUploadPathC())) {
+        return path.mid(chunkingNgUploadPathC().length());
+    }
+    return {};
 }

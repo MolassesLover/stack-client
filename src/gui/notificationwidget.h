@@ -19,9 +19,10 @@
 
 #include "activitydata.h"
 
-#include "ui_notificationwidget.h"
-
 class QProgressIndicator;
+class QPushButton;
+
+class Ui_NotificationWidget;
 
 namespace OCC {
 
@@ -30,17 +31,18 @@ class NotificationWidget : public QWidget
     Q_OBJECT
 public:
     explicit NotificationWidget(QWidget *parent = nullptr);
+    ~NotificationWidget();
 
     bool readyToClose();
     Activity activity() const;
 
-signals:
+Q_SIGNALS:
     void sendNotificationRequest(const QString &, const QString &link, const QByteArray &verb);
     void requestCleanupAndBlacklist(const Activity &activity);
 
-public slots:
+public Q_SLOTS:
     void setActivity(const Activity &activity);
-    void slotNotificationRequestFinished(int statusCode);
+    void slotNotificationRequestFinished(bool success);
 
 protected:
     void changeEvent(QEvent *) override;
@@ -48,7 +50,7 @@ protected:
 private:
     void slotButtonClicked(QPushButton *buttonWidget, const ActivityLink &triggeredLink);
 
-    Ui_NotificationWidget _ui;
+    Ui_NotificationWidget *_ui;
     Activity _myActivity;
     QList<QPushButton *> _buttons;
     QString _accountName;

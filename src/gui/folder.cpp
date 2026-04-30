@@ -13,41 +13,53 @@
  * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
  * for more details.
  */
-#include "config.h"
+
+#include "folder.h"
 
 #include "account.h"
 #include "accountmanager.h"
 #include "accountstate.h"
 #include "application.h"
-#include "folder.h"
-#include "folderman.h"
-#include "logger.h"
-#include "configfile.h"
-#include "networkjobs.h"
+#include "common/checksums.h"
+#include "common/depreaction.h"
+#include "common/filesystembase.h"
 #include "common/syncjournalfilerecord.h"
-#include "syncresult.h"
-#include "clientproxy.h"
-#include "syncengine.h"
-#include "syncrunfilelog.h"
-#include "socketapi/socketapi.h"
-#include "theme.h"
-#include "filesystem.h"
-#include "localdiscoverytracker.h"
-#include "csync_exclude.h"
+#include "common/version.h"
 #include "common/vfs.h"
-#include "creds/abstractcredentials.h"
+#include "configfile.h"
+#include "filesystem.h"
+#include "folderman.h"
+#include "folderwatcher.h"
+#include "gui/accountsettings.h"
+#include "libsync/graphapi/spacesmanager.h"
+#include "localdiscoverytracker.h"
+#include "scheduling/syncscheduler.h"
 #include "settingsdialog.h"
+#include "socketapi/socketapi.h"
+#include "syncengine.h"
+#include "syncresult.h"
+#include "syncrunfilelog.h"
+#include "theme.h"
+
+#ifdef Q_OS_WIN
+#include "common/utility_win.h"
+#endif
 
 #include <QTimer>
 #include <QUrl>
 #include <QDir>
 #include <QSettings>
 
-#include <QMessageBox>
-#include <QPushButton>
 #include <QApplication>
+#include <QMessageBox>
+
+using namespace std::chrono_literals;
 
 namespace {
+/* How often to retry a sync
+ * Either due to _engine->isAnotherSyncNeeded or a sync error
+ */
+constexpr int retrySyncLimitC = 3;
 
 /*
  * [Accounts]
@@ -56,7 +68,22 @@ namespace {
  */
 auto versionC()
 {
-    return QStringLiteral("version");
+    return QLatin1String("version");
+}
+
+auto davUrlC()
+{
+    return QStringLiteral("davUrl");
+}
+
+auto spaceIdC()
+{
+    return QStringLiteral("spaceId");
+}
+
+auto displayNameC()
+{
+    return QLatin1String("displayString");
 }
 
 auto deployedC()
@@ -64,79 +91,63 @@ auto deployedC()
     return QStringLiteral("deployed");
 }
 
-constexpr int WinVfsSettingsVersion = 4;
-constexpr int SettingsVersion = 2;
+auto priorityC()
+{
+    return QStringLiteral("priority");
+}
 }
 
 namespace OCC {
 
+using namespace FileSystem::SizeLiterals;
+
 Q_LOGGING_CATEGORY(lcFolder, "gui.folder", QtInfoMsg)
 
-Folder::Folder(const FolderDefinition &definition,
-    AccountState *accountState, std::unique_ptr<Vfs> vfs,
-    QObject *parent)
+Folder::Folder(const FolderDefinition &definition, const AccountStatePtr &accountState, std::unique_ptr<Vfs> &&vfs, QObject *parent)
     : QObject(parent)
     , _accountState(accountState)
     , _definition(definition)
-    , _lastSyncDuration(0)
-    , _consecutiveFailingSyncs(0)
-    , _consecutiveFollowUpSyncs(0)
     , _journal(_definition.absoluteJournalPath())
     , _fileLog(new SyncRunFileLog)
     , _vfs(vfs.release())
 {
     _timeSinceLastSyncStart.start();
     _timeSinceLastSyncDone.start();
-    _timeSinceLastEtagCheckDone.start();
 
     SyncResult::Status status = SyncResult::NotYetStarted;
     if (definition.paused) {
         status = SyncResult::Paused;
     }
-    _syncResult.setStatus(status);
-
-    _syncResult.setFolder(_definition.alias);
-    // check if the local path exists
-    if (checkLocalPath()) {
+    setSyncState(status);
+    // check if the starting conditions are legit
+    if (_accountState && _accountState->account() && checkLocalPath()) {
+        prepareFolder(path());
         // those errors should not persist over sessions
         _journal.wipeErrorBlacklistCategory(SyncJournalErrorBlacklistRecord::Category::LocalSoftError);
-
-        _engine.reset(new SyncEngine(_accountState->account(), path(), remotePath(), &_journal));
+        _engine.reset(new SyncEngine(_accountState->account(), webDavUrl(), path(), remotePath(), &_journal));
         // pass the setting if hidden files are to be ignored, will be read in csync_update
         _engine->setIgnoreHiddenFiles(_definition.ignoreHiddenFiles);
 
-        ConfigFile::setupDefaultExcludeFilePaths(_engine->excludedFiles());
-        if (!reloadExcludes())
+        if (!_engine->loadDefaultExcludes()) {
             qCWarning(lcFolder, "Could not read system exclude file");
+        }
 
-        connect(_accountState.data(), &AccountState::isConnectedChanged, this, &Folder::canSyncChanged);
-        connect(_engine.data(), &SyncEngine::rootEtag, this, &Folder::etagRetrievedFromSyncEngine);
+        connect(_accountState, &AccountState::isConnectedChanged, this, &Folder::canSyncChanged);
 
         connect(_engine.data(), &SyncEngine::started, this, &Folder::slotSyncStarted, Qt::QueuedConnection);
         connect(_engine.data(), &SyncEngine::finished, this, &Folder::slotSyncFinished, Qt::QueuedConnection);
 
-        connect(_engine.data(), &SyncEngine::aboutToRemoveAllFiles,
-            this, &Folder::slotAboutToRemoveAllFiles);
-        connect(_engine.data(), &SyncEngine::transmissionProgress, this, &Folder::slotTransmissionProgress);
-        connect(_engine.data(), &SyncEngine::itemCompleted,
-            this, &Folder::slotItemCompleted);
-        connect(_engine.data(), &SyncEngine::newBigFolder,
-            this, &Folder::slotNewBigFolderDiscovered);
+        connect(_engine.data(), &SyncEngine::transmissionProgress, this,
+            [this](const ProgressInfo &pi) { Q_EMIT ProgressDispatcher::instance()->progressInfo(this, pi); });
+        connect(_engine.data(), &SyncEngine::itemCompleted, this, &Folder::slotItemCompleted);
         connect(_engine.data(), &SyncEngine::seenLockedFile, FolderMan::instance(), &FolderMan::slotSyncOnceFileUnlocks);
         connect(_engine.data(), &SyncEngine::aboutToPropagate,
             this, &Folder::slotLogPropagationStart);
         connect(_engine.data(), &SyncEngine::syncError, this, &Folder::slotSyncError);
 
-        _scheduleSelfTimer.setSingleShot(true);
-        _scheduleSelfTimer.setInterval(SyncEngine::minimumFileAgeForUpload);
-        connect(&_scheduleSelfTimer, &QTimer::timeout,
-            this, &Folder::slotScheduleThisFolder);
-
         connect(ProgressDispatcher::instance(), &ProgressDispatcher::folderConflicts,
             this, &Folder::slotFolderConflicts);
-        connect(_engine.data(), &SyncEngine::excluded, this, [this](const QString &path, CSYNC_EXCLUDE_TYPE reason) {
-            Q_EMIT ProgressDispatcher::instance()->excluded(this, path, reason);
-        });
+        connect(_engine.data(), &SyncEngine::excluded, this, [this](const QString &path) { Q_EMIT ProgressDispatcher::instance()->excluded(this, path); });
 
         _localDiscoveryTracker.reset(new LocalDiscoveryTracker);
         connect(_engine.data(), &SyncEngine::finished,
@@ -144,24 +155,16 @@ Folder::Folder(const FolderDefinition &definition,
         connect(_engine.data(), &SyncEngine::itemCompleted,
             _localDiscoveryTracker.data(), &LocalDiscoveryTracker::slotItemCompleted);
 
+        connect(_accountState->account()->spacesManager(), &GraphApi::SpacesManager::spaceChanged, this, [this](GraphApi::Space *changedSpace) {
+            if (_definition.spaceId() == changedSpace->id()) {
+                Q_EMIT spaceChanged();
+            }
+        });
+
         // Potentially upgrade suffix vfs to windows vfs
         OC_ENFORCE(_vfs);
-        if (_definition.virtualFilesMode == Vfs::WithSuffix
-            && _definition.upgradeVfsMode) {
-            if (isVfsPluginAvailable(Vfs::WindowsCfApi)) {
-                if (auto winvfs = createVfsFromPlugin(Vfs::WindowsCfApi)) {
-                    // Wipe the existing suffix files from fs and journal
-                    SyncEngine::wipeVirtualFiles(path(), _journal, *_vfs);
-
-                    // Then switch to winvfs mode
-                    _vfs.reset(winvfs.release());
-                    _definition.virtualFilesMode = Vfs::WindowsCfApi;
-                }
-            }
-            saveToSettings();
-        }
-        // Initialize the vfs plugin
-        startVfs();
+        // Initialize the vfs plugin. Do this after the UI is running, so we can show a dialog when something goes wrong.
+        QTimer::singleShot(0, this, &Folder::startVfs);
     }
 }
 
@@ -175,67 +178,147 @@ Folder::~Folder()
     _engine.reset();
 }
 
+Result<void, QString> Folder::checkPathLength(const QString &path)
+{
+#ifdef Q_OS_WIN
+    if (path.size() > MAX_PATH) {
+        if (!FileSystem::longPathsEnabledOnWindows()) {
+            return tr("The path '%1' is too long. Please enable long paths in the Windows settings or choose a different folder.").arg(path);
+        }
+    }
+#else
+    Q_UNUSED(path)
+#endif
+    return {};
+}
+
+GraphApi::Space *Folder::space() const
+{
+    if (_accountState && _accountState->supportsSpaces() && _accountState->account() && _accountState->account()->spacesManager()) {
+        return _accountState->account()->spacesManager()->space(_definition.spaceId());
+    }
+    return nullptr;
+}
+
 bool Folder::checkLocalPath()
 {
 #ifdef Q_OS_WIN
     Utility::NtfsPermissionLookupRAII ntfs_perm;
 #endif
-    const QFileInfo fi(_definition.localPath);
+    const QFileInfo fi(_definition.localPath());
     _canonicalLocalPath = fi.canonicalFilePath();
 #ifdef Q_OS_MAC
     // Workaround QTBUG-55896  (Should be fixed in Qt 5.8)
     _canonicalLocalPath = _canonicalLocalPath.normalized(QString::NormalizationForm_C);
 #endif
     if (_canonicalLocalPath.isEmpty()) {
-        qCWarning(lcFolder) << "Broken symlink:" << _definition.localPath;
-        _canonicalLocalPath = _definition.localPath;
-    } else if (!_canonicalLocalPath.endsWith('/')) {
-        _canonicalLocalPath.append('/');
+        qCWarning(lcFolder) << "Broken symlink:" << _definition.localPath();
+        _canonicalLocalPath = _definition.localPath();
+    } else if (!_canonicalLocalPath.endsWith(QLatin1Char('/'))) {
+        _canonicalLocalPath.append(QLatin1Char('/'));
     }
 
     QString error;
     if (fi.isDir() && fi.isReadable() && fi.isWritable()) {
-        qCDebug(lcFolder) << "Checked local path ok";
-        if (!_journal.open()) {
-            error = tr("%1 failed to open the database.").arg(_definition.localPath);
+        auto pathLenghtCheck = checkPathLength(_canonicalLocalPath);
+        if (!pathLenghtCheck) {
+            error = pathLenghtCheck.error();
+        }
+
+        if (error.isEmpty()) {
+            qCDebug(lcFolder) << "Checked local path ok";
+            if (!_journal.open()) {
+                error = tr("%1 failed to open the database.").arg(_definition.localPath());
+            }
         }
     } else {
         // Check directory again
-        if (!FileSystem::fileExists(_definition.localPath, fi)) {
-            error = tr("Local folder %1 does not exist.").arg(_definition.localPath);
+        if (!FileSystem::fileExists(_definition.localPath(), fi)) {
+            error = tr("Local folder %1 does not exist.").arg(_definition.localPath());
         } else if (!fi.isDir()) {
-            error = tr("%1 should be a folder but is not.").arg(_definition.localPath);
+            error = tr("%1 should be a folder but is not.").arg(_definition.localPath());
         } else if (!fi.isReadable()) {
-            error = tr("%1 is not readable.").arg(_definition.localPath);
+            error = tr("%1 is not readable.").arg(_definition.localPath());
         } else if (!fi.isWritable()) {
-            error = tr("%1 is not writable.").arg(_definition.localPath);
+            error = tr("%1 is not writable.").arg(_definition.localPath());
         }
     }
-    qCWarning(lcFolder) << error;
     if (!error.isEmpty()) {
+        qCWarning(lcFolder) << error;
         _syncResult.appendErrorString(error);
-        _syncResult.setStatus(SyncResult::SetupError);
+        setSyncState(SyncResult::SetupError);
         return false;
     }
     return true;
 }
 
-QString Folder::shortGuiRemotePathOrAppName() const
+SyncOptions Folder::loadSyncOptions()
 {
-    if (remotePath().length() > 0 && remotePath() != QLatin1String("/")) {
-        QString a = QFile(remotePath()).fileName();
-        if (a.startsWith('/')) {
-            a = a.remove(0, 1);
-        }
-        return a;
-    } else {
-        return Theme::instance()->appNameGUI();
-    }
+    SyncOptions opt(_vfs);
+    ConfigFile cfgFile;
+
+    opt._moveFilesToTrash = cfgFile.moveToTrash();
+    opt._vfs = _vfs;
+    opt._parallelNetworkJobs = _accountState->account()->isHttp2Supported() ? 20 : 6;
+
+    opt._initialChunkSize = cfgFile.chunkSize();
+    opt._minChunkSize = cfgFile.minChunkSize();
+    opt._maxChunkSize = cfgFile.maxChunkSize();
+    opt._targetChunkUploadDuration = cfgFile.targetChunkUploadDuration();
+
+    opt.fillFromEnvironmentVariables();
+    opt.verifyChunkSizes();
+    return opt;
 }
 
-QString Folder::alias() const
+void Folder::prepareFolder(const QString &path)
 {
-    return _definition.alias;
+#ifdef Q_OS_WIN
+    // First create a Desktop.ini so that the folder and favorite link show our application's icon.
+    const QFileInfo desktopIniPath{QStringLiteral("%1/Desktop.ini").arg(path)};
+    {
+        const QString updateIconKey = QStringLiteral("%1/UpdateIcon").arg(Theme::instance()->appName());
+        QSettings desktopIni(desktopIniPath.absoluteFilePath(), QSettings::IniFormat);
+        if (desktopIni.value(updateIconKey, true).toBool()) {
+            qCInfo(lcFolder) << "Creating" << desktopIni.fileName() << "to set a folder icon in Explorer.";
+            desktopIni.setValue(QStringLiteral(".ShellClassInfo/IconResource"), QDir::toNativeSeparators(qApp->applicationFilePath()));
+            desktopIni.setValue(updateIconKey, true);
+        } else {
+            qCInfo(lcFolder) << "Skip icon update for" << desktopIni.fileName() << "," << updateIconKey << "is disabled";
+        }
+
+        desktopIni.sync();
+    }
+
+    const QString longFolderPath = FileSystem::longWinPath(path);
+    const QString longDesktopIniPath = FileSystem::longWinPath(desktopIniPath.absoluteFilePath());
+    // Set the folder as system and Desktop.ini as hidden+system for explorer to pick it.
+    // https://msdn.microsoft.com/en-us/library/windows/desktop/cc144102
+    const DWORD folderAttrs = GetFileAttributesW(reinterpret_cast<const wchar_t *>(longFolderPath.utf16()));
+    if (!SetFileAttributesW(reinterpret_cast<const wchar_t *>(longFolderPath.utf16()), folderAttrs | FILE_ATTRIBUTE_SYSTEM)) {
+        const auto error = GetLastError();
+        qCWarning(lcFolder) << "SetFileAttributesW failed on" << longFolderPath << Utility::formatWinError(error);
+    }
+    if (!SetFileAttributesW(reinterpret_cast<const wchar_t *>(longDesktopIniPath.utf16()), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) {
+        const auto error = GetLastError();
+        qCWarning(lcFolder) << "SetFileAttributesW failed on" << longDesktopIniPath << Utility::formatWinError(error);
+    }
+#else
+    Q_UNUSED(path)
+#endif
+}
+
+QByteArray Folder::id() const
+{
+    return _definition.id();
+}
+
+QString Folder::displayName() const
+{
+    if (auto *s = space()) {
+        return s->displayName();
+    }
+    return _definition.displayName();
 }
 
 QString Folder::path() const
@@ -245,15 +328,15 @@ QString Folder::path() const
 
 QString Folder::shortGuiLocalPath() const
 {
-    QString p = _definition.localPath;
+    QString p = _definition.localPath();
     QString home = QDir::homePath();
-    if (!home.endsWith('/')) {
-        home.append('/');
+    if (!home.endsWith(QLatin1Char('/'))) {
+        home.append(QLatin1Char('/'));
     }
     if (p.startsWith(home)) {
         p = p.mid(home.length());
     }
-    if (p.length() > 1 && p.endsWith('/')) {
+    if (p.length() > 1 && p.endsWith(QLatin1Char('/'))) {
         p.chop(1);
     }
     return QDir::toNativeSeparators(p);
@@ -275,7 +358,7 @@ QString Folder::cleanPath() const
 {
     QString cleanedPath = QDir::cleanPath(_canonicalLocalPath);
 
-    if (cleanedPath.length() == 3 && cleanedPath.endsWith(":/"))
+    if (cleanedPath.length() == 3 && cleanedPath.endsWith(QLatin1String(":/")))
         cleanedPath.remove(2, 1);
 
     return cleanedPath;
@@ -288,20 +371,30 @@ bool Folder::isSyncRunning() const
 
 QString Folder::remotePath() const
 {
-    return _definition.targetPath;
+    return _definition.targetPath();
+}
+
+QUrl Folder::webDavUrl() const
+{
+    GraphApi::Space *sp = space();
+    if (sp)
+        return QUrl(sp->drive().getRoot().getWebDavUrl());
+    return _definition.webDavUrl();
 }
 
 QString Folder::remotePathTrailingSlash() const
 {
-    QString result = remotePath();
-    if (!result.endsWith('/'))
-        result.append('/');
-    return result;
+    const QString remote = remotePath();
+    if (remote == QLatin1Char('/')) {
+        return remote;
+    }
+    Q_ASSERT(!remote.endsWith(QLatin1Char('/')));
+    return remote + QLatin1Char('/');
 }
 
 QUrl Folder::remoteUrl() const
 {
-    return Utility::concatUrlPath(_accountState->account()->davUrl(), remotePath());
+    return Utility::concatUrlPath(webDavUrl(), remotePath());
 }
 
 bool Folder::syncPaused() const
@@ -311,32 +404,14 @@ bool Folder::syncPaused() const
 
 bool Folder::canSync() const
 {
-    return !syncPaused() && accountState()->isConnected() && isReady();
+    if (!_engine || !_accountState || !_accountState->account() || !_folderWatcher)
+        return false;
+    return !syncPaused() && _accountState->readyForSync() && isReady() && _accountState->account()->hasCapabilities();
 }
 
 bool Folder::isReady() const
 {
     return _vfsIsReady;
-}
-
-bool Folder::dueToSync() const
-{
-    // conditions taken from previous folderman implementation
-    if (isSyncRunning() || etagJob() || !canSync()) {
-        return false;
-    }
-
-    ConfigFile cfg;
-    // the default poll time of 30 seconds as it had been in the client forever.
-    // Now with https://github.com/owncloud/client/pull/8777 also the server capabilities are considered.
-    const auto pta = accountState()->account()->capabilities().remotePollInterval();
-    const auto polltime = cfg.remotePollInterval(pta);
-
-    const auto timeSinceLastSync = std::chrono::milliseconds(_timeSinceLastEtagCheckDone.elapsed());
-    if (timeSinceLastSync >= polltime) {
-        return true;
-    }
-    return false;
 }
 
 void Folder::setSyncPaused(bool paused)
@@ -351,19 +426,21 @@ void Folder::setSyncPaused(bool paused)
     _definition.paused = paused;
     saveToSettings();
 
+    Q_EMIT syncPausedChanged(this, paused);
     if (!paused) {
         setSyncState(SyncResult::NotYetStarted);
     } else {
         setSyncState(SyncResult::Paused);
     }
-    emit syncPausedChanged(this, paused);
-    emit syncStateChange();
-    emit canSyncChanged();
+    Q_EMIT canSyncChanged();
 }
 
 void Folder::setSyncState(SyncResult::Status state)
 {
-    _syncResult.setStatus(state);
+    if (state != _syncResult.status()) {
+        _syncResult.setStatus(state);
+        Q_EMIT syncStateChange();
+    }
 }
 
 SyncResult Folder::syncResult() const
@@ -373,59 +450,8 @@ SyncResult Folder::syncResult() const
 
 void Folder::prepareToSync()
 {
-    _syncResult.reset();
-    _syncResult.setStatus(SyncResult::NotYetStarted);
+    setSyncState(SyncResult::NotYetStarted);
 }
-
-void Folder::slotRunEtagJob()
-{
-    qCInfo(lcFolder) << "Trying to check" << remoteUrl().toString() << "for changes via ETag check. (time since last sync:" << (_timeSinceLastSyncDone.elapsed() / 1000) << "s)";
-
-    AccountPtr account = _accountState->account();
-
-    if (_requestEtagJob) {
-        qCInfo(lcFolder) << remoteUrl().toString() << "has ETag job queued, not trying to sync";
-        return;
-    }
-
-    if (!canSync()) {
-        qCInfo(lcFolder) << "Not syncing.  :" << remoteUrl().toString() << _definition.paused << AccountState::stateString(_accountState->state());
-        return;
-    }
-
-    // Do the ordinary etag check for the root folder and schedule a
-    // sync if it's different.
-
-    _requestEtagJob = new RequestEtagJob(account, remotePath(), this);
-    _requestEtagJob->setTimeout(60 * 1000);
-    // check if the etag is different when retrieved
-    QObject::connect(_requestEtagJob.data(), &RequestEtagJob::etagRetreived, this, &Folder::etagRetreived);
-    QObject::connect(_requestEtagJob.data(), &RequestEtagJob::finishedWithResult, this, [=](const HttpResult<QByteArray>) { _timeSinceLastEtagCheckDone.start(); });
-    FolderMan::instance()->slotScheduleETagJob(alias(), _requestEtagJob);
-    // The _requestEtagJob is auto deleting itself on finish. Our guard pointer _requestEtagJob will then be null.
-}
-
-void Folder::etagRetreived(const QByteArray &etag, const QDateTime &tp)
-{
-    // re-enable sync if it was disabled because network was down
-    FolderMan::instance()->setSyncEnabled(true);
-
-    if (_lastEtag != etag) {
-        qCInfo(lcFolder) << "Compare etag with previous etag: last:" << _lastEtag << ", received:" << etag << "-> CHANGED";
-        _lastEtag = etag;
-        slotScheduleThisFolder();
-    }
-
-    _accountState->tagLastSuccessfullETagRequest(tp);
-}
-
-void Folder::etagRetrievedFromSyncEngine(const QByteArray &etag, const QDateTime &time)
-{
-    qCInfo(lcFolder) << "Root etag from during sync:" << etag;
-    accountState()->tagLastSuccessfullETagRequest(time);
-    _lastEtag = etag;
-}
-
 
 void Folder::showSyncResultPopup()
 {
@@ -458,7 +484,7 @@ void Folder::showSyncResultPopup()
         createGuiLog(_syncResult.firstItemError()->_file, LogStatusError, errorCount);
     }
 
-    qCInfo(lcFolder) << "Folder" << _syncResult.folder() << "sync result: " << _syncResult.status();
+    qCInfo(lcFolder) << "Folder" << path() << "sync result: " << _syncResult.status();
 }
 
 void Folder::createGuiLog(const QString &filename, LogStatus status, int count,
@@ -506,7 +532,7 @@ void Folder::createGuiLog(const QString &filename, LogStatus status, int count,
             break;
         case LogStatusConflict:
             if (count > 1) {
-                text = tr("%1 has and %n other file(s) have sync conflicts.", "", count - 1).arg(file);
+                text = tr("%1 and %n other file(s) have sync conflicts.", "", count - 1).arg(file);
             } else {
                 text = tr("%1 has a sync conflict. Please check the conflict file!").arg(file);
             }
@@ -528,24 +554,26 @@ void Folder::createGuiLog(const QString &filename, LogStatus status, int count,
 
 void Folder::startVfs()
 {
+    if (!_accountState || !_accountState->account())
+        return;
+
     OC_ENFORCE(_vfs);
     OC_ENFORCE(_vfs->mode() == _definition.virtualFilesMode);
 
     const auto result = Vfs::checkAvailability(path(), _vfs->mode());
     if (!result) {
         _syncResult.appendErrorString(result.error());
-        _syncResult.setStatus(SyncResult::SetupError);
+        setSyncState(SyncResult::SetupError);
         return;
     }
 
-    VfsSetupParams vfsParams;
+    VfsSetupParams vfsParams(_accountState->account(), webDavUrl(), groupInSidebar(), _engine.get());
     vfsParams.filesystemPath = path();
     vfsParams.remotePath = remotePathTrailingSlash();
-    vfsParams.account = _accountState->account();
     vfsParams.journal = &_journal;
     vfsParams.providerDisplayName = Theme::instance()->appNameGUI();
     vfsParams.providerName = Theme::instance()->appName();
-    vfsParams.providerVersion = Theme::instance()->version();
+    vfsParams.providerVersion = Version::version();
     vfsParams.multipleAccountsRegistered = AccountManager::instance()->accounts().size() > 1;
 
     connect(&_engine->syncFileStatusTracker(), &SyncFileStatusTracker::fileStatusChanged,
@@ -558,21 +586,38 @@ void Folder::startVfs()
         QString stateDbFile = _journal.databaseFilePath();
         _vfs->fileStatusChanged(stateDbFile + QStringLiteral("-wal"), SyncFileStatus::StatusExcluded);
         _vfs->fileStatusChanged(stateDbFile + QStringLiteral("-shm"), SyncFileStatus::StatusExcluded);
+        _engine->setSyncOptions(loadSyncOptions());
+        registerFolderWatcher();
+
+        connect(_vfs.get(), &Vfs::needSync, this, [this] {
+            if (canSync()) {
+                // the vfs plugin detected that its metadata is out of sync and requests a new sync
+                // the request has a hight priority as it is probably issued after a user request
+                FolderMan::instance()->scheduler()->enqueueFolder(this, SyncScheduler::Priority::High);
+            }
+        });
         _vfsIsReady = true;
+        Q_EMIT FolderMan::instance()->folderListChanged();
+        // we are setup, schedule ourselves if we can
+        // if not the scheduler will take care of it later.
+        if (canSync()) {
+            FolderMan::instance()->scheduler()->enqueueFolder(this);
+        }
     });
     connect(_vfs.data(), &Vfs::error, this, [this](const QString &error) {
         _syncResult.appendErrorString(error);
-        _syncResult.setStatus(SyncResult::SetupError);
+        setSyncState(SyncResult::SetupError);
         _vfsIsReady = false;
     });
 
+    slotNextSyncFullLocalDiscovery();
     _vfs->start(vfsParams);
 }
 
-int Folder::slotDiscardDownloadProgress()
+void Folder::slotDiscardDownloadProgress()
 {
     // Delete from journal and from filesystem.
-    QDir folderpath(_definition.localPath);
+    QDir folderpath(_definition.localPath());
     QSet<QString> keep_nothing;
     const QVector<SyncJournalDb::DownloadInfo> deleted_infos =
         _journal.getAndDeleteStaleDownloadInfos(keep_nothing);
@@ -581,17 +626,6 @@ int Folder::slotDiscardDownloadProgress()
         qCInfo(lcFolder) << "Deleting temporary file: " << tmppath;
         FileSystem::remove(tmppath);
     }
-    return deleted_infos.size();
-}
-
-int Folder::downloadInfoCount()
-{
-    return _journal.downloadInfoCount();
-}
-
-int Folder::errorBlackListEntryCount()
-{
-    return _journal.errorBlackListEntryCount();
 }
 
 int Folder::slotWipeErrorBlacklist()
@@ -599,86 +633,71 @@ int Folder::slotWipeErrorBlacklist()
     return _journal.wipeErrorBlacklist();
 }
 
-void Folder::slotWatchedPathChanged(const QString &path, ChangeReason reason)
+void Folder::slotWatchedPathsChanged(const QSet<QString> &paths, ChangeReason reason)
 {
-    Q_ASSERT(isReady());
-    if (!FileSystem::isChildPathOf(path, this->path())) {
-        qCDebug(lcFolder) << "Changed path is not contained in folder, ignoring:" << path;
+    if (!isReady()) {
+        // we might be switching backend
         return;
     }
+    bool needSync = false;
+    for (const auto &path : paths) {
+        Q_ASSERT(FileSystem::isChildPathOf(path, this->path()));
 
-    const QString relativePath = path.mid(this->path().size());
-    if (reason == ChangeReason::UnLock) {
-        journalDb()->wipeErrorBlacklistEntry(relativePath, SyncJournalErrorBlacklistRecord::Category::LocalSoftError);
+        const QString relativePath = path.mid(this->path().size());
+        if (reason == ChangeReason::UnLock) {
+            journalDb()->wipeErrorBlacklistEntry(relativePath, SyncJournalErrorBlacklistRecord::Category::LocalSoftError);
 
-        {
-            // horrible hack to compensate that we don't handle folder deletes on a per file basis
-            int index = 0;
-            QString p = relativePath;
-            while ((index = p.lastIndexOf(QLatin1Char('/'))) != -1) {
-                p = p.left(index);
-                const auto rec = journalDb()->errorBlacklistEntry(p);
-                if (rec.isValid()) {
-                    if (rec._errorCategory == SyncJournalErrorBlacklistRecord::Category::LocalSoftError) {
-                        journalDb()->wipeErrorBlacklistEntry(p);
+            {
+                // horrible hack to compensate that we don't handle folder deletes on a per file basis
+                qsizetype index = 0;
+                QString p = relativePath;
+                while ((index = p.lastIndexOf(QLatin1Char('/'))) != -1) {
+                    p = p.left(index);
+                    const auto rec = journalDb()->errorBlacklistEntry(p);
+                    if (rec.isValid()) {
+                        if (rec._errorCategory == SyncJournalErrorBlacklistRecord::Category::LocalSoftError) {
+                            journalDb()->wipeErrorBlacklistEntry(p);
+                        }
                     }
                 }
             }
         }
-    }
 
-    // Add to list of locally modified paths
-    //
-    // We do this before checking for our own sync-related changes to make
-    // extra sure to not miss relevant changes.
-    const auto relativePathBytes = relativePath.toUtf8();
-    _localDiscoveryTracker->addTouchedPath(relativePathBytes);
+        // Add to list of locally modified paths
+        //
+        // We do this before checking for our own sync-related changes to make
+        // extra sure to not miss relevant changes.
+        _localDiscoveryTracker->addTouchedPath(relativePath);
 
-// The folder watcher fires a lot of bogus notifications during
-// a sync operation, both for actual user files and the database
-// and log. Therefore we check notifications against operations
-// the sync is doing to filter out our own changes.
-#ifdef Q_OS_MAC
-// On OSX the folder watcher does not report changes done by our
-// own process. Therefore nothing needs to be done here!
-#else
-    // Use the path to figure out whether it was our own change
-    if (_engine->wasFileTouched(path)) {
-        qCDebug(lcFolder) << "Changed path was touched by SyncEngine, ignoring:" << path;
-        return;
-    }
-#endif
+        SyncJournalFileRecord record;
+        _journal.getFileRecord(relativePath.toUtf8(), &record);
+        if (reason != ChangeReason::UnLock) {
+            // Check that the mtime/size actually changed or there was
+            // an attribute change (pin state) that caused the notification
+            bool spurious = false;
+            if (record.isValid() && !FileSystem::fileChanged(QFileInfo{path}, record._fileSize, record._modtime, record._inode)) {
+                spurious = true;
 
-
-    SyncJournalFileRecord record;
-    _journal.getFileRecord(relativePathBytes, &record);
-    if (reason != ChangeReason::UnLock) {
-        // Check that the mtime/size actually changed or there was
-        // an attribute change (pin state) that caused the notification
-        bool spurious = false;
-        if (record.isValid()
-            && !FileSystem::fileChanged(path, record._fileSize, record._modtime)) {
-            spurious = true;
-
-            if (auto pinState = _vfs->pinState(relativePath)) {
-                if (*pinState == PinState::AlwaysLocal && record.isVirtualFile())
-                    spurious = false;
-                if (*pinState == PinState::OnlineOnly && record.isFile())
-                    spurious = false;
+                if (auto pinState = _vfs->pinState(relativePath)) {
+                    if (*pinState == PinState::AlwaysLocal && record.isVirtualFile())
+                        spurious = false;
+                    if (*pinState == PinState::OnlineOnly && record.isFile())
+                        spurious = false;
+                }
+            }
+            if (spurious) {
+                qCInfo(lcFolder) << "Ignoring spurious notification for file" << relativePath;
+                continue; // probably a spurious notification
             }
         }
-        if (spurious) {
-            qCInfo(lcFolder) << "Ignoring spurious notification for file" << relativePath;
-            return; // probably a spurious notification
-        }
+        warnOnNewExcludedItem(record, relativePath);
+
+        Q_EMIT watchedFileChangedExternally(path);
+        needSync = true;
     }
-    warnOnNewExcludedItem(record, relativePath);
-
-    emit watchedFileChangedExternally(path);
-
-    // Also schedule this folder for a sync, but only after some delay:
-    // The sync will not upload files that were changed too recently.
-    scheduleThisFolderSoon();
+    if (needSync && canSync()) {
+        FolderMan::instance()->scheduler()->enqueueFolder(this);
+    }
 }
 
 void Folder::implicitlyHydrateFile(const QString &relativepath)
@@ -703,46 +722,78 @@ void Folder::implicitlyHydrateFile(const QString &relativepath)
     // (suffix-virtual file's pin state is stored at the hydrated path)
     const auto pin = _vfs->pinState(relativepath);
     if (pin && *pin == PinState::OnlineOnly) {
-        _vfs->setPinState(relativepath, PinState::Unspecified);
+        std::ignore = _vfs->setPinState(relativepath, PinState::Unspecified);
     }
 
     // Add to local discovery
     schedulePathForLocalDiscovery(relativepath);
-    slotScheduleThisFolder();
+    FolderMan::instance()->scheduler()->enqueueFolder(this);
 }
 
 void Folder::setVirtualFilesEnabled(bool enabled)
 {
     Vfs::Mode newMode = _definition.virtualFilesMode;
     if (enabled && _definition.virtualFilesMode == Vfs::Off) {
-        newMode = bestAvailableVfsMode();
+        newMode = VfsPluginManager::instance().bestAvailableVfsMode();
     } else if (!enabled && _definition.virtualFilesMode != Vfs::Off) {
         newMode = Vfs::Off;
     }
 
     if (newMode != _definition.virtualFilesMode) {
-        // TODO: Must wait for current sync to finish!
-        SyncEngine::wipeVirtualFiles(path(), _journal, *_vfs);
+        // This is tested in TestSyncVirtualFiles::testWipeVirtualSuffixFiles, so for changes here, have them reflected in that test.
+        const bool isPaused = _definition.paused;
+        if (!isPaused) {
+            setSyncPaused(true);
+        }
+        auto finalizeVfsSwitch = [newMode, enabled, isPaused, this] {
+            // Wipe selective sync blacklist
+            bool ok = false;
+            const auto oldBlacklist = journalDb()->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);
+            journalDb()->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, {});
 
-        _vfs->stop();
-        _vfs->unregisterFolder();
+            // Wipe the dehydrated files from the DB, they will get downloaded on the next sync. We need to do this, otherwise the files
+            // are in the DB but not on disk, so the client assumes they are deleted, and removes them from the remote.
+            _vfs->wipeDehydratedVirtualFiles();
 
-        disconnect(_vfs.data(), nullptr, this, nullptr);
-        disconnect(&_engine->syncFileStatusTracker(), nullptr, _vfs.data(), nullptr);
+            // Tear down the VFS
+            _vfsIsReady = false;
+            _vfs->stop();
+            _vfs->unregisterFolder();
 
-        _vfs.reset(createVfsFromPlugin(newMode).release());
+            disconnect(_vfs.data(), nullptr, this, nullptr);
+            disconnect(&_engine->syncFileStatusTracker(), nullptr, _vfs.data(), nullptr);
 
-        _definition.virtualFilesMode = newMode;
-        startVfs();
-        if (newMode != Vfs::Off)
-            _saveInFoldersWithPlaceholders = true;
-        saveToSettings();
+            // _vfs is a shared pointer...
+            _vfs.reset(VfsPluginManager::instance().createVfsFromPlugin(newMode).release());
+
+            // Restart VFS.
+            _definition.virtualFilesMode = newMode;
+            if (enabled) {
+                connect(_vfs.data(), &Vfs::started, this, [oldBlacklist, this] {
+                    for (const auto &entry : oldBlacklist) {
+                        journalDb()->schedulePathForRemoteDiscovery(entry);
+                        std::ignore = vfs().setPinState(entry, PinState::OnlineOnly);
+                    }
+                });
+            }
+            saveToSettings();
+            if (!isPaused) {
+                setSyncPaused(isPaused);
+            }
+            startVfs();
+        };
+        if (isSyncRunning()) {
+            connect(this, &Folder::syncFinished, this, finalizeVfsSwitch, Qt::SingleShotConnection);
+            slotTerminateSync(tr("Switching VFS mode on folder '%1'").arg(displayName()));
+        } else {
+            finalizeVfsSwitch();
+        }
     }
 }
 
 bool Folder::supportsSelectiveSync() const
 {
-    return !virtualFilesEnabled() && !isVfsOnOffSwitchPending();
+    return !virtualFilesEnabled() && isReady();
 }
 
 bool Folder::isDeployed() const
@@ -752,66 +803,53 @@ bool Folder::isDeployed() const
 
 void Folder::saveToSettings() const
 {
-    // Remove first to make sure we don't get duplicates
-    removeFromSettings();
+    auto definitionToSave = _definition;
 
-    auto settings = _accountState->settings();
-    QString settingsGroup = QStringLiteral("Multifolders");
-
-    // True if the folder path appears in only one account
-    bool oneAccountOnly = true;
-    for (auto *other : FolderMan::instance()->map()) {
-        if (other != this && other->cleanPath() == this->cleanPath()) {
-            oneAccountOnly = false;
-            break;
+    // migration
+    if (accountState()->supportsSpaces() && _definition.spaceId().isEmpty()) {
+        OC_DISABLE_DEPRECATED_WARNING
+        if (auto *space = accountState()->account()->spacesManager()->spaceByUrl(webDavUrl())) {
+            OC_ENABLE_DEPRECATED_WARNING
+            definitionToSave.setSpaceId(space->drive().getRoot().getId());
         }
     }
+    // with spaces we rely on the space id
+    // we save the dav URL nevertheless to have it available during startup
+    definitionToSave.setWebDavUrl(webDavUrl());
 
-    if (virtualFilesEnabled() || _saveInFoldersWithPlaceholders) {
-        // If virtual files are enabled or even were enabled at some point,
-        // save the folder to a group that will not be read by older (<2.5.0) clients.
-        // The name is from when virtual files were called placeholders.
-        settingsGroup = QStringLiteral("FoldersWithPlaceholders");
-    } else if (_saveBackwardsCompatible || oneAccountOnly) {
-        // The folder is saved to backwards-compatible "Folders"
-        // section only if it has the migrate flag set (i.e. was in
-        // there before) or if the folder is the only one for the
-        // given target path.
-        // This ensures that older clients will not read a configuration
-        // where two folders for different accounts point at the same
-        // local folders.
-        settingsGroup = QStringLiteral("Folders");
-    }
+    // keep the scope of the interaction with the settings limited to prevent possible loss of settings
+    [definitionToSave, settings = _accountState->settings(), id = QString::fromUtf8(definitionToSave.id())] {
+        // Remove first to make sure we don't get duplicates
+        removeFromSettings(settings.get(), id);
 
-    settings->beginGroup(settingsGroup);
-    // Note: Each of these groups might have a "version" tag, but that's
-    //       currently unused.
-    settings->beginGroup(FolderMan::escapeAlias(_definition.alias));
-    FolderDefinition::save(*settings, _definition);
+        settings->beginGroup(QStringLiteral("Folders/%1").arg(id));
+        // Note: Each of these groups might have a "version" tag, but that's
+        //       currently unused.
+        FolderDefinition::save(*settings.get(), definitionToSave);
 
-    settings->sync();
-    qCInfo(lcFolder) << "Saved folder" << _definition.alias << "to settings, status" << settings->status();
+        settings->sync();
+        qCInfo(lcFolder) << "Saved folder" << definitionToSave.localPath() << "to settings, status" << settings->status();
+    }();
+}
+
+void Folder::removeFromSettings(QSettings *settings, const QString &id)
+{
+    settings->remove(QStringLiteral("Folders/%1").arg(id));
+    settings->remove(QStringLiteral("Multifolders/%1").arg(id));
+    settings->remove(QStringLiteral("FoldersWithPlaceholders/%1").arg(id));
 }
 
 void Folder::removeFromSettings() const
 {
-    auto settings = _accountState->settings();
-    settings->beginGroup(QLatin1String("Folders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
-    settings->beginGroup(QLatin1String("Multifolders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
-    settings->endGroup();
-    settings->beginGroup(QLatin1String("FoldersWithPlaceholders"));
-    settings->remove(FolderMan::escapeAlias(_definition.alias));
+    Folder::removeFromSettings(_accountState->settings().get(), QString::fromUtf8(_definition.id()));
 }
 
 bool Folder::isFileExcludedAbsolute(const QString &fullPath) const
 {
-    if (!_engine) {
-        return true;
+    if (OC_ENSURE_NOT(_engine.isNull())) {
+        return _engine->isExcluded(fullPath);
     }
-    return _engine->excludedFiles().isExcluded(fullPath, path(), _definition.ignoreHiddenFiles);
+    return true;
 }
 
 bool Folder::isFileExcludedRelative(const QString &relativePath) const
@@ -819,12 +857,12 @@ bool Folder::isFileExcludedRelative(const QString &relativePath) const
     return isFileExcludedAbsolute(path() + relativePath);
 }
 
-void Folder::slotTerminateSync()
+void Folder::slotTerminateSync(const QString &reason)
 {
     if (isReady()) {
-        qCInfo(lcFolder) << "folder " << alias() << " Terminating!";
+        qCInfo(lcFolder) << "folder " << path() << " Terminating!";
         if (_engine->isSyncRunning()) {
-            _engine->abort();
+            _engine->abort(reason);
             setSyncState(SyncResult::SyncAbortRequested);
         }
     }
@@ -847,7 +885,7 @@ void Folder::wipeForRemoval()
     slotDiscardDownloadProgress();
 
     // Unregister the socket API so it does not keep the .sync_journal file open
-    FolderMan::instance()->socketApi()->slotUnregisterPath(alias());
+    FolderMan::instance()->socketApi()->slotUnregisterPath(this);
     _journal.close(); // close the sync journal
 
     // Remove db and temporaries
@@ -865,10 +903,10 @@ void Folder::wipeForRemoval()
     }
 
     // Also remove other db related files
-    QFile::remove(stateDbFile + ".ctmp");
-    QFile::remove(stateDbFile + "-shm");
-    QFile::remove(stateDbFile + "-wal");
-    QFile::remove(stateDbFile + "-journal");
+    QFile::remove(stateDbFile + QStringLiteral(".ctmp"));
+    QFile::remove(stateDbFile + QStringLiteral("-shm"));
+    QFile::remove(stateDbFile + QStringLiteral("-wal"));
+    QFile::remove(stateDbFile + QStringLiteral("-journal"));
 
     _vfs->stop();
     _vfs->unregisterFolder();
@@ -880,7 +918,7 @@ bool Folder::reloadExcludes()
     if (!_engine) {
         return true;
     }
-    return _engine->excludedFiles().reloadExcludeFiles();
+    return _engine->reloadExcludes();
 }
 
 void Folder::startSync()
@@ -889,13 +927,18 @@ void Folder::startSync()
     Q_ASSERT(_folderWatcher);
 
     if (!OC_ENSURE(!isSyncRunning())) {
-        qCCritical(lcFolder) << "ERROR csync is still running and new sync requested.";
+        qCCritical(lcFolder) << "ERROR sync is still running and new sync requested.";
+        return;
+    }
+
+    if (!OC_ENSURE(canSync())) {
+        qCCritical(lcFolder) << "ERROR folder is currently not sync able.";
         return;
     }
 
     _timeSinceLastSyncStart.start();
-    _syncResult.setStatus(SyncResult::SyncPrepare);
-    emit syncStateChange();
+    setSyncState(SyncResult::SyncPrepare);
+    _syncResult.reset();
 
     qCInfo(lcFolder) << "*** Start syncing " << remoteUrl().toString() << "client version"
                      << Theme::instance()->aboutVersions(Theme::VersionFormat::OneLiner);
@@ -904,25 +947,22 @@ void Folder::startSync()
 
     if (!reloadExcludes()) {
         slotSyncError(tr("Could not read system exclude file"));
-        QMetaObject::invokeMethod(this, "slotSyncFinished", Qt::QueuedConnection, Q_ARG(bool, false));
+        QMetaObject::invokeMethod(
+            this, [this] { slotSyncFinished(false); }, Qt::QueuedConnection);
         return;
     }
 
     setDirtyNetworkLimits();
-    setSyncOptions();
 
-    static std::chrono::milliseconds fullLocalDiscoveryInterval = []() {
-        auto interval = ConfigFile().fullLocalDiscoveryInterval();
-        QByteArray env = qgetenv("OWNCLOUD_FULL_LOCAL_DISCOVERY_INTERVAL");
-        if (!env.isEmpty()) {
-            interval = std::chrono::milliseconds(env.toLongLong());
-        }
-        return interval;
-    }();
-    bool hasDoneFullLocalDiscovery = _timeSinceLastFullLocalDiscovery.isValid();
-    bool periodicFullLocalDiscoveryNow =
-        fullLocalDiscoveryInterval.count() >= 0 // negative means we don't require periodic full runs
-        && _timeSinceLastFullLocalDiscovery.hasExpired(fullLocalDiscoveryInterval.count());
+    // get the latest touched files
+    // this will enque this folder again, it doesn't matter
+    slotWatchedPathsChanged(_folderWatcher->popChangeSet(), Folder::ChangeReason::Other);
+
+    const std::chrono::milliseconds fullLocalDiscoveryInterval = ConfigFile().fullLocalDiscoveryInterval();
+    const bool hasDoneFullLocalDiscovery = _timeSinceLastFullLocalDiscovery.isValid();
+    // negative fullLocalDiscoveryInterval means we don't require periodic full runs
+    const bool periodicFullLocalDiscoveryNow =
+        fullLocalDiscoveryInterval.count() >= 0 && _timeSinceLastFullLocalDiscovery.hasExpired(fullLocalDiscoveryInterval.count());
     if (_folderWatcher && _folderWatcher->isReliable()
         && hasDoneFullLocalDiscovery
         && !periodicFullLocalDiscoveryNow) {
@@ -938,34 +978,9 @@ void Folder::startSync()
     }
 
     _engine->setIgnoreHiddenFiles(_definition.ignoreHiddenFiles);
+    QMetaObject::invokeMethod(_engine.data(), &SyncEngine::startSync, Qt::QueuedConnection);
 
-    QMetaObject::invokeMethod(_engine.data(), "startSync", Qt::QueuedConnection);
-
-    emit syncStarted();
-}
-
-void Folder::setSyncOptions()
-{
-    Q_ASSERT(isReady());
-    SyncOptions opt;
-    ConfigFile cfgFile;
-
-    auto newFolderLimit = cfgFile.newBigFolderSizeLimit();
-    opt._newBigFolderSizeLimit = newFolderLimit.first ? newFolderLimit.second * 1000LL * 1000LL : -1; // convert from MB to B
-    opt._confirmExternalStorage = cfgFile.confirmExternalStorage();
-    opt._moveFilesToTrash = cfgFile.moveToTrash();
-    opt._vfs = _vfs;
-    opt._parallelNetworkJobs = _accountState->account()->isHttp2Supported() ? 20 : 6;
-
-    opt._initialChunkSize = cfgFile.chunkSize();
-    opt._minChunkSize = cfgFile.minChunkSize();
-    opt._maxChunkSize = cfgFile.maxChunkSize();
-    opt._targetChunkUploadDuration = cfgFile.targetChunkUploadDuration();
-
-    opt.fillFromEnvironmentVariables();
-    opt.verifyChunkSizes();
-
-    _engine->setSyncOptions(opt);
+    Q_EMIT syncStarted();
 }
 
 void Folder::setDirtyNetworkLimits()
@@ -991,22 +1006,29 @@ void Folder::setDirtyNetworkLimits()
     _engine->setNetworkLimits(uploadLimit, downloadLimit);
 }
 
+void Folder::reloadSyncOptions()
+{
+    _engine->setSyncOptions(loadSyncOptions());
+}
+
 void Folder::slotSyncError(const QString &message, ErrorCategory category)
 {
     _syncResult.appendErrorString(message);
-    emit ProgressDispatcher::instance()->syncError(alias(), message, category);
+    Q_EMIT ProgressDispatcher::instance()->syncError(this, message, category);
 }
 
 void Folder::slotSyncStarted()
 {
     qCInfo(lcFolder) << "#### Propagation start ####################################################";
-    _syncResult.setStatus(SyncResult::SyncRunning);
-    emit syncStateChange();
+    setSyncState(SyncResult::SyncRunning);
 }
 
 void Folder::slotSyncFinished(bool success)
 {
-    Q_ASSERT(isReady());
+    if (!isReady()) {
+        // probably removing the folder
+        return;
+    }
     qCInfo(lcFolder) << "Client version" << Theme::instance()->aboutVersions(Theme::VersionFormat::OneLiner);
 
     bool syncError = !_syncResult.errorStrings().isEmpty();
@@ -1018,58 +1040,55 @@ void Folder::slotSyncFinished(bool success)
     _fileLog->finish();
     showSyncResultPopup();
 
-    auto anotherSyncNeeded = _engine->isAnotherSyncNeeded();
+    auto anotherSyncNeeded = false;
+
+    auto syncStatus = SyncResult::Status::Undefined;
 
     if (syncError) {
-        _syncResult.setStatus(SyncResult::Error);
+        syncStatus = SyncResult::Error;
     } else if (_syncResult.foundFilesNotSynced()) {
-        _syncResult.setStatus(SyncResult::Problem);
+        syncStatus = SyncResult::Problem;
     } else if (_definition.paused) {
         // Maybe the sync was terminated because the user paused the folder
-        _syncResult.setStatus(SyncResult::Paused);
+        syncStatus = SyncResult::Paused;
     } else {
-        _syncResult.setStatus(SyncResult::Success);
+        syncStatus = SyncResult::Success;
     }
 
     // Count the number of syncs that have failed in a row.
-    if (_syncResult.status() == SyncResult::Success
-        || _syncResult.status() == SyncResult::Problem) {
+    if (syncStatus == SyncResult::Success || syncStatus == SyncResult::Problem) {
         _consecutiveFailingSyncs = 0;
     } else {
         _consecutiveFailingSyncs++;
+        anotherSyncNeeded |= _consecutiveFailingSyncs <= retrySyncLimitC;
         qCInfo(lcFolder) << "the last" << _consecutiveFailingSyncs << "syncs failed";
     }
 
-    if (_syncResult.status() == SyncResult::Success && success) {
+    if (syncStatus == SyncResult::Success && success) {
         // Clear the white list as all the folders that should be on that list are sync-ed
-        journalDb()->setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, QStringList());
+        journalDb()->setSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, {});
     }
 
-    if ((_syncResult.status() == SyncResult::Success
-            || _syncResult.status() == SyncResult::Problem)
-        && success) {
+    if ((syncStatus == SyncResult::Success || syncStatus == SyncResult::Problem) && success) {
         if (_engine->lastLocalDiscoveryStyle() == LocalDiscoveryStyle::FilesystemOnly) {
             _timeSinceLastFullLocalDiscovery.start();
         }
     }
 
+    if (syncStatus != SyncResult::Undefined) {
+        setSyncState(syncStatus);
+    }
 
-    emit syncStateChange();
-
-    // The syncFinished result that is to be triggered here makes the folderman
-    // clear the current running sync folder marker.
-    // Lets wait a bit to do that because, as long as this marker is not cleared,
-    // file system change notifications are ignored for that folder. And it takes
-    // some time under certain conditions to make the file system notifications
-    // all come in.
-    QTimer::singleShot(200, this, &Folder::slotEmitFinishedDelayed);
+    // syncStateChange from setSyncState needs to be emitted first
+    QTimer::singleShot(0, this, [this] { Q_EMIT syncFinished(_syncResult); });
 
     _lastSyncDuration = std::chrono::milliseconds(_timeSinceLastSyncStart.elapsed());
     _timeSinceLastSyncDone.start();
 
     // Increment the follow-up sync counter if necessary.
-    if (anotherSyncNeeded == ImmediateFollowUp) {
+    if (_engine->isAnotherSyncNeeded()) {
         _consecutiveFollowUpSyncs++;
+        anotherSyncNeeded |= _consecutiveFollowUpSyncs <= retrySyncLimitC;
         qCInfo(lcFolder) << "another sync was requested by the finished sync, this has"
                          << "happened" << _consecutiveFollowUpSyncs << "times";
     } else {
@@ -1077,43 +1096,18 @@ void Folder::slotSyncFinished(bool success)
     }
 
     // Maybe force a follow-up sync to take place, but only a couple of times.
-    if (anotherSyncNeeded == ImmediateFollowUp && _consecutiveFollowUpSyncs <= 3) {
+    if (anotherSyncNeeded && canSync()) {
         // Sometimes another sync is requested because a local file is still
         // changing, so wait at least a small amount of time before syncing
         // the folder again.
-        scheduleThisFolderSoon();
+        QTimer::singleShot(SyncEngine::minimumFileAgeForUpload, this, [this] { FolderMan::instance()->scheduler()->enqueueFolder(this); });
     }
-}
-
-void Folder::slotEmitFinishedDelayed()
-{
-    emit syncFinished(_syncResult);
-
-    // Immediately check the etag again if there was some sync activity.
-    if ((_syncResult.status() == SyncResult::Success
-            || _syncResult.status() == SyncResult::Problem)
-        && (_syncResult.firstItemDeleted()
-               || _syncResult.firstItemNew()
-               || _syncResult.firstItemRenamed()
-               || _syncResult.firstItemUpdated()
-               || _syncResult.firstNewConflictItem())) {
-        slotRunEtagJob();
-    }
-}
-
-// the progress comes without a folder and the valid path set. Add that here
-// and hand the result over to the progress dispatcher.
-void Folder::slotTransmissionProgress(const ProgressInfo &pi)
-{
-    emit progressInfo(pi);
-    emit ProgressDispatcher::instance()->progressInfo(alias(), pi);
 }
 
 // a item is completed: count the errors and forward to the ProgressDispatcher
 void Folder::slotItemCompleted(const SyncFileItemPtr &item)
 {
-    if (item->_status == SyncFileItem::Success
-        && (item->_instruction & (CSYNC_INSTRUCTION_NONE | CSYNC_INSTRUCTION_UPDATE_METADATA))) {
+    if (item->_status == SyncFileItem::Success && (item->instruction() & (CSYNC_INSTRUCTION_NONE | CSYNC_INSTRUCTION_UPDATE_METADATA))) {
         // We only care about the updates that deserve to be shown in the UI
         return;
     }
@@ -1121,52 +1115,12 @@ void Folder::slotItemCompleted(const SyncFileItemPtr &item)
     _syncResult.processCompletedItem(item);
 
     _fileLog->logItem(*item);
-    emit ProgressDispatcher::instance()->itemCompleted(alias(), item);
-}
-
-void Folder::slotNewBigFolderDiscovered(const QString &newF, bool isExternal)
-{
-    auto newFolder = newF;
-    if (!newFolder.endsWith(QLatin1Char('/'))) {
-        newFolder += QLatin1Char('/');
-    }
-    auto journal = journalDb();
-
-    // Add the entry to the blacklist if it is neither in the blacklist or whitelist already
-    bool ok1, ok2;
-    auto blacklist = journal->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok1);
-    auto whitelist = journal->getSelectiveSyncList(SyncJournalDb::SelectiveSyncWhiteList, &ok2);
-    if (ok1 && ok2 && !blacklist.contains(newFolder) && !whitelist.contains(newFolder)) {
-        blacklist.append(newFolder);
-        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, blacklist);
-    }
-
-    // And add the entry to the undecided list and signal the UI
-    auto undecidedList = journal->getSelectiveSyncList(SyncJournalDb::SelectiveSyncUndecidedList, &ok1);
-    if (ok1) {
-        if (!undecidedList.contains(newFolder)) {
-            undecidedList.append(newFolder);
-            journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncUndecidedList, undecidedList);
-            emit newBigFolderDiscovered(newFolder);
-        }
-        QString message = !isExternal ? (tr("A new folder larger than %1 MB has been added: %2.\n")
-                                                .arg(ConfigFile().newBigFolderSizeLimit().second)
-                                                .arg(newF))
-                                      : (tr("A folder from an external storage has been added.\n"));
-        message += tr("Please go in the settings to select it if you wish to download it.");
-
-        ocApp()->gui()->slotShowOptionalTrayMessage(Theme::instance()->appNameGUI(), message);
-    }
+    Q_EMIT ProgressDispatcher::instance()->itemCompleted(this, item);
 }
 
 void Folder::slotLogPropagationStart()
 {
-    _fileLog->logLap("Propagation starts");
-}
-
-void Folder::slotScheduleThisFolder()
-{
-    FolderMan::instance()->scheduleFolder(this);
+    _fileLog->logLap(QStringLiteral("Propagation starts"));
 }
 
 void Folder::slotNextSyncFullLocalDiscovery()
@@ -1176,12 +1130,12 @@ void Folder::slotNextSyncFullLocalDiscovery()
 
 void Folder::schedulePathForLocalDiscovery(const QString &relativePath)
 {
-    _localDiscoveryTracker->addTouchedPath(relativePath.toUtf8());
+    _localDiscoveryTracker->addTouchedPath(relativePath);
 }
 
-void Folder::slotFolderConflicts(const QString &folder, const QStringList &conflictPaths)
+void Folder::slotFolderConflicts(Folder *folder, const QStringList &conflictPaths)
 {
-    if (folder != _definition.alias)
+    if (folder != this)
         return;
     auto &r = _syncResult;
 
@@ -1208,7 +1162,7 @@ void Folder::warnOnNewExcludedItem(const SyncJournalFileRecord &record, QStringV
     auto blacklist = _journal.getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);
     if (!ok)
         return;
-    if (!blacklist.contains(path + "/"))
+    if (!blacklist.contains(path + QLatin1Char('/')))
         return;
 
     const auto message = fi.isDir()
@@ -1225,40 +1179,32 @@ void Folder::warnOnNewExcludedItem(const SyncJournalFileRecord &record, QStringV
 void Folder::slotWatcherUnreliable(const QString &message)
 {
     qCWarning(lcFolder) << "Folder watcher for" << path() << "became unreliable:" << message;
-    auto fullMessage =
+
+    QMessageBox *msgBox = new QMessageBox(QMessageBox::Information, Theme::instance()->appNameGUI(),
         tr("Changes in synchronized folders could not be tracked reliably.\n"
            "\n"
            "This means that the synchronization client might not upload local changes "
            "immediately and will instead only scan for local changes and upload them "
            "occasionally (every two hours by default).\n"
            "\n"
-           "%1").arg(message);
-    ocApp()->gui()->slotShowGuiMessage(Theme::instance()->appNameGUI(), fullMessage);
-}
+           "%1")
+            .arg(message),
+        {}, ocApp()->gui()->settingsDialog());
 
-void Folder::scheduleThisFolderSoon()
-{
-    if (!_scheduleSelfTimer.isActive()) {
-        _scheduleSelfTimer.start();
-    }
-}
-
-void Folder::setSaveBackwardsCompatible(bool save)
-{
-    _saveBackwardsCompatible = save;
+    msgBox->setAttribute(Qt::WA_DeleteOnClose);
+    ownCloudGui::raise();
+    msgBox->open();
 }
 
 void Folder::registerFolderWatcher()
 {
-    if (!isReady()) {
+    if (!_folderWatcher.isNull()) {
         return;
     }
-    if (_folderWatcher)
-        return;
 
     _folderWatcher.reset(new FolderWatcher(this));
-    connect(_folderWatcher.data(), &FolderWatcher::pathChanged,
-        this, [this](const QString &path) { slotWatchedPathChanged(path, Folder::ChangeReason::Other); });
+    connect(_folderWatcher.data(), &FolderWatcher::pathChanged, this,
+        [this](const QSet<QString> &paths) { slotWatchedPathsChanged(paths, Folder::ChangeReason::Other); });
     connect(_folderWatcher.data(), &FolderWatcher::lostChanges,
         this, &Folder::slotNextSyncFullLocalDiscovery);
     connect(_folderWatcher.data(), &FolderWatcher::becameUnreliable,
@@ -1269,135 +1215,143 @@ void Folder::registerFolderWatcher()
 
 bool Folder::virtualFilesEnabled() const
 {
-    return _definition.virtualFilesMode != Vfs::Off && !isVfsOnOffSwitchPending();
+    return _definition.virtualFilesMode != Vfs::Off;
 }
 
-void Folder::slotAboutToRemoveAllFiles(SyncFileItem::Direction dir, std::function<void(bool)> abort)
+FolderDefinition::FolderDefinition(const QByteArray &id, const QUrl &davUrl, const QString &spaceId, const QString &displayName)
+    : _webDavUrl(davUrl)
+    , _spaceId(spaceId)
+    , _id(id)
+    , _displayName(displayName)
 {
-    ConfigFile cfgFile;
-    if (!cfgFile.promptDeleteFiles()) {
-        abort(false);
-        return;
-    }
-    const QString msg = dir == SyncFileItem::Down ? tr("All files in the sync folder '%1' folder were deleted on the server.\n"
-                                                 "These deletes will be synchronized to your local sync folder, making such files "
-                                                 "unavailable unless you have a right to restore. \n"
-                                                 "If you decide to keep the files, they will be re-synced with the server if you have rights to do so.\n"
-                                                 "If you decide to delete the files, they will be unavailable to you, unless you are the owner.")
-                                            : tr("All the files in your local sync folder '%1' were deleted. These deletes will be "
-                                                 "synchronized with your server, making such files unavailable unless restored.\n"
-                                                 "Are you sure you want to sync those actions with the server?\n"
-                                                 "If this was an accident and you decide to keep your files, they will be re-synced from the server.");
-    auto msgBox = new QMessageBox(QMessageBox::Warning, tr("Remove All Files?"),
-        msg.arg(shortGuiLocalPath()), QMessageBox::NoButton, ocApp()->gui()->settingsDialog());
-    msgBox->setAttribute(Qt::WA_DeleteOnClose);
-    msgBox->setWindowFlags(msgBox->windowFlags() | Qt::WindowStaysOnTopHint);
-    msgBox->addButton(tr("Remove all files"), QMessageBox::DestructiveRole);
-    QPushButton *keepBtn = msgBox->addButton(tr("Keep files"), QMessageBox::AcceptRole);
-    bool oldPaused = syncPaused();
-    setSyncPaused(true);
-    connect(msgBox, &QMessageBox::finished, this, [msgBox, keepBtn, abort, oldPaused, this] {
-        const bool cancel = msgBox->clickedButton() == keepBtn;
-        abort(cancel);
-        if (cancel) {
-            FileSystem::setFolderMinimumPermissions(path());
-            journalDb()->clearFileTable();
-            _lastEtag.clear();
-            slotScheduleThisFolder();
-        }
-        setSyncPaused(oldPaused);
-    });
-    connect(this, &Folder::destroyed, msgBox, &QMessageBox::deleteLater);
-    msgBox->open();
-    ownCloudGui::raiseDialog(msgBox);
+}
+
+void FolderDefinition::setPriority(uint32_t newPriority)
+{
+    _priority = newPriority;
+}
+
+uint32_t FolderDefinition::priority() const
+{
+    return _priority;
 }
 
 void FolderDefinition::save(QSettings &settings, const FolderDefinition &folder)
 {
-    settings.setValue(QLatin1String("localPath"), folder.localPath);
-    settings.setValue(QLatin1String("journalPath"), folder.journalPath);
-    settings.setValue(QLatin1String("targetPath"), folder.targetPath);
-    settings.setValue(QLatin1String("paused"), folder.paused);
-    settings.setValue(QLatin1String("ignoreHiddenFiles"), folder.ignoreHiddenFiles);
+    settings.setValue(QStringLiteral("localPath"), folder.localPath());
+    settings.setValue(QStringLiteral("journalPath"), folder.journalPath);
+    settings.setValue(QStringLiteral("targetPath"), folder.targetPath());
+    if (!folder.spaceId().isEmpty()) {
+        settings.setValue(spaceIdC(), folder.spaceId());
+    }
+    settings.setValue(davUrlC(), folder.webDavUrl());
+    settings.setValue(displayNameC(), folder.displayName());
+    settings.setValue(QStringLiteral("paused"), folder.paused);
+    settings.setValue(QStringLiteral("ignoreHiddenFiles"), folder.ignoreHiddenFiles);
     settings.setValue(deployedC(), folder.isDeployed());
+    settings.setValue(priorityC(), folder.priority());
 
-    settings.setValue(QStringLiteral("virtualFilesMode"), Vfs::modeToString(folder.virtualFilesMode));
+    settings.setValue(QStringLiteral("virtualFilesMode"), Utility::enumToString(folder.virtualFilesMode));
 
-    // Ensure new vfs modes won't be attempted by older clients
-    const int version = folder.virtualFilesMode == Vfs::WindowsCfApi ? WinVfsSettingsVersion : SettingsVersion;
-    Q_ASSERT(version <= maxSettingsVersion());
-    settings.setValue(versionC(), version);
+    // Prevent loading of profiles in old clients
+    settings.setValue(versionC(), ConfigFile::UnusedLegacySettingsVersionNumber);
 
     // Happens only on Windows when the explorer integration is enabled.
     if (!folder.navigationPaneClsid.isNull())
-        settings.setValue(QLatin1String("navigationPaneClsid"), folder.navigationPaneClsid);
+        settings.setValue(QStringLiteral("navigationPaneClsid"), folder.navigationPaneClsid);
     else
-        settings.remove(QLatin1String("navigationPaneClsid"));
+        settings.remove(QStringLiteral("navigationPaneClsid"));
 }
 
-bool FolderDefinition::load(QSettings &settings, const QString &alias,
-    FolderDefinition *folder)
+FolderDefinition FolderDefinition::load(QSettings &settings, const QByteArray &id)
 {
-    folder->alias = FolderMan::unescapeAlias(alias);
-    folder->localPath = settings.value(QLatin1String("localPath")).toString();
-    folder->journalPath = settings.value(QLatin1String("journalPath")).toString();
-    folder->targetPath = settings.value(QLatin1String("targetPath")).toString();
-    folder->paused = settings.value(QLatin1String("paused")).toBool();
-    folder->ignoreHiddenFiles = settings.value(QLatin1String("ignoreHiddenFiles"), QVariant(true)).toBool();
-    folder->_deployed = settings.value(deployedC(), false).toBool();
-    folder->navigationPaneClsid = settings.value(QLatin1String("navigationPaneClsid")).toUuid();
+    FolderDefinition folder{id, settings.value(davUrlC()).toUrl(), settings.value(spaceIdC()).toString(), settings.value(displayNameC()).toString()};
+    folder.setLocalPath(settings.value(QStringLiteral("localPath")).toString());
+    folder.journalPath = settings.value(QStringLiteral("journalPath")).toString();
+    folder.setTargetPath(settings.value(QStringLiteral("targetPath")).toString());
+    folder.paused = settings.value(QStringLiteral("paused")).toBool();
+    folder.ignoreHiddenFiles = settings.value(QStringLiteral("ignoreHiddenFiles"), QVariant(true)).toBool();
+    folder.navigationPaneClsid = settings.value(QStringLiteral("navigationPaneClsid")).toUuid();
+    folder._deployed = settings.value(deployedC(), false).toBool();
+    folder._priority = settings.value(priorityC(), 0).toUInt();
 
-    folder->virtualFilesMode = Vfs::Off;
+    folder.virtualFilesMode = Vfs::Off;
     QString vfsModeString = settings.value(QStringLiteral("virtualFilesMode")).toString();
     if (!vfsModeString.isEmpty()) {
         if (auto mode = Vfs::modeFromString(vfsModeString)) {
-            folder->virtualFilesMode = *mode;
+            folder.virtualFilesMode = *mode;
         } else {
             qCWarning(lcFolder) << "Unknown virtualFilesMode:" << vfsModeString << "assuming 'off'";
         }
     } else {
-        if (settings.value(QLatin1String("usePlaceholders")).toBool()) {
-            folder->virtualFilesMode = Vfs::WithSuffix;
-            folder->upgradeVfsMode = true; // maybe winvfs is available?
+        if (settings.value(QStringLiteral("usePlaceholders")).toBool()) {
+            folder.virtualFilesMode = Vfs::WithSuffix;
+            folder.upgradeVfsMode = true; // maybe winvfs is available?
         }
     }
-
-    // Old settings can contain paths with native separators. In the rest of the
-    // code we assume /, so clean it up now.
-    folder->localPath = prepareLocalPath(folder->localPath);
-
-    // Target paths also have a convention
-    folder->targetPath = prepareTargetPath(folder->targetPath);
-
-    return true;
+    return folder;
 }
 
-QString FolderDefinition::prepareLocalPath(const QString &path)
+void FolderDefinition::setLocalPath(const QString &path)
 {
-    QString p = QDir::fromNativeSeparators(path);
-    if (!p.endsWith(QLatin1Char('/'))) {
-        p.append(QLatin1Char('/'));
+    _localPath = QDir::fromNativeSeparators(path);
+    if (!_localPath.endsWith(QLatin1Char('/'))) {
+        _localPath.append(QLatin1Char('/'));
     }
-    return p;
 }
 
-QString FolderDefinition::prepareTargetPath(const QString &path)
+void FolderDefinition::setTargetPath(const QString &path)
 {
-    QString p = path;
-    if (p.endsWith(QLatin1Char('/'))) {
-        p.chop(1);
-    }
+    _targetPath = Utility::stripTrailingSlash(path);
     // Doing this second ensures the empty string or "/" come
     // out as "/".
-    if (!p.startsWith(QLatin1Char('/'))) {
-        p.prepend(QLatin1Char('/'));
+    if (!_targetPath.startsWith(QLatin1Char('/'))) {
+        _targetPath.prepend(QLatin1Char('/'));
     }
-    return p;
 }
 
 QString FolderDefinition::absoluteJournalPath() const
 {
-    return QDir(localPath).filePath(journalPath);
+    return QDir(localPath()).filePath(journalPath);
+}
+
+const QByteArray &FolderDefinition::id() const
+{
+    return _id;
+}
+
+QString FolderDefinition::displayName() const
+{
+    if (_displayName.isEmpty()) {
+        if (targetPath().length() > 0 && targetPath() != QLatin1String("/")) {
+            QString a = QFileInfo(targetPath()).fileName();
+            if (a.startsWith(QLatin1Char('/'))) {
+                a = a.remove(0, 1);
+            }
+            return a;
+        } else {
+            return Theme::instance()->appNameGUI();
+        }
+    }
+    return _displayName;
+}
+
+bool Folder::groupInSidebar() const
+{
+    if (_accountState && _accountState->account() && _accountState->account()->hasDefaultSyncRoot()) {
+        // QFileInfo is horrible and "/foo/" is treated different to "/foo"
+        const QString parentDir = QFileInfo(Utility::stripTrailingSlash(path())).dir().path();
+        Q_ASSERT(QFileInfo(parentDir) != QFileInfo(path()));
+        // If parentDir == home, we would add a the home dir to the side bar.
+        return QFileInfo(parentDir) != QFileInfo(QDir::homePath()) && FileSystem::isChildPathOf(parentDir, _accountState->account()->defaultSyncRoot());
+    }
+    return false;
+}
+
+void Folder::setNavigationPaneClsid(const QUuid &clsid)
+{
+    _definition.navigationPaneClsid = clsid;
+    saveToSettings();
 }
 
 bool FolderDefinition::isDeployed() const
@@ -1405,4 +1359,27 @@ bool FolderDefinition::isDeployed() const
     return _deployed;
 }
 
+QUrl FolderDefinition::webDavUrl() const
+{
+    Q_ASSERT(_webDavUrl.isValid());
+    return _webDavUrl;
+}
+
+QString FolderDefinition::targetPath() const
+{
+    return _targetPath;
+}
+
+QString FolderDefinition::localPath() const
+{
+    return _localPath;
+}
+
+QString FolderDefinition::spaceId() const
+{
+    // we might call the function to check for the id
+    // anyhow one of the conditions needs to be true
+    Q_ASSERT(_webDavUrl.isValid() || !_spaceId.isEmpty());
+    return _spaceId;
+}
 } // namespace OCC

@@ -20,11 +20,7 @@ public:
     }
 
     bool showVirtualFilesOption() const override {
-        return false;
-    }
-
-    bool enableExperimentalFeatures() const override {
-        return false;
+        return true;
     }
 
     QColor wizardHeaderBackgroundColor() const override {
@@ -36,40 +32,39 @@ public:
         return QColor(255, 255, 255);
     }
 
-    QColor wizardHeaderSubTitleColor() const override {
-        return QColor(255, 255, 255);
-    }
+    // Note: Disabling custom button colours until we find some that actually look better than stock
 
-    bool allowDarkTheme() const {
-        return true;
-    }
+    // QmlButtonColor primaryButtonColor() const override {
+    //     const QColor button("#5252c5");
+    //     return {button, Qt::white, button.darker()};
+    // }
+
+    // QmlButtonColor secondaryButtonColor() const override {
+    //     return {"#cae4ff", Qt::black, QColor(Qt::black).lighter()};
+    // }
 
     bool systrayUseMonoIcons() const {
         return true;
     }
 
-    bool aboutShowCopyright() const {
+    bool aboutShowCopyright() const override {
         return false;
     }
 
     QIcon wizardHeaderLogo() const override {
-        return themeUniversalIcon(QStringLiteral("wizard_logo"));
+        return Resources::themeUniversalIcon(QStringLiteral("wizard_logo"));
     }
 
     QIcon aboutIcon() const override {
-        return themeUniversalIcon(QStringLiteral("stack-icon"));
+        return Resources::themeUniversalIcon(QStringLiteral("stack-icon"));
     }
 
     QString helpUrl() const override {
         return QStringLiteral("https://www.transip.nl/support");
     }
 
-    QString wizardUrlHint() const override {
-        return QStringLiteral("https://example.stack.storage");
-    }
-
-    qint64 newBigFolderSizeLimit() const override {
-        return 2048;
+    QString defaultClientFolder() const {
+        return QStringLiteral("STACK");
     }
 
     QString about() const override {
@@ -88,7 +83,7 @@ public:
             "United States, other countries, or both.</p>"
         )
         .arg(
-            Utility::escape(version()),
+            Utility::escape(OCC::Version::displayString()),
             Utility::escape(QStringLiteral("https://" APPLICATION_DOMAIN)),
             Utility::escape(QStringLiteral(APPLICATION_DOMAIN)),
             Utility::escape(QStringLiteral("https://www.transip.nl/knowledgebase/artikel/5558-changelog-van-de-desktopapplicatie/")),
@@ -96,6 +91,15 @@ public:
         );
     }
     
+    bool moveToTrashDefaultValue() const override {
+        // The move-to-trash option is enabled by default
+        return true;
+    }
+
+    bool spacesAreCalledFolders() const override {
+        return true;
+    }
+
     ;
 
 private:

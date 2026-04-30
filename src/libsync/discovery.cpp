@@ -13,22 +13,22 @@
  */
 
 #include "discovery.h"
+#include "csync.h"
+#include "owncloudpropagator.h"
+#include "syncfileitem.h"
+
+#include "csync/csync_exclude.h"
+#include "csync/vio/csync_vio_local.h"
+
 #include "common/checksums.h"
 #include "common/syncjournaldb.h"
-#include "csync.h"
-#include "csync_exclude.h"
-#include "owncloudpropagator.h"
-#include "syncengine.h"
-#include "syncfileitem.h"
-#include "vio/csync_vio_local.h"
+
+#include "libsync/theme.h"
 
 #include <algorithm>
-#include <set>
 
-#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
-#include <QTextCodec>
 #include <QThreadPool>
 
 namespace OCC {
@@ -166,7 +166,13 @@ void ProcessDirectoryJob::process()
         // For windows, the hidden state is also discovered within the vio
         // local stat function.
         // Recall file shall not be ignored (#4420)
-        bool isHidden = e.localEntry.isHidden || (f.first[0] == QLatin1Char('.') && f.first != QLatin1String(".sys.admin#recall#"));
+        const bool isHidden = [&] {
+            if (Q_UNLIKELY(Theme::instance()->enableCernBranding())) {
+                return e.localEntry.isHidden || (f.first[0] == QLatin1Char('.') && f.first != QLatin1String(".sys.admin#recall#"));
+            } else {
+                return e.localEntry.isHidden || f.first[0] == QLatin1Char('.');
+            }
+        }();
         if (handleExcluded(path._target,
                 e.localEntry.name,
                 e.localEntry.isDirectory || e.serverEntry.isDirectory,
@@ -191,11 +197,11 @@ void ProcessDirectoryJob::process()
 
 bool ProcessDirectoryJob::handleExcluded(const QString &path, const QString &localName, bool isDirectory, bool isHidden, bool isSymlink)
 {
-    auto excluded = _discoveryData->_excludes->traversalPatternMatch(&path, isDirectory ? ItemTypeDirectory : ItemTypeFile);
+    auto excluded = _discoveryData->_excludes->traversalPatternMatch(path, isDirectory ? ItemTypeDirectory : ItemTypeFile);
 
     // FIXME: move to ExcludedFiles 's regexp ?
     bool isInvalidPattern = false;
-    if (excluded == CSYNC_NOT_EXCLUDED && !_discoveryData->_invalidFilenameRx.isEmpty()) {
+    if (excluded == CSYNC_NOT_EXCLUDED && !_discoveryData->_invalidFilenameRx.pattern().isEmpty()) {
         if (path.contains(_discoveryData->_invalidFilenameRx)) {
             excluded = CSYNC_FILE_EXCLUDE_INVALID_CHAR;
             isInvalidPattern = true;
@@ -210,35 +216,20 @@ bool ProcessDirectoryJob::handleExcluded(const QString &path, const QString &loc
         isInvalidPattern = true;
     }
 
-    auto localCodec = QTextCodec::codecForLocale();
-    if (!OCC::Utility::isWindows() && localCodec->mibEnum() != 106) {
-        // If the locale codec is not UTF-8, we must check that the filename from the server can
-        // be encoded in the local file system.
-        // (Note: on windows, the FS is always UTF-16, so we don't need to check)
-        //
-        // We cannot use QTextCodec::canEncode() since that can incorrectly return true, see
-        // https://bugreports.qt.io/browse/QTBUG-6925.
-        QTextEncoder encoder(localCodec, QTextCodec::ConvertInvalidToNull);
-        if (encoder.fromUnicode(path).contains('\0')) {
-            qCWarning(lcDisco) << "Cannot encode " << path << " to local encoding " << localCodec->name();
-            excluded = CSYNC_FILE_EXCLUDE_CANNOT_ENCODE;
-        }
-    }
-
     if (excluded == CSYNC_NOT_EXCLUDED && !isSymlink) {
         return false;
     } else if (excluded == CSYNC_FILE_SILENTLY_EXCLUDED || excluded == CSYNC_FILE_EXCLUDE_AND_REMOVE) {
-        emit _discoveryData->silentlyExcluded(path);
+        Q_EMIT _discoveryData->silentlyExcluded(path);
         return true;
     } else if (excluded == CSYNC_FILE_EXCLUDE_RESERVED) {
-        emit _discoveryData->excluded(path, excluded);
+        Q_EMIT _discoveryData->excluded(path);
         return true;
     }
 
     auto item = SyncFileItemPtr::create();
     item->_file = path;
     item->_originalFile = path;
-    item->_instruction = CSYNC_INSTRUCTION_IGNORE;
+    item->setInstruction(CSYNC_INSTRUCTION_IGNORE);
 
     if (isSymlink) {
         /* Symbolic links are ignored. */
@@ -309,16 +300,22 @@ bool ProcessDirectoryJob::handleExcluded(const QString &path, const QString &loc
     }
 
     _childIgnored = true;
-    emit _discoveryData->itemDiscovered(item);
+    Q_EMIT _discoveryData->itemDiscovered(item);
     return true;
 }
 
-void ProcessDirectoryJob::processFile(PathTuple path,
+void ProcessDirectoryJob::processFile(const PathTuple &path,
     const LocalInfo &localEntry, const RemoteInfo &serverEntry,
     const SyncJournalFileRecord &dbEntry)
 {
     const char *hasServer = serverEntry.isValid() ? "true" : _queryServer == ParentNotChanged ? "db" : "false";
     const char *hasLocal = localEntry.isValid() ? "true" : _queryLocal == ParentNotChanged ? "db" : "false";
+
+    // The code below is formatted like this ON PURPOSE: each field is db/local/server, one field
+    // per (source code) line, so it's easy to understand.
+    // The percent-encoded file name as it would be passed in an HTTP request. This can be used to
+    // debug Unicode encoding/normalization issues.
+    // clang-format off
     qCInfo(lcDisco).nospace() << "Processing " << path._original
                               << " | valid: " << dbEntry.isValid() << "/" << hasLocal << "/" << hasServer
                               << " | mtime: " << dbEntry._modtime << "/" << localEntry.modtime << "/" << serverEntry.modtime
@@ -328,7 +325,9 @@ void ProcessDirectoryJob::processFile(PathTuple path,
                               << " | perm: " << dbEntry._remotePerm << "//" << serverEntry.remotePerm
                               << " | fileid: " << dbEntry._fileId << "//" << serverEntry.fileId
                               << " | inode: " << dbEntry._inode << "/" << localEntry.inode << "/"
-                              << " | type: " << dbEntry._type << "/" << localEntry.type << "/" << (serverEntry.isDirectory ? ItemTypeDirectory : ItemTypeFile);
+                              << " | type: " << dbEntry._type << "/" << localEntry.type << "/" << (serverEntry.isDirectory ? ItemTypeDirectory : ItemTypeFile)
+                              << " (" << QUrl::fromLocalFile(path._original).toEncoded().sliced(std::string_view("file:").length()) << ")";
+    // clang-format on
 
     if (_discoveryData->isRenamed(path._original)) {
         qCDebug(lcDisco) << "Ignoring renamed";
@@ -341,15 +340,16 @@ void ProcessDirectoryJob::processFile(PathTuple path,
     item->_previousSize = dbEntry._fileSize;
     item->_previousModtime = dbEntry._modtime;
 
-    // The item shall only have this type if the db request for the virtual download
-    // was successful (like: no conflicting remote remove etc). This decision is done
-    // either in processFileAnalyzeRemoteInfo() or further down here.
-    if (item->_type == ItemTypeVirtualFileDownload)
+    if (item->_type == ItemTypeVirtualFileDownload) {
+        // The item shall only have this type if the db request for the virtual download
+        // was successful (like: no conflicting remote remove etc). This decision is done
+        // either in processFileAnalyzeRemoteInfo() or further down here.
         item->_type = ItemTypeVirtualFile;
-    // Similarly db entries with a dehydration request denote a regular file
-    // until the request is processed.
-    if (item->_type == ItemTypeVirtualFileDehydration)
+    } else if (item->_type == ItemTypeVirtualFileDehydration) {
+        // Similarly db entries with a dehydration request denote a regular file
+        // until the request is processed.
         item->_type = ItemTypeFile;
+    }
 
     if (serverEntry.isValid()) {
         processFileAnalyzeRemoteInfo(item, path, localEntry, serverEntry, dbEntry);
@@ -367,7 +367,7 @@ void ProcessDirectoryJob::processFile(PathTuple path,
             || localEntry.type == ItemTypeVirtualFileDownload)
         && (localEntry.isValid() || _queryLocal == ParentNotChanged)) {
         item->_direction = SyncFileItem::Down;
-        item->_instruction = CSYNC_INSTRUCTION_SYNC;
+        item->setInstruction(CSYNC_INSTRUCTION_SYNC);
         item->_type = ItemTypeVirtualFileDownload;
     }
 
@@ -378,12 +378,12 @@ void ProcessDirectoryJob::processFile(PathTuple path,
 // Returns true if the checksum was successfully computed
 static bool computeLocalChecksum(const QByteArray &header, const QString &path, const SyncFileItemPtr &item)
 {
-    auto type = parseChecksumHeaderType(header);
-    if (!type.isEmpty()) {
+    const auto checksumHeader = ChecksumHeader::parseChecksumHeader(header);
+    if (checksumHeader.isValid()) {
         // TODO: compute async?
-        QByteArray checksum = ComputeChecksum::computeNowOnFile(path, type);
+        QByteArray checksum = ComputeChecksum::computeNowOnFile(path, checksumHeader.type());
         if (!checksum.isEmpty()) {
-            item->_checksumHeader = makeChecksumHeader(type, checksum);
+            item->_checksumHeader = ChecksumHeader(checksumHeader.type(), checksum).makeChecksumHeader();
             return true;
         }
     }
@@ -405,19 +405,24 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
     // Check for missing server data
     {
         QStringList missingData;
-        if (serverEntry.size == -1)
-            missingData.append(tr("size"));
-        if (serverEntry.remotePerm.isNull())
-            missingData.append(tr("permissions"));
-        if (serverEntry.etag.isEmpty())
-            missingData.append(tr("etag"));
-        if (serverEntry.fileId.isEmpty())
-            missingData.append(tr("file id"));
+        if (serverEntry.size == -1) {
+            missingData.append(QStringLiteral("size"));
+        }
+        if (serverEntry.remotePerm.isNull()) {
+            missingData.append(QStringLiteral("permissions"));
+        }
+        if (serverEntry.etag.isEmpty()) {
+            missingData.append(QStringLiteral("etag"));
+        }
+        if (serverEntry.fileId.isEmpty()) {
+            missingData.append(QStringLiteral("id"));
+        }
         if (!missingData.isEmpty()) {
-            item->_instruction = CSYNC_INSTRUCTION_ERROR;
+            item->setInstruction(CSYNC_INSTRUCTION_ERROR);
             _childIgnored = true;
             item->_errorString = tr("server reported no %1").arg(missingData.join(QLatin1String(", ")));
-            emit _discoveryData->itemDiscovered(item);
+            qCWarning(lcDisco) << item->_errorString;
+            Q_EMIT _discoveryData->itemDiscovered(item);
             return;
         }
     }
@@ -427,32 +432,39 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
         if (serverEntry.isDirectory != dbEntry.isDirectory()) {
             // If the type of the entity changed, it's like NEW, but
             // needs to delete the other entity first.
-            item->_instruction = CSYNC_INSTRUCTION_TYPE_CHANGE;
+            item->setInstruction(CSYNC_INSTRUCTION_TYPE_CHANGE);
             item->_direction = SyncFileItem::Down;
             item->_modtime = serverEntry.modtime;
             item->_size = serverEntry.size;
+            if (dbEntry.isDirectory()) {
+                // TODO: move the decision to the backend
+                if (_discoveryData->_syncOptions._vfs->mode() != Vfs::Off && _pinState != PinState::AlwaysLocal) {
+                    item->_type = ItemTypeVirtualFile;
+                }
+            }
         } else if ((dbEntry._type == ItemTypeVirtualFileDownload || localEntry.type == ItemTypeVirtualFileDownload)
             && (localEntry.isValid() || _queryLocal == ParentNotChanged)) {
             // The above check for the localEntry existing is important. Otherwise it breaks
             // the case where a file is moved and simultaneously tagged for download in the db.
             item->_direction = SyncFileItem::Down;
-            item->_instruction = CSYNC_INSTRUCTION_SYNC;
+            item->setInstruction(CSYNC_INSTRUCTION_SYNC);
             item->_type = ItemTypeVirtualFileDownload;
-        } else if (dbEntry._etag != serverEntry.etag) {
+            item->_size = serverEntry.size;
+        } else if (dbEntry._etag != serverEntry.etag.toUtf8()) {
             item->_direction = SyncFileItem::Down;
             item->_modtime = serverEntry.modtime;
             item->_size = serverEntry.size;
             if (serverEntry.isDirectory) {
                 OC_ENFORCE(dbEntry.isDirectory());
-                item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+                item->setInstruction(CSYNC_INSTRUCTION_UPDATE_METADATA);
             } else if (!localEntry.isValid() && _queryLocal != ParentNotChanged) {
                 // Deleted locally, changed on server
-                item->_instruction = CSYNC_INSTRUCTION_NEW;
+                item->setInstruction(CSYNC_INSTRUCTION_NEW);
             } else {
-                item->_instruction = CSYNC_INSTRUCTION_SYNC;
+                item->setInstruction(CSYNC_INSTRUCTION_SYNC);
             }
         } else if (dbEntry._remotePerm != serverEntry.remotePerm || dbEntry._fileId != serverEntry.fileId) {
-            item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+            item->setInstruction(CSYNC_INSTRUCTION_UPDATE_METADATA);
             item->_direction = SyncFileItem::Down;
         } else {
             processFileAnalyzeLocalInfo(item, path, localEntry, serverEntry, dbEntry, ParentNotChanged);
@@ -466,33 +478,23 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
     // Unknown in db: new file on the server
     Q_ASSERT(!dbEntry.isValid());
 
-    item->_instruction = CSYNC_INSTRUCTION_NEW;
+    item->setInstruction(CSYNC_INSTRUCTION_NEW);
     item->_direction = SyncFileItem::Down;
     item->_modtime = serverEntry.modtime;
     item->_size = serverEntry.size;
 
     auto postProcessServerNew = [=]() mutable {
-        if (item->isDirectory()) {
-            _pendingAsyncJobs++;
-            _discoveryData->checkSelectiveSyncNewFolder(path._server, serverEntry.remotePerm,
-                [=](bool result) {
-                    --_pendingAsyncJobs;
-                    if (!result) {
-                        processFileAnalyzeLocalInfo(item, path, localEntry, serverEntry, dbEntry, _queryServer);
-                    }
-                    QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
-                });
-            return;
-        }
         // Turn new remote files into virtual files if the option is enabled.
-        auto &opts = _discoveryData->_syncOptions;
+        // TODO: move the decision to the backend
+        const auto &opts = _discoveryData->_syncOptions;
         if (!localEntry.isValid()
             && item->_type == ItemTypeFile
             && opts._vfs->mode() != Vfs::Off
             && _pinState != PinState::AlwaysLocal) {
             item->_type = ItemTypeVirtualFile;
-            if (isVfsWithSuffix())
+            if (isVfsWithSuffix()) {
                 addVirtualFileSuffix(path._original);
+            }
         }
         processFileAnalyzeLocalInfo(item, path, localEntry, serverEntry, dbEntry, _queryServer);
     };
@@ -539,7 +541,7 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
             done = true;
             return;
         }
-        if (!serverEntry.isDirectory && base._etag != serverEntry.etag) {
+        if (!serverEntry.isDirectory && base._etag != serverEntry.etag.toUtf8()) {
             /* File with different etag, don't do a rename, but download the file again */
             qCInfo(lcDisco, "file etag different, not a rename");
             done = true;
@@ -587,7 +589,7 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
             _discoveryData->_renamedItemsRemote.insert(originalPath, path._target);
             item->_modtime = base._modtime;
             item->_inode = base._inode;
-            item->_instruction = CSYNC_INSTRUCTION_RENAME;
+            item->setInstruction(CSYNC_INSTRUCTION_RENAME);
             item->_direction = SyncFileItem::Down;
             item->_renameTarget = path._target;
             item->_file = adjustedOriginalPath;
@@ -603,25 +605,28 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
         } else {
             // we need to make a request to the server to know that the original file is deleted on the server
             _pendingAsyncJobs++;
-            auto job = new RequestEtagJob(_discoveryData->_account, _discoveryData->_remoteFolder + originalPath, this);
-            connect(job, &RequestEtagJob::finishedWithResult, this, [=](const HttpResult<QByteArray> &etag) mutable {
+            auto job = new RequestEtagJob(_discoveryData->_account, _discoveryData->_baseUrl, _discoveryData->_remoteFolder + originalPath, this);
+            connect(job, &RequestEtagJob::finishedSignal, this, [=]() mutable {
                 _pendingAsyncJobs--;
                 QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
-                if (etag || etag.error().code != 404 ||
+                if (job->httpStatusCode() == 207 ||
                     // Somehow another item claimed this original path, consider as if it existed
                     _discoveryData->isRenamed(originalPath)) {
                     // If the file exist or if there is another error, consider it is a new file.
                     postProcessServerNew();
                     return;
+                } else if (OC_ENSURE(job->httpStatusCode() == 404)) {
+                    // The file do not exist, it is a rename
+
+                    // In case the deleted item was discovered in parallel
+                    _discoveryData->findAndCancelDeletedJob(originalPath);
+
+                    postProcessRename(path);
+                    processFileFinalize(
+                        item, path, item->isDirectory(), item->instruction() == CSYNC_INSTRUCTION_RENAME ? NormalQuery : ParentDontExist, _queryServer);
+                    return;
                 }
-
-                // The file do not exist, it is a rename
-
-                // In case the deleted item was discovered in parallel
-                _discoveryData->findAndCancelDeletedJob(originalPath);
-
-                postProcessRename(path);
-                processFileFinalize(item, path, item->isDirectory(), item->_instruction == CSYNC_INSTRUCTION_RENAME ? NormalQuery : ParentDontExist, _queryServer);
+                Q_EMIT _discoveryData->fatalError(tr("Error while doing a rename, unhandled status code: %1").arg(job->httpStatusCode()));
             });
             job->start();
             done = true; // Ideally, if the origin still exist on the server, we should continue searching...  but that'd be difficult
@@ -636,7 +641,7 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
         return; // We went async
     }
 
-    if (item->_instruction == CSYNC_INSTRUCTION_NEW) {
+    if (item->instruction() == CSYNC_INSTRUCTION_NEW) {
         postProcessServerNew();
         return;
     }
@@ -644,42 +649,48 @@ void ProcessDirectoryJob::processFileAnalyzeRemoteInfo(
 }
 
 void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
-    const SyncFileItemPtr &item, PathTuple path, const LocalInfo &localEntry,
+    const SyncFileItemPtr &item, const PathTuple &path, const LocalInfo &localEntry,
     const RemoteInfo &serverEntry, const SyncJournalFileRecord &dbEntry, QueryMode recurseQueryServer)
 {
-    bool noServerEntry = (_queryServer != ParentNotChanged && !serverEntry.isValid())
-        || (_queryServer == ParentNotChanged && !dbEntry.isValid());
+    const bool noServerEntry = (_queryServer != ParentNotChanged && !serverEntry.isValid()) || (_queryServer == ParentNotChanged && !dbEntry.isValid());
 
-    if (noServerEntry)
+    if (noServerEntry) {
         recurseQueryServer = ParentDontExist;
-
-    bool serverModified = item->_instruction == CSYNC_INSTRUCTION_NEW || item->_instruction == CSYNC_INSTRUCTION_SYNC
-        || item->_instruction == CSYNC_INSTRUCTION_RENAME || item->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE;
-
-    // Decay server modifications to UPDATE_METADATA if the local virtual exists
-    bool hasLocalVirtual = localEntry.isVirtualFile || (_queryLocal == ParentNotChanged && dbEntry.isVirtualFile());
-    bool virtualFileDownload = item->_type == ItemTypeVirtualFileDownload;
-    if (serverModified && !virtualFileDownload && hasLocalVirtual) {
-        item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
-        serverModified = false;
-        item->_type = ItemTypeVirtualFile;
     }
 
-    if (dbEntry.isVirtualFile() && !virtualFileDownload)
-        item->_type = ItemTypeVirtualFile;
+    const bool serverModified = [&] {
+        bool modifiedOnServer =
+            (item->instruction() & (CSYNC_INSTRUCTION_NEW | CSYNC_INSTRUCTION_SYNC | CSYNC_INSTRUCTION_RENAME | CSYNC_INSTRUCTION_TYPE_CHANGE));
+
+        // Decay server modifications to UPDATE_METADATA if the local virtual exists
+        const bool hasLocalVirtual = localEntry.isVirtualFile || (_queryLocal == ParentNotChanged && dbEntry.isVirtualFile());
+        const bool virtualFileDownload = item->_type == ItemTypeVirtualFileDownload || item->instruction() == CSYNC_INSTRUCTION_TYPE_CHANGE;
+        if (modifiedOnServer && !virtualFileDownload && hasLocalVirtual) {
+            item->setInstruction(CSYNC_INSTRUCTION_UPDATE_METADATA);
+            modifiedOnServer = false;
+            item->_type = ItemTypeVirtualFile;
+        }
+
+        if (dbEntry.isVirtualFile() && !virtualFileDownload) {
+            item->_type = ItemTypeVirtualFile;
+        }
+        return modifiedOnServer;
+    }();
 
     _childModified |= serverModified;
 
-    auto finalize = [&] {
+    auto finalize = [item, localEntry, serverEntry, this](const PathTuple &path, QueryMode recurseQueryServer) {
         bool recurse = item->isDirectory() || localEntry.isDirectory || serverEntry.isDirectory;
         // Even if we have a local directory: If the remote is a file that's propagated as a
         // conflict we don't need to recurse into it. (local c1.owncloud, c1/ ; remote: c1)
-        if (item->_instruction == CSYNC_INSTRUCTION_CONFLICT && !item->isDirectory())
+        if (item->instruction() == CSYNC_INSTRUCTION_CONFLICT && !item->isDirectory())
             recurse = false;
         if (_queryLocal != NormalQuery && _queryServer != NormalQuery)
             recurse = false;
 
-        auto recurseQueryLocal = _queryLocal == ParentNotChanged ? ParentNotChanged : localEntry.isDirectory || item->_instruction == CSYNC_INSTRUCTION_RENAME ? NormalQuery : ParentDontExist;
+        auto recurseQueryLocal = _queryLocal == ParentNotChanged                        ? ParentNotChanged
+            : localEntry.isDirectory || item->instruction() == CSYNC_INSTRUCTION_RENAME ? NormalQuery
+                                                                                        : ParentDontExist;
         processFileFinalize(item, path, recurse, recurseQueryLocal, recurseQueryServer);
     };
 
@@ -688,12 +699,12 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             // Not modified locally (ParentNotChanged)
             if (noServerEntry) {
                 // not on the server: Removed on the server, delete locally
-                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+                item->setInstruction(CSYNC_INSTRUCTION_REMOVE);
                 item->_direction = SyncFileItem::Down;
             } else if (dbEntry._type == ItemTypeVirtualFileDehydration) {
                 // dehydration requested
                 item->_direction = SyncFileItem::Down;
-                item->_instruction = CSYNC_INSTRUCTION_SYNC;
+                item->setInstruction(CSYNC_INSTRUCTION_SYNC);
                 item->_type = ItemTypeVirtualFileDehydration;
             }
         } else if (noServerEntry) {
@@ -706,30 +717,29 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             // This is a precaution since the suffix files don't look like the real ones
             // and we don't want users to accidentally delete server data because they
             // might not expect that deleting the placeholder will have a remote effect.
-            item->_instruction = CSYNC_INSTRUCTION_NEW;
+            item->setInstruction(CSYNC_INSTRUCTION_NEW);
             item->_direction = SyncFileItem::Down;
             item->_type = ItemTypeVirtualFile;
         } else if (!serverModified) {
             // Removed locally: also remove on the server.
             if (!dbEntry._serverHasIgnoredFiles) {
-                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+                item->setInstruction(CSYNC_INSTRUCTION_REMOVE);
                 item->_direction = SyncFileItem::Up;
             }
         }
 
-        finalize();
+        finalize(path, recurseQueryServer);
         return;
     }
 
     Q_ASSERT(localEntry.isValid());
 
     item->_inode = localEntry.inode;
-
     if (dbEntry.isValid()) {
-        bool typeChange = localEntry.isDirectory != dbEntry.isDirectory();
+        const bool typeChange = localEntry.isDirectory != dbEntry.isDirectory();
         if (!typeChange && localEntry.isVirtualFile) {
             if (noServerEntry) {
-                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+                item->setInstruction(CSYNC_INSTRUCTION_REMOVE);
                 item->_direction = SyncFileItem::Down;
             } else if (!dbEntry.isVirtualFile() && isVfsWithSuffix()) {
                 // If we find what looks to be a spurious "abc.owncloud" the base file "abc"
@@ -738,28 +748,28 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
                 if (dbEntry._modtime == localEntry.modtime && dbEntry._fileSize == localEntry.size) {
                     qCInfo(lcDisco) << "Base file was renamed to virtual file:" << item->_file;
                     item->_direction = SyncFileItem::Down;
-                    item->_instruction = CSYNC_INSTRUCTION_SYNC;
+                    item->setInstruction(CSYNC_INSTRUCTION_SYNC);
                     item->_type = ItemTypeVirtualFileDehydration;
                     addVirtualFileSuffix(item->_file);
                     item->_renameTarget = item->_file;
                 } else {
                     qCInfo(lcDisco) << "Virtual file with non-virtual db entry, ignoring:" << item->_file;
-                    item->_instruction = CSYNC_INSTRUCTION_IGNORE;
+                    item->setInstruction(CSYNC_INSTRUCTION_IGNORE);
                 }
             }
         } else if (!typeChange && ((dbEntry._modtime == localEntry.modtime && dbEntry._fileSize == localEntry.size) || localEntry.isDirectory)) {
             // Local file unchanged.
             if (noServerEntry) {
-                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+                item->setInstruction(CSYNC_INSTRUCTION_REMOVE);
                 item->_direction = SyncFileItem::Down;
             } else if (dbEntry._type == ItemTypeVirtualFileDehydration || localEntry.type == ItemTypeVirtualFileDehydration) {
                 item->_direction = SyncFileItem::Down;
-                item->_instruction = CSYNC_INSTRUCTION_SYNC;
+                item->setInstruction(CSYNC_INSTRUCTION_SYNC);
                 item->_type = ItemTypeVirtualFileDehydration;
             } else if (!serverModified
                 && (dbEntry._inode != localEntry.inode
                     || _discoveryData->_syncOptions._vfs->needsMetadataUpdate(*item))) {
-                item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+                item->setInstruction(CSYNC_INSTRUCTION_UPDATE_METADATA);
                 item->_direction = SyncFileItem::Down;
             }
         } else if (!typeChange && isVfsWithSuffix()
@@ -771,10 +781,10 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             // This check leaks some details of VfsSuffix, particularly the size of placeholders.
             item->_direction = SyncFileItem::Down;
             if (noServerEntry) {
-                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+                item->setInstruction(CSYNC_INSTRUCTION_REMOVE);
                 item->_type = ItemTypeFile;
             } else {
-                item->_instruction = CSYNC_INSTRUCTION_SYNC;
+                item->setInstruction(CSYNC_INSTRUCTION_SYNC);
                 item->_type = ItemTypeVirtualFileDownload;
                 item->_previousSize = 1;
             }
@@ -787,7 +797,7 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             // a regular SYNC upwards when there's no server change.
             processFileConflict(item, path, localEntry, serverEntry, dbEntry);
         } else if (typeChange) {
-            item->_instruction = CSYNC_INSTRUCTION_TYPE_CHANGE;
+            item->setInstruction(CSYNC_INSTRUCTION_TYPE_CHANGE);
             item->_direction = SyncFileItem::Up;
             item->_checksumHeader.clear();
             item->_size = localEntry.size;
@@ -796,10 +806,10 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
             _childModified = true;
         } else {
             // Local file was changed
-            item->_instruction = CSYNC_INSTRUCTION_SYNC;
+            item->setInstruction(CSYNC_INSTRUCTION_SYNC);
             if (noServerEntry) {
                 // Special case! deleted on server, modified on client, the instruction is then NEW
-                item->_instruction = CSYNC_INSTRUCTION_NEW;
+                item->setInstruction(CSYNC_INSTRUCTION_NEW);
             }
             item->_direction = SyncFileItem::Up;
             item->_checksumHeader.clear();
@@ -814,12 +824,12 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
                 if (computeLocalChecksum(dbEntry._checksumHeader, _discoveryData->_localDir + path._local, item)
                         && item->_checksumHeader == dbEntry._checksumHeader) {
                     qCInfo(lcDisco) << "NOTE: Checksums are identical, file did not actually change: " << path._local;
-                    item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+                    item->setInstruction(CSYNC_INSTRUCTION_UPDATE_METADATA);
                 }
             }
         }
 
-        finalize();
+        finalize(path, recurseQueryServer);
         return;
     }
 
@@ -828,18 +838,18 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     if (localEntry.isVirtualFile && !noServerEntry) {
         // Somehow there is a missing DB entry while the virtual file already exists.
         // The instruction should already be set correctly.
-        OC_ASSERT(item->_instruction == CSYNC_INSTRUCTION_UPDATE_METADATA);
+        OC_ASSERT(item->instruction() == CSYNC_INSTRUCTION_UPDATE_METADATA);
         OC_ASSERT(item->_type == ItemTypeVirtualFile);
-        finalize();
+        finalize(path, recurseQueryServer);
         return;
     } else if (serverModified) {
         processFileConflict(item, path, localEntry, serverEntry, dbEntry);
-        finalize();
+        finalize(path, recurseQueryServer);
         return;
     }
 
     // New local file or rename
-    item->_instruction = CSYNC_INSTRUCTION_NEW;
+    item->setInstruction(CSYNC_INSTRUCTION_NEW);
     item->_direction = SyncFileItem::Up;
     item->_checksumHeader.clear();
     item->_size = localEntry.size;
@@ -847,17 +857,17 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
     item->_type = localEntry.isDirectory ? ItemTypeDirectory : localEntry.isVirtualFile ? ItemTypeVirtualFile : ItemTypeFile;
     _childModified = true;
 
-    auto postProcessLocalNew = [item, localEntry, path, this]() {
+    auto postProcessLocalNew = [item, localEntry, this](const PathTuple &path) {
         if (localEntry.isVirtualFile) {
             const bool isPlaceHolder = _discoveryData->_syncOptions._vfs->isDehydratedPlaceholder(_discoveryData->_localDir + path._local);
             if (isPlaceHolder) {
                 qCWarning(lcDisco) << "Wiping virtual file without db entry for" << path._local;
-                item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+                item->setInstruction(CSYNC_INSTRUCTION_REMOVE);
                 item->_direction = SyncFileItem::Down;
             } else {
                 qCWarning(lcDisco) << "Virtual file without db entry for" << path._local
                                    << "but looks odd, keeping";
-                item->_instruction = CSYNC_INSTRUCTION_IGNORE;
+                item->setInstruction(CSYNC_INSTRUCTION_IGNORE);
             }
         }
     };
@@ -921,9 +931,9 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
 
     // If it's not a move it's just a local-NEW
     if (!moveCheck()) {
-       postProcessLocalNew();
-       finalize();
-       return;
+        postProcessLocalNew(path);
+        finalize(path, recurseQueryServer);
+        return;
     }
 
     // Check local permission if we are allowed to put move the file here
@@ -937,8 +947,8 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
 
         // If we can create the destination, do that.
         // Permission errors on the destination will be handled by checkPermissions later.
-        postProcessLocalNew();
-        finalize();
+        postProcessLocalNew(path);
+        finalize(path, recurseQueryServer);
 
         // If the destination upload will work, we're fine with the source deletion.
         // If the source deletion can't work, checkPermissions will error.
@@ -957,16 +967,17 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         } else {
             // Signal to future checkPermissions() to forbid the REMOVE and set to restore instead
             qCInfo(lcDisco) << "Preventing future remove on source" << originalPath;
-            _discoveryData->_forbiddenDeletes[originalPath + QLatin1Char('/')] = true;
+            _discoveryData->_forbiddenDeletes.insert(originalPath + QLatin1Char('/'));
         }
         return;
     }
 
     auto wasDeletedOnClient = _discoveryData->findAndCancelDeletedJob(originalPath);
 
-    auto processRename = [item, originalPath, base, this](PathTuple &path) {
+    auto processRename = [item, originalPath, base, this](PathTuple path) {
         auto adjustedOriginalPath = _discoveryData->adjustRenamedPath(originalPath, SyncFileItem::Down);
         _discoveryData->_renamedItemsLocal.insert(originalPath, path._target);
+        // TODO: move to SyncFileItem so its easier to refactor if item changes in any way...
         item->_renameTarget = path._target;
         path._server = adjustedOriginalPath;
         item->_file = path._server;
@@ -974,26 +985,27 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         item->_originalFile = path._original;
         item->_modtime = base._modtime;
         item->_inode = base._inode;
-        item->_instruction = CSYNC_INSTRUCTION_RENAME;
+        item->setInstruction(CSYNC_INSTRUCTION_RENAME);
         item->_direction = SyncFileItem::Up;
         item->_fileId = base._fileId;
         item->_remotePerm = base._remotePerm;
-        item->_etag = base._etag;
+        item->_etag = QString::fromUtf8(base._etag);
         item->_type = base._type;
 
         // Discard any download/dehydrate tags on the base file.
         // They could be preserved and honored in a follow-up sync,
         // but it complicates handling a lot and will happen rarely.
-        if (item->_type == ItemTypeVirtualFileDownload)
+        if (item->_type == ItemTypeVirtualFileDownload) {
             item->_type = ItemTypeVirtualFile;
-        if (item->_type == ItemTypeVirtualFileDehydration)
+        } else if (item->_type == ItemTypeVirtualFileDehydration) {
             item->_type = ItemTypeFile;
+        }
 
         qCInfo(lcDisco) << "Rename detected (up) " << item->_file << " -> " << item->_renameTarget;
+        return path;
     };
     if (wasDeletedOnClient.first) {
-        recurseQueryServer = wasDeletedOnClient.second == base._etag ? ParentNotChanged : NormalQuery;
-        processRename(path);
+        finalize(processRename(path), wasDeletedOnClient.second.toUtf8() == base._etag ? ParentNotChanged : NormalQuery);
     } else {
         // We must query the server to know if the etag has not changed
         _pendingAsyncJobs++;
@@ -1001,37 +1013,34 @@ void ProcessDirectoryJob::processFileAnalyzeLocalInfo(
         if (base.isVirtualFile() && isVfsWithSuffix()) {
             serverOriginalPath = chopVirtualFileSuffix(serverOriginalPath);
         }
-        auto job = new RequestEtagJob(_discoveryData->_account, serverOriginalPath, this);
-        connect(job, &RequestEtagJob::finishedWithResult, this, [=](const HttpResult<QByteArray> &etag) mutable {
-            if (!etag || (etag.get() != base._etag && !item->isDirectory()) || _discoveryData->isRenamed(originalPath)) {
-                qCInfo(lcDisco) << "Can't rename because the etag has changed or the directory is gone" << originalPath;
-                // Can't be a rename, leave it as a new.
-                postProcessLocalNew();
-            } else {
-                // In case the deleted item was discovered in parallel
-                _discoveryData->findAndCancelDeletedJob(originalPath);
-                processRename(path);
-                recurseQueryServer = etag.get() == base._etag ? ParentNotChanged : NormalQuery;
-            }
-            processFileFinalize(item, path, item->isDirectory(), NormalQuery, recurseQueryServer);
-            _pendingAsyncJobs--;
-            QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
-        });
+        auto job = new RequestEtagJob(_discoveryData->_account, _discoveryData->_baseUrl, serverOriginalPath, this);
+        connect(job, &RequestEtagJob::finishedSignal, this,
+            [job, recurseQueryServer, path = path, postProcessLocalNew, processRename, base, item, originalPath, this] {
+                if (job->httpStatusCode() == 404 || (job->etag().toUtf8() != base._etag && !item->isDirectory()) || _discoveryData->isRenamed(originalPath)) {
+                    qCInfo(lcDisco) << "Can't rename because the etag has changed or the directory is gone" << originalPath;
+                    // Can't be a rename, leave it as a new.
+                    postProcessLocalNew(path);
+                    processFileFinalize(item, path, item->isDirectory(), NormalQuery, recurseQueryServer);
+                } else {
+                    // In case the deleted item was discovered in parallel
+                    _discoveryData->findAndCancelDeletedJob(originalPath);
+                    processFileFinalize(item, processRename(path), item->isDirectory(), NormalQuery, job->etag().toUtf8() == base._etag ? ParentNotChanged : NormalQuery);
+                }
+                _pendingAsyncJobs--;
+                QTimer::singleShot(0, _discoveryData, &DiscoveryPhase::scheduleMoreJobs);
+            });
         job->start();
-        return;
     }
-
-    finalize();
 }
 
-void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, ProcessDirectoryJob::PathTuple path, const LocalInfo &localEntry, const RemoteInfo &serverEntry, const SyncJournalFileRecord &dbEntry)
+void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, const ProcessDirectoryJob::PathTuple &path, const LocalInfo &localEntry, const RemoteInfo &serverEntry, const SyncJournalFileRecord &dbEntry)
 {
     item->_previousSize = localEntry.size;
     item->_previousModtime = localEntry.modtime;
 
     if (serverEntry.isDirectory && localEntry.isDirectory) {
         // Folders of the same path are always considered equals
-        item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
+        item->setInstruction(CSYNC_INSTRUCTION_UPDATE_METADATA);
         return;
     }
 
@@ -1042,8 +1051,14 @@ void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, Proce
     // If there's no content hash, use heuristics
     if (serverEntry.checksumHeader.isEmpty()) {
         // If the size or mtime is different, it's definitely a conflict.
-        bool isConflict = (serverEntry.size != localEntry.size) || (serverEntry.modtime != localEntry.modtime);
-
+        bool sizeDiffers = serverEntry.size != localEntry.size;
+        bool modTimeDiffers = serverEntry.modtime != localEntry.modtime;
+        bool isConflict = sizeDiffers || modTimeDiffers;
+        if (isConflict) {
+            qCDebug(lcDisco) << serverEntry.name << ": detected conflict: size difference: " << sizeDiffers << "mtime difference: " << modTimeDiffers;
+        } else {
+            qCDebug(lcDisco) << serverEntry.name << ": no conflict detected";
+        }
         // It could be a conflict even if size and mtime match!
         //
         // In older client versions we always treated these cases as a
@@ -1057,7 +1072,7 @@ void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, Proce
         // In particular this kind of NEW/NEW situation with identical
         // sizes and mtimes pops up when the local database is lost for
         // whatever reason.
-        item->_instruction = isConflict ? CSYNC_INSTRUCTION_CONFLICT : CSYNC_INSTRUCTION_UPDATE_METADATA;
+        item->setInstruction(isConflict ? CSYNC_INSTRUCTION_CONFLICT : CSYNC_INSTRUCTION_UPDATE_METADATA);
         item->_direction = isConflict ? SyncFileItem::None : SyncFileItem::Down;
         return;
     }
@@ -1068,12 +1083,10 @@ void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, Proce
     auto up = _discoveryData->_statedb->getUploadInfo(path._original);
     if (up._valid && up._contentChecksum == serverEntry.checksumHeader) {
         // Solve the conflict into an upload, or update meta data
-        item->_instruction = up._modtime == localEntry.modtime && up._size == localEntry.size
-            ? CSYNC_INSTRUCTION_UPDATE_METADATA
-            : CSYNC_INSTRUCTION_SYNC;
+        item->setInstruction(up._modtime == localEntry.modtime && up._size == localEntry.size ? CSYNC_INSTRUCTION_UPDATE_METADATA : CSYNC_INSTRUCTION_SYNC);
         item->_direction = SyncFileItem::Up;
 
-        if (item->_instruction == CSYNC_INSTRUCTION_UPDATE_METADATA) {
+        if (item->instruction() == CSYNC_INSTRUCTION_UPDATE_METADATA) {
             // Update the etag and other server metadata in the journal already
             Q_ASSERT(item->_file == path._original);
             Q_ASSERT(item->_size == serverEntry.size);
@@ -1088,7 +1101,7 @@ void ProcessDirectoryJob::processFileConflict(const SyncFileItemPtr &item, Proce
     }
 
     // Rely on content hash comparisons to optimize away non-conflicts inside the job
-    item->_instruction = CSYNC_INSTRUCTION_CONFLICT;
+    item->setInstruction(CSYNC_INSTRUCTION_CONFLICT);
     item->_direction = SyncFileItem::None;
 }
 
@@ -1100,12 +1113,11 @@ void ProcessDirectoryJob::processFileFinalize(
     if (isVfsWithSuffix()) {
         if (item->_type == ItemTypeVirtualFile) {
             addVirtualFileSuffix(path._target);
-            if (item->_instruction == CSYNC_INSTRUCTION_RENAME)
+            if (item->instruction() == CSYNC_INSTRUCTION_RENAME)
                 addVirtualFileSuffix(item->_renameTarget);
             else
                 addVirtualFileSuffix(item->_file);
-        } else if (item->_type == ItemTypeVirtualFileDehydration
-            && item->_instruction == CSYNC_INSTRUCTION_SYNC) {
+        } else if (item->_type == ItemTypeVirtualFileDehydration && item->instruction() == CSYNC_INSTRUCTION_SYNC) {
             if (item->_renameTarget.isEmpty()) {
                 item->_renameTarget = item->_file;
                 addVirtualFileSuffix(item->_renameTarget);
@@ -1113,20 +1125,20 @@ void ProcessDirectoryJob::processFileFinalize(
         }
     }
 
-    if (path._original != path._target && (item->_instruction == CSYNC_INSTRUCTION_UPDATE_METADATA || item->_instruction == CSYNC_INSTRUCTION_NONE)) {
-        OC_ASSERT(_dirItem && _dirItem->_instruction == CSYNC_INSTRUCTION_RENAME);
+    if (path._original != path._target && (item->instruction() & (CSYNC_INSTRUCTION_UPDATE_METADATA | CSYNC_INSTRUCTION_NONE))) {
+        OC_ASSERT(_dirItem && _dirItem->instruction() == CSYNC_INSTRUCTION_RENAME);
         // This is because otherwise subitems are not updated!  (ideally renaming a directory could
         // update the database for all items!  See PropagateDirectory::slotSubJobsFinished)
-        item->_instruction = CSYNC_INSTRUCTION_RENAME;
+        item->setInstruction(CSYNC_INSTRUCTION_RENAME);
         item->_renameTarget = path._target;
         item->_direction = _dirItem->_direction;
     }
 
-    qCInfo(lcDisco) << "Discovered" << item->_file << item->_instruction << item->_direction << item->_type;
+    qCInfo(lcDisco) << "Discovered" << item->_file << item->instruction() << item->_direction << item->_type;
 
-    if (item->isDirectory() && item->_instruction == CSYNC_INSTRUCTION_SYNC)
-        item->_instruction = CSYNC_INSTRUCTION_UPDATE_METADATA;
-    bool removed = item->_instruction == CSYNC_INSTRUCTION_REMOVE;
+    if (item->isDirectory() && item->instruction() == CSYNC_INSTRUCTION_SYNC)
+        item->setInstruction(CSYNC_INSTRUCTION_UPDATE_METADATA);
+    bool removed = item->instruction() == CSYNC_INSTRUCTION_REMOVE;
     if (checkPermissions(item)) {
         if (item->_isRestoration && item->isDirectory())
             recurse = true;
@@ -1145,10 +1157,10 @@ void ProcessDirectoryJob::processFileFinalize(
     } else {
         if (removed
             // For the purpose of rename deletion, restored deleted placeholder is as if it was deleted
-            || (item->_type == ItemTypeVirtualFile && item->_instruction == CSYNC_INSTRUCTION_NEW)) {
+            || (item->_type == ItemTypeVirtualFile && item->instruction() == CSYNC_INSTRUCTION_NEW)) {
             _discoveryData->_deletedItem[path._original] = item;
         }
-        emit _discoveryData->itemDiscovered(item);
+        Q_EMIT _discoveryData->itemDiscovered(item);
     }
 }
 
@@ -1164,23 +1176,23 @@ void ProcessDirectoryJob::processBlacklisted(const PathTuple &path, const OCC::L
     item->_inode = localEntry.inode;
     item->_isSelectiveSync = true;
     if (dbEntry.isValid() && ((dbEntry._modtime == localEntry.modtime && dbEntry._fileSize == localEntry.size) || (localEntry.isDirectory && dbEntry.isDirectory()))) {
-        item->_instruction = CSYNC_INSTRUCTION_REMOVE;
+        item->setInstruction(CSYNC_INSTRUCTION_REMOVE);
         item->_direction = SyncFileItem::Down;
     } else {
-        item->_instruction = CSYNC_INSTRUCTION_IGNORE;
+        item->setInstruction(CSYNC_INSTRUCTION_IGNORE);
         item->_status = SyncFileItem::FileIgnored;
-        item->_errorString = tr("Ignored because of the \"choose what to sync\" blacklist");
+        item->_errorString = tr("SelectiveSync: Ignored because its path is deselected");
         _childIgnored = true;
     }
 
-    qCInfo(lcDisco) << "Discovered (blacklisted) " << item->_file << item->_instruction << item->_direction << item->isDirectory();
+    qCInfo(lcDisco) << "Discovered (blacklisted) " << item->_file << item->instruction() << item->_direction << item->isDirectory();
 
-    if (item->isDirectory() && item->_instruction != CSYNC_INSTRUCTION_IGNORE) {
+    if (item->isDirectory() && item->instruction() != CSYNC_INSTRUCTION_IGNORE) {
         auto job = new ProcessDirectoryJob(path, item, NormalQuery, InBlackList, this);
         connect(job, &ProcessDirectoryJob::finished, this, &ProcessDirectoryJob::subJobFinished);
         _queuedJobs.push_back(job);
     } else {
-        emit _discoveryData->itemDiscovered(item);
+        Q_EMIT _discoveryData->itemDiscovered(item);
     }
 }
 
@@ -1191,7 +1203,7 @@ bool ProcessDirectoryJob::checkPermissions(const OCC::SyncFileItemPtr &item)
         return true;
     }
 
-    switch (item->_instruction) {
+    switch (item->instruction()) {
     case CSYNC_INSTRUCTION_TYPE_CHANGE:
     case CSYNC_INSTRUCTION_NEW: {
         const auto perms = !_rootPermissions.isNull() ? _rootPermissions
@@ -1201,12 +1213,12 @@ bool ProcessDirectoryJob::checkPermissions(const OCC::SyncFileItemPtr &item)
             return true;
         } else if (item->isDirectory() && !perms.hasPermission(RemotePermissions::CanAddSubDirectories)) {
             qCWarning(lcDisco) << "checkForPermission: ERROR" << item->_file;
-            item->_instruction = CSYNC_INSTRUCTION_ERROR;
+            item->setInstruction(CSYNC_INSTRUCTION_ERROR);
             item->_errorString = tr("Not allowed because you don't have permission to add subfolders to that folder");
             return false;
         } else if (!item->isDirectory() && !perms.hasPermission(RemotePermissions::CanAddFile)) {
             qCWarning(lcDisco) << "checkForPermission: ERROR" << item->_file;
-            item->_instruction = CSYNC_INSTRUCTION_ERROR;
+            item->setInstruction(CSYNC_INSTRUCTION_ERROR);
             item->_errorString = tr("Not allowed because you don't have permission to add files in that folder");
             return false;
         }
@@ -1219,7 +1231,7 @@ bool ProcessDirectoryJob::checkPermissions(const OCC::SyncFileItemPtr &item)
             return true;
         }
         if (!perms.hasPermission(RemotePermissions::CanWrite)) {
-            item->_instruction = CSYNC_INSTRUCTION_CONFLICT;
+            item->setInstruction(CSYNC_INSTRUCTION_CONFLICT);
             item->_errorString = tr("Not allowed to upload this file because it is read-only on the server, restoring");
             item->_direction = SyncFileItem::Down;
             item->_isRestoration = true;
@@ -1234,12 +1246,13 @@ bool ProcessDirectoryJob::checkPermissions(const OCC::SyncFileItemPtr &item)
     }
     case CSYNC_INSTRUCTION_REMOVE: {
         QString fileSlash = item->_file + QLatin1Char('/');
-        auto forbiddenIt = _discoveryData->_forbiddenDeletes.upperBound(fileSlash);
-        if (forbiddenIt != _discoveryData->_forbiddenDeletes.begin())
-            forbiddenIt -= 1;
-        if (forbiddenIt != _discoveryData->_forbiddenDeletes.end()
-            && fileSlash.startsWith(forbiddenIt.key())) {
-            item->_instruction = CSYNC_INSTRUCTION_NEW;
+        auto forbiddenIt = _discoveryData->_forbiddenDeletes.upper_bound(fileSlash);
+        if (forbiddenIt != _discoveryData->_forbiddenDeletes.cbegin()) {
+            forbiddenIt--;
+        }
+        if (forbiddenIt != _discoveryData->_forbiddenDeletes.cend()
+            && fileSlash.startsWith(*forbiddenIt)) {
+            item->setInstruction(CSYNC_INSTRUCTION_NEW);
             item->_direction = SyncFileItem::Down;
             item->_isRestoration = true;
             item->_errorString = tr("Moved to invalid target, restoring");
@@ -1252,7 +1265,7 @@ bool ProcessDirectoryJob::checkPermissions(const OCC::SyncFileItemPtr &item)
             return true;
         }
         if (!perms.hasPermission(RemotePermissions::CanDelete)) {
-            item->_instruction = CSYNC_INSTRUCTION_NEW;
+            item->setInstruction(CSYNC_INSTRUCTION_NEW);
             item->_direction = SyncFileItem::Down;
             item->_isRestoration = true;
             item->_errorString = tr("Not allowed to remove, restoring");
@@ -1312,7 +1325,7 @@ void ProcessDirectoryJob::subJobFinished()
     _childModified |= job->_childModified;
 
     if (job->_dirItem)
-        emit _discoveryData->itemDiscovered(job->_dirItem);
+        Q_EMIT _discoveryData->itemDiscovered(job->_dirItem);
 
     int count = _runningJobs.removeAll(job);
     OC_ASSERT(count == 1);
@@ -1323,31 +1336,31 @@ void ProcessDirectoryJob::subJobFinished()
 int ProcessDirectoryJob::processSubJobs(int nbJobs)
 {
     if (_queuedJobs.empty() && _runningJobs.empty() && _pendingAsyncJobs == 0) {
-        _pendingAsyncJobs = -1; // We're finished, we don't want to emit finished again
+        _pendingAsyncJobs = -1; // We're finished, we don't want to Q_EMIT finished again
         if (_dirItem) {
-            if (_childModified && _dirItem->_instruction == CSYNC_INSTRUCTION_REMOVE) {
+            if (_childModified && _dirItem->instruction() == CSYNC_INSTRUCTION_REMOVE) {
                 // re-create directory that has modified contents
-                _dirItem->_instruction = CSYNC_INSTRUCTION_NEW;
+                _dirItem->setInstruction(CSYNC_INSTRUCTION_NEW);
                 _dirItem->_direction = _dirItem->_direction == SyncFileItem::Up ? SyncFileItem::Down : SyncFileItem::Up;
             }
-            if (_childModified && _dirItem->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE && !_dirItem->isDirectory()) {
+            if (_childModified && _dirItem->instruction() == CSYNC_INSTRUCTION_TYPE_CHANGE && !_dirItem->isDirectory()) {
                 // Replacing a directory by a file is a conflict, if the directory had modified children
-                _dirItem->_instruction = CSYNC_INSTRUCTION_CONFLICT;
+                _dirItem->setInstruction(CSYNC_INSTRUCTION_CONFLICT);
                 if (_dirItem->_direction == SyncFileItem::Up) {
                     _dirItem->_type = ItemTypeDirectory;
                     _dirItem->_direction = SyncFileItem::Down;
                 }
             }
-            if (_childIgnored && _dirItem->_instruction == CSYNC_INSTRUCTION_REMOVE) {
+            if (_childIgnored && _dirItem->instruction() == CSYNC_INSTRUCTION_REMOVE) {
                 // Do not remove a directory that has ignored files
-                _dirItem->_instruction = CSYNC_INSTRUCTION_NONE;
+                _dirItem->setInstruction(CSYNC_INSTRUCTION_NONE);
             }
         }
-        emit finished();
+        Q_EMIT finished();
     }
 
     int started = 0;
-    for (auto *rj : qAsConst(_runningJobs)) {
+    for (auto *rj : std::as_const(_runningJobs)) {
         started += rj->processSubJobs(nbJobs - started);
         if (started >= nbJobs)
             return started;
@@ -1391,7 +1404,7 @@ QString ProcessDirectoryJob::chopVirtualFileSuffix(const QString &str) const
 
 DiscoverySingleDirectoryJob *ProcessDirectoryJob::startAsyncServerQuery()
 {
-    auto serverJob = new DiscoverySingleDirectoryJob(_discoveryData->_account,
+    auto serverJob = new DiscoverySingleDirectoryJob(_discoveryData->_account, _discoveryData->_baseUrl,
         _discoveryData->_remoteFolder + _currentFolder._server, this);
     if (!_dirItem)
         serverJob->setIsRootPath(); // query the fingerprint on the root
@@ -1411,23 +1424,31 @@ DiscoverySingleDirectoryJob *ProcessDirectoryJob::startAsyncServerQuery()
         } else {
             auto code = results.error().code;
             qCWarning(lcDisco) << "Server error in directory" << _currentFolder._server << code;
-            if (_dirItem && code >= 403) {
-                // In case of an HTTP error, we ignore that directory
-                // 403 Forbidden can be sent by the server if the file firewall is active.
-                // A file or directory should be ignored and sync must continue. See #3490
-                // The server usually replies with the custom "503 Storage not available"
-                // if some path is temporarily unavailable. But in some cases a standard 503
-                // is returned too. Thus we can't distinguish the two and will treat any
-                // 503 as request to ignore the folder. See #3113 #2884.
-                // Similarly, the server might also return 404 or 50x in case of bugs. #7199 #7586
-                _dirItem->_instruction = CSYNC_INSTRUCTION_IGNORE;
-                _dirItem->_errorString = results.error().message;
-                emit this->finished();
+            if (serverJob->isRootPath()) {
+                if (code == 404 && _discoveryData->isSpace()) {
+                    Q_EMIT _discoveryData->fatalError(tr("This Space is currently unavailable"));
+                    return;
+                }
             } else {
-                // Fatal for the root job since it has no SyncFileItem, or for the network errors
-                emit _discoveryData->fatalError(tr("Server replied with an error while reading directory '%1' : %2")
-                    .arg(_currentFolder._server, results.error().message));
+                if (code >= 403) {
+                    // In case of an HTTP error, we ignore that directory
+                    // 403 Forbidden can be sent by the server if the file firewall is active.
+                    // A file or directory should be ignored and sync must continue. See #3490
+                    // The server usually replies with the custom "503 Storage not available"
+                    // if some path is temporarily unavailable. But in some cases a standard 503
+                    // is returned too. Thus we can't distinguish the two and will treat any
+                    // 503 as request to ignore the folder. See #3113 #2884.
+                    // Similarly, the server might also return 404 or 50x in case of bugs. #7199 #7586
+                    _dirItem->setInstruction(CSYNC_INSTRUCTION_IGNORE);
+                    _dirItem->_errorString = results.error().message;
+                    Q_EMIT this->finished();
+                    return;
+                }
             }
+            // Fatal for the root job since it has no SyncFileItem, or for the network errors
+            Q_EMIT _discoveryData->fatalError(
+                tr("Server replied with an error while reading directory '%1' : %2")
+                    .arg(_currentFolder._server.isEmpty() ? QStringLiteral("/") : _currentFolder._server, results.error().message));
         }
     });
     connect(serverJob, &DiscoverySingleDirectoryJob::firstDirectoryPermissions, this,
@@ -1456,7 +1477,7 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
         if (_serverJob)
             _serverJob->abort();
 
-        emit _discoveryData->fatalError(msg);
+        Q_EMIT _discoveryData->fatalError(msg);
     });
 
     connect(localJob, &DiscoverySingleLocalDirectoryJob::finishedNonFatalError, this, [this](const QString &msg) {
@@ -1464,12 +1485,12 @@ void ProcessDirectoryJob::startAsyncLocalQuery()
         _pendingAsyncJobs--;
 
         if (_dirItem) {
-            _dirItem->_instruction = CSYNC_INSTRUCTION_IGNORE;
+            _dirItem->setInstruction(CSYNC_INSTRUCTION_IGNORE);
             _dirItem->_errorString = msg;
-            emit this->finished();
+            Q_EMIT this->finished();
         } else {
             // Fatal for the root job since it has no SyncFileItem
-            emit _discoveryData->fatalError(msg);
+            Q_EMIT _discoveryData->fatalError(msg);
         }
     });
 

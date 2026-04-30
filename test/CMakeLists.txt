@@ -2,16 +2,16 @@ include(owncloud_add_test.cmake)
 
 add_subdirectory(testutils)
 
-owncloud_add_test(OwncloudPropagator)
-owncloud_add_test(Updater)
+owncloud_add_test(JHash)
 
+owncloud_add_test(OwncloudPropagator)
 owncloud_add_test(OwnSql)
 owncloud_add_test(SyncJournalDB)
 owncloud_add_test(SyncFileItem)
 owncloud_add_test(ConcatUrl)
-owncloud_add_test(Cookies)
 owncloud_add_test(XmlParse)
 owncloud_add_test(ChecksumValidator)
+owncloud_add_test(ConnectionValidator)
 
 
 # TODO: we need keychain access for this test
@@ -22,23 +22,27 @@ endif()
 owncloud_add_test(ExcludedFiles)
 
 owncloud_add_test(Utility)
+
 owncloud_add_test(SyncEngine)
 owncloud_add_test(SyncVirtualFiles)
 owncloud_add_test(SyncMove)
+add_dependencies(SyncMoveTest test_helper)
 owncloud_add_test(SyncDelete)
 owncloud_add_test(SyncConflict)
 owncloud_add_test(SyncFileStatusTracker)
 owncloud_add_test(Download)
 owncloud_add_test(ChunkingNg)
 owncloud_add_test(UploadReset)
-owncloud_add_test(AllFilesDeleted)
 owncloud_add_test(Blacklist)
 owncloud_add_test(LocalDiscovery)
 owncloud_add_test(RemoteDiscovery)
 owncloud_add_test(Permissions)
-owncloud_add_test(SelectiveSync)
 owncloud_add_test(DatabaseError)
 owncloud_add_test(LockedFiles)
+
+if (WITH_AUTO_UPDATER)
+    owncloud_add_test(Updater)
+endif()
 
 owncloud_add_test(FolderMigration)
 
@@ -49,8 +53,7 @@ if( UNIX AND NOT APPLE )
 endif(UNIX AND NOT APPLE)
 
 
-owncloud_add_test(LongPath)
-owncloud_add_benchmark(LargeSync)
+owncloud_add_test(FileSystem)
 
 owncloud_add_test(FolderMan)
 
@@ -61,10 +64,20 @@ configure_file(test_journal.db "${PROJECT_BINARY_DIR}/bin/test_journal.db" COPYO
 
 owncloud_add_test(JobQueue)
 
-find_package(CMocka)
-if (CMOCKA_FOUND)
-    include(AddCMockaTest)
-    add_subdirectory(csync)
-endif (CMOCKA_FOUND)
+# cern only
+owncloud_add_test(SpacesMigration)
+target_sources(SpacesMigrationTest PRIVATE ${PROJECT_SOURCE_DIR}/src/gui/spacemigration.cpp)
 
 add_subdirectory(modeltests)
+
+if(WIN32)
+    find_file(cldapi_FOUND CldApi.dll)
+    if (cldapi_FOUND)
+        include("${CMAKE_SOURCE_DIR}/test/owncloud_add_test.cmake")
+        owncloud_add_test(WinVfs)
+        target_link_libraries(WinVfsTest vfs_plugin_win_static)
+        add_dependencies(WinVfsTest vfs_wincfapi)
+    else()
+        message(WARNING "Failed to detect CldApi.dll: Skipping WinVfsTest")
+    endif()
+endif()

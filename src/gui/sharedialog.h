@@ -35,12 +35,18 @@ namespace Ui {
 class ShareLinkWidget;
 class ShareUserGroupWidget;
 
+/**
+ * @brief The ShareDialog for oC10.
+ *
+ * (OCIS sharing is done by showing the web page.)
+ */
 class ShareDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    explicit ShareDialog(QPointer<AccountState> accountState,
+    explicit ShareDialog(AccountStatePtr accountState,
+        const QUrl &baseUrl,
         const QString &sharePath,
         const QString &localPath,
         SharePermissions maxSharingPermissions,
@@ -48,19 +54,19 @@ public:
         QWidget *parent);
     ~ShareDialog() override;
 
-    QSize minimumSizeHint() const override;
+    QString localPath() const { return _localPath; }
 
-private slots:
-    void slotPropfindReceived(const QMap<QString, QString> &result);
+private Q_SLOTS:
+    void slotPropfindReceived(const QString &, const QMap<QString, QString> &result);
     void slotPropfindError();
-    void slotThumbnailFetched(const int &statusCode, const QByteArray &reply);
+    void slotThumbnailFetched(const int &statusCode, const QPixmap &reply);
     void slotAccountStateChanged(int state);
 
 private:
     void showSharingUi();
 
     Ui::ShareDialog *_ui;
-    QPointer<AccountState> _accountState;
+    AccountStatePtr _accountState;
     QString _sharePath;
     QString _localPath;
     SharePermissions _maxSharingPermissions;
@@ -71,6 +77,7 @@ private:
     ShareLinkWidget *_linkWidget;
     ShareUserGroupWidget *_userGroupWidget;
     QProgressIndicator *_progressIndicator;
+    const QUrl _baseUrl;
 };
 }
 

@@ -14,19 +14,22 @@
  * for more details.
  */
 
-#ifndef MIRALL_FOLDER_H
-#define MIRALL_FOLDER_H
+#pragma once
 
-#include "syncresult.h"
-#include "progressdispatcher.h"
+#include "gui/owncloudguilib.h"
+
+#include "accountstate.h"
 #include "common/syncjournaldb.h"
+#include "libsync/graphapi/space.h"
 #include "networkjobs.h"
+#include "progressdispatcher.h"
 #include "syncoptions.h"
+#include "syncresult.h"
 
 #include <QDateTime>
 #include <QObject>
-#include <QStringList>
 #include <QUuid>
+#include <QtQml/QtQml>
 
 #include <chrono>
 #include <memory>
@@ -39,7 +42,6 @@ namespace OCC {
 
 class Vfs;
 class SyncEngine;
-class AccountState;
 class SyncRunFileLog;
 class FolderWatcher;
 class LocalDiscoveryTracker;
@@ -48,27 +50,21 @@ class LocalDiscoveryTracker;
  * @brief The FolderDefinition class
  * @ingroup gui
  */
-class FolderDefinition
+class OWNCLOUDGUI_EXPORT FolderDefinition
 {
 public:
-    FolderDefinition()
-        : paused(false)
-        , ignoreHiddenFiles(true)
+    static auto createNewFolderDefinition(const QUrl &davUrl, const QString &spaceId, const QString &displayName = {})
     {
+        return FolderDefinition(QUuid::createUuid().toByteArray(QUuid::WithoutBraces), davUrl, spaceId, displayName);
     }
 
-    /// The name of the folder in the ui and internally
-    QString alias;
-    /// path on local machine (always trailing /)
-    QString localPath;
     /// path to the journal, usually relative to localPath
     QString journalPath;
-    /// path on remote (usually no trailing /, exception "/")
-    QString targetPath;
+
     /// whether the folder is paused
-    bool paused;
+    bool paused = false;
     /// whether the folder syncs hidden files
-    bool ignoreHiddenFiles;
+    bool ignoreHiddenFiles = true;
     /// Which virtual files setting the folder uses
     Vfs::Mode virtualFilesMode = Vfs::Off;
     /// The CLSID where this folder appears in registry for the Explorer navigation pane entry.
@@ -81,27 +77,35 @@ public:
     static void save(QSettings &settings, const FolderDefinition &folder);
 
     /// Reads a folder definition from the current settings group.
-    static bool load(QSettings &settings, const QString &alias,
-        FolderDefinition *folder);
-
-    /** The highest version in the settings that load() can read
-     *
-     * Version 1: initial version (default if value absent in settings)
-     * Version 2: introduction of metadata_parent hash in 2.6.0
-     *            (version remains readable by 2.5.1)
-     * Version 3: introduction of new windows vfs mode in 2.6.0
-     * Version 4: until 2.9.1 windows vfs tried to unregister folders with a different id from windows.
-     */
-    static int maxSettingsVersion() { return 4; }
+    static FolderDefinition load(QSettings &settings, const QByteArray &id);
 
     /// Ensure / as separator and trailing /.
-    static QString prepareLocalPath(const QString &path);
+    void setLocalPath(const QString &path);
 
     /// Remove ending /, then ensure starting '/': so "/foo/bar" and "/".
-    static QString prepareTargetPath(const QString &path);
+    void setTargetPath(const QString &path);
 
     /// journalPath relative to localPath.
     QString absoluteJournalPath() const;
+
+    QString localPath() const;
+
+    QString targetPath() const;
+
+    QUrl webDavUrl() const;
+
+    // could change in the case of spaces
+    void setWebDavUrl(const QUrl &url) { _webDavUrl = url; }
+
+    // when using spaces we don't store the dav URL but the space id
+    // this id is then used to look up the dav URL
+    QString spaceId() const;
+
+    void setSpaceId(const QString &spaceId) { _spaceId = spaceId; }
+
+    const QByteArray &id() const;
+
+    QString displayName() const;
 
     /**
      * The folder is deployed by an admin
@@ -109,17 +113,46 @@ public:
      */
     bool isDeployed() const;
 
+    /**
+     * Higher values mean more imortant
+     * Used for sorting
+     */
+    uint32_t priority() const;
+
+    void setPriority(uint32_t newPriority);
+
 private:
+    FolderDefinition(const QByteArray &id, const QUrl &davUrl, const QString &spaceId, const QString &displayName);
+
+    // oc10 and as cache for ocis
+    QUrl _webDavUrl;
+
+    QString _spaceId;
+    /// For legacy reasons this can be a string, new folder objects will use a uuid
+    QByteArray _id;
+    QString _displayName;
+    /// path on local machine (always trailing /)
+    QString _localPath;
+    /// path on remote (usually no trailing /, exception "/")
+    QString _targetPath;
     bool _deployed = false;
+
+    uint32_t _priority = 0;
+
+    friend class FolderMan;
+    friend class SpaceMigration;
 };
 
 /**
  * @brief The Folder class
  * @ingroup gui
  */
-class Folder : public QObject
+class OWNCLOUDGUI_EXPORT Folder : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(GraphApi::Space *space READ space NOTIFY spaceChanged)
+    QML_ELEMENT
+    QML_UNCREATABLE("Folders can only be created by the FolderManager")
 
 public:
     enum class ChangeReason {
@@ -128,21 +161,21 @@ public:
     };
     Q_ENUM(ChangeReason)
 
+    static void prepareFolder(const QString &path);
+
     /** Create a new Folder
      */
-    Folder(const FolderDefinition &definition, AccountState *accountState, std::unique_ptr<Vfs> vfs, QObject *parent = nullptr);
+    Folder(const FolderDefinition &definition, const AccountStatePtr &accountState, std::unique_ptr<Vfs> &&vfs, QObject *parent = nullptr);
 
     ~Folder() override;
     /**
      * The account the folder is configured on.
      */
-    AccountState *accountState() const { return _accountState.data(); }
+    AccountStatePtr accountState() const { return _accountState; }
 
-    /**
-     * alias or nickname
-     */
-    QString alias() const;
-    QString shortGuiRemotePathOrAppName() const; // since 2.0 we don't want to show aliases anymore, show the path instead
+    QByteArray id() const;
+
+    QString displayName() const;
 
     /**
      * short local path to display on the GUI  (native separators)
@@ -168,15 +201,20 @@ public:
     QString remotePath() const;
 
     /**
+     * The full remote WebDAV URL
+     */
+    QUrl webDavUrl() const;
+
+    /**
      * remote folder path, always with a trailing /
      */
     QString remotePathTrailingSlash() const;
 
-    void setNavigationPaneClsid(const QUuid &clsid) { _definition.navigationPaneClsid = clsid; }
+    void setNavigationPaneClsid(const QUuid &clsid);
     QUuid navigationPaneClsid() const { return _definition.navigationPaneClsid; }
 
     /**
-     * remote folder path with server url
+     * remote folder path with server URL
      */
     QUrl remoteUrl() const;
 
@@ -202,12 +240,6 @@ public:
         return _syncResult.status() == SyncResult::SetupError;
     }
 
-    /**
-     *  Returns true if the folder needs sync poll interval wise, and can
-     *  sync due to its internal state
-     */
-    bool dueToSync() const;
-
     void prepareToSync();
 
     /** True if the folder is currently synchronizing */
@@ -231,6 +263,8 @@ public:
 
     void setDirtyNetworkLimits();
 
+    void reloadSyncOptions();
+
     /**
       * Ignore syncing of hidden files or not. This is defined in the
       * folder definition
@@ -248,22 +282,21 @@ public:
     {
         return *_engine;
     }
+
     Vfs &vfs()
     {
         OC_ENFORCE(_vfs);
         return *_vfs;
     }
 
-    RequestEtagJob *etagJob() const { return _requestEtagJob; }
     auto lastSyncTime() const { return QDateTime::currentDateTime().addMSecs(-msecSinceLastSync().count()); }
     std::chrono::milliseconds msecSinceLastSync() const { return std::chrono::milliseconds(_timeSinceLastSyncDone.elapsed()); }
     std::chrono::milliseconds msecLastSyncDuration() const { return _lastSyncDuration; }
-    int consecutiveFollowUpSyncs() const { return _consecutiveFollowUpSyncs; }
-    int consecutiveFailingSyncs() const { return _consecutiveFailingSyncs; }
 
     /// Saves the folder data in the account's settings.
     void saveToSettings() const;
     /// Removes the folder from the account's settings.
+    static void removeFromSettings(QSettings *settings, const QString &id);
     void removeFromSettings() const;
 
     /**
@@ -276,33 +309,6 @@ public:
       */
     bool isFileExcludedRelative(const QString &relativePath) const;
 
-    /** Calls schedules this folder on the FolderMan after a short delay.
-      *
-      * This should be used in situations where a sync should be triggered
-      * because a local file was modified. Syncs don't upload files that were
-      * modified too recently, and this delay ensures the modification is
-      * far enough in the past.
-      *
-      * The delay doesn't reset with subsequent calls.
-      */
-    void scheduleThisFolderSoon();
-
-    /**
-      * Migration: When this flag is true, this folder will save to
-      * the backwards-compatible 'Folders' section in the config file.
-      */
-    void setSaveBackwardsCompatible(bool save);
-
-    /** Used to have placeholders: save in placeholder config section */
-    void setSaveInFoldersWithPlaceholders() { _saveInFoldersWithPlaceholders = true; }
-
-    /**
-     * Sets up this folder's folderWatcher if possible.
-     *
-     * May be called several times.
-     */
-    void registerFolderWatcher();
-
     /** virtual files of some kind are enabled
      *
      * This is independent of whether new files will be virtual. It's possible to have this enabled
@@ -312,12 +318,16 @@ public:
     bool virtualFilesEnabled() const;
     void setVirtualFilesEnabled(bool enabled);
 
-    /** Whether user desires a switch that couldn't be executed yet, see member */
-    bool isVfsOnOffSwitchPending() const { return _vfsOnOffPending; }
-    void setVfsOnOffSwitchPending(bool pending) { _vfsOnOffPending = pending; }
-
     /** Whether this folder should show selective sync ui */
     bool supportsSelectiveSync() const;
+
+    /**
+     * Whether to register the parent folder of our sync root in the explorer
+     * The default behaviour is to register alls spaces in a common dir in the home folder
+     * in that case we only display that common dir in the Windows side bar.
+     * With the legacy behaviour we only have one dir which we will register with Windows
+     */
+    bool groupInSidebar() const;
 
     /**
      * The folder is deployed by an admin
@@ -325,14 +335,32 @@ public:
      */
     bool isDeployed() const;
 
-signals:
+    auto priority()
+    {
+        return _definition.priority();
+    }
+
+    void setPriority(uint32_t p)
+    {
+        return _definition.setPriority(p);
+    }
+
+    static Result<void, QString> checkPathLength(const QString &path);
+
+    /**
+     *
+     * @return The corresponding space object or null
+     */
+    GraphApi::Space *space() const;
+
+Q_SIGNALS:
     void syncStateChange();
     void syncStarted();
     void syncFinished(const SyncResult &result);
-    void progressInfo(const ProgressInfo &progress);
-    void newBigFolderDiscovered(const QString &); // A new folder bigger than the threshold was discovered
     void syncPausedChanged(Folder *, bool paused);
     void canSyncChanged();
+    void spaceChanged();
+
 
     /**
      * Fires for each change inside this folder that wasn't caused
@@ -340,17 +368,11 @@ signals:
      */
     void watchedFileChangedExternally(const QString &path);
 
-public slots:
-
-    void slotRunEtagJob();
-
+public Q_SLOTS:
     /**
        * terminate the current sync run
        */
-    void slotTerminateSync();
-
-    // connected to the corresponding signals in the SyncEngine
-    void slotAboutToRemoveAllFiles(SyncFileItem::Direction, std::function<void(bool)> abort);
+    void slotTerminateSync(const QString &reason);
 
     /**
       * Starts a sync operation
@@ -359,17 +381,15 @@ public slots:
       */
     void startSync();
 
-    int slotDiscardDownloadProgress();
-    int downloadInfoCount();
+    void slotDiscardDownloadProgress();
     int slotWipeErrorBlacklist();
-    int errorBlackListEntryCount();
 
     /**
        * Triggered by the folder watcher when a file/dir in this folder
        * changes. Needs to check whether this change should trigger a new
        * sync run to be scheduled.
        */
-    void slotWatchedPathChanged(const QString &path, ChangeReason reason);
+    void slotWatchedPathsChanged(const QSet<QString> &paths, ChangeReason reason);
 
     /**
      * Mark a virtual file as being requested for download, and start a sync.
@@ -402,7 +422,7 @@ public slots:
     /// Reloads the excludes, used when changing the user-defined excludes after saving them to disk.
     bool reloadExcludes();
 
-private slots:
+private Q_SLOTS:
     void slotSyncStarted();
     void slotSyncFinished(bool);
 
@@ -410,43 +430,36 @@ private slots:
      */
     void slotSyncError(const QString &message, ErrorCategory category = ErrorCategory::Normal);
 
-    void slotTransmissionProgress(const ProgressInfo &pi);
     void slotItemCompleted(const SyncFileItemPtr &);
 
-    void etagRetreived(const QByteArray &, const QDateTime &tp);
-    void etagRetrievedFromSyncEngine(const QByteArray &, const QDateTime &time);
-
-    void slotEmitFinishedDelayed();
-
-    void slotNewBigFolderDiscovered(const QString &, bool isExternal);
-
     void slotLogPropagationStart();
-
-    /** Adds this folder to the list of scheduled folders in the
-     *  FolderMan.
-     */
-    void slotScheduleThisFolder();
 
     /** Adjust sync result based on conflict data from IssuesWidget.
      *
      * This is pretty awkward, but IssuesWidget just keeps better track
      * of conflicts across partial local discovery.
      */
-    void slotFolderConflicts(const QString &folder, const QStringList &conflictPaths);
+    void slotFolderConflicts(Folder *folder, const QStringList &conflictPaths);
 
     /** Warn users if they create a file or folder that is selective-sync excluded */
     void warnOnNewExcludedItem(const SyncJournalFileRecord &record, QStringView path);
 
     /** Warn users about an unreliable folder watcher */
     void slotWatcherUnreliable(const QString &message);
-private:
-    void connectSyncRoot();
 
+private:
     void showSyncResultPopup();
 
     bool checkLocalPath();
 
-    void setSyncOptions();
+    SyncOptions loadSyncOptions();
+
+    /**
+     * Sets up this folder's folderWatcher if possible.
+     *
+     * May be called several times.
+     */
+    void registerFolderWatcher();
 
     enum LogStatus {
         LogStatusRemove,
@@ -469,54 +482,24 @@ private:
 
     SyncResult _syncResult;
     QScopedPointer<SyncEngine> _engine;
-    QPointer<RequestEtagJob> _requestEtagJob;
-    QByteArray _lastEtag;
-    QElapsedTimer _timeSinceLastEtagCheckDone;
     QElapsedTimer _timeSinceLastSyncDone;
     QElapsedTimer _timeSinceLastSyncStart;
     QElapsedTimer _timeSinceLastFullLocalDiscovery;
-    std::chrono::milliseconds _lastSyncDuration;
+    std::chrono::milliseconds _lastSyncDuration = {};
 
     /// The number of syncs that failed in a row.
     /// Reset when a sync is successful.
-    int _consecutiveFailingSyncs;
+    int _consecutiveFailingSyncs = 0;
 
     /// The number of requested follow-up syncs.
     /// Reset when no follow-up is requested.
-    int _consecutiveFollowUpSyncs;
+    int _consecutiveFollowUpSyncs = 0;
 
     mutable SyncJournalDb _journal;
 
     QScopedPointer<SyncRunFileLog> _fileLog;
 
     QTimer _scheduleSelfTimer;
-
-    /**
-     * When the same local path is synced to multiple accounts, only one
-     * of them can be stored in the settings in a way that's compatible
-     * with old clients that don't support it. This flag marks folders
-     * that shall be written in a backwards-compatible way, by being set
-     * on the *first* Folder instance that was configured for each local
-     * path.
-     */
-    bool _saveBackwardsCompatible = false;
-
-    /** Whether the folder should be saved in that settings group
-     *
-     * If it was read from there it had virtual files enabled at some
-     * point and might still have db entries or suffix-virtual files even
-     * if they are disabled right now. This flag ensures folders that
-     * were in that group once never go back.
-     */
-    bool _saveInFoldersWithPlaceholders = false;
-
-    /** Whether a vfs mode switch is pending
-     *
-     * When the user desires that vfs be switched on/off but it hasn't been
-     * executed yet (syncs are still running), some options should be hidden,
-     * disabled or different.
-     */
-    bool _vfsOnOffPending = false;
 
     /**
      * Setting up vfs is a async operation
@@ -526,7 +509,7 @@ private:
     /**
      * Watches this folder's local directory for changes.
      *
-     * Created by registerFolderWatcher(), triggers slotWatchedPathChanged()
+     * Created by registerFolderWatcher(), triggers slotWatchedPathsChanged()
      */
     QScopedPointer<FolderWatcher> _folderWatcher;
 
@@ -539,7 +522,7 @@ private:
      * The vfs mode instance (created by plugin) to use. Never null.
      */
     QSharedPointer<Vfs> _vfs;
+
+    friend class SpaceMigration;
 };
 }
-
-#endif

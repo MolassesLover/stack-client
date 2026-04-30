@@ -15,28 +15,81 @@
 #include "creds/oauth.h"
 
 #include "account.h"
+#include "common/version.h"
 #include "credentialmanager.h"
 #include "creds/httpcredentials.h"
-#include "networkjobs.h"
+#include "networkjobs/checkserverjobfactory.h"
+#include "networkjobs/fetchuserinfojobfactory.h"
+#include "resources/template.h"
 #include "theme.h"
 
-#include <QApplication>
 #include <QBuffer>
 #include <QDesktopServices>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QPixmap>
 #include <QRandomGenerator>
-#include <QScopeGuard>
-#include <QTimer>
+
+using namespace std::chrono;
+using namespace std::chrono_literals;
 
 using namespace OCC;
+
 Q_LOGGING_CATEGORY(lcOauth, "sync.credentials.oauth", QtInfoMsg)
 
 namespace {
-const QString clientSecretC()
+
+const QString wellKnownPathC = QStringLiteral("/.well-known/openid-configuration");
+
+const auto defaultOauthPromptValue()
 {
+    static const auto promptValue = [] {
+        OAuth::PromptValuesSupportedFlags out = OAuth::PromptValuesSupported::none;
+        // convert the legacy openIdConnectPrompt() to QFlags
+        for (const auto &x : Theme::instance()->openIdConnectPrompt().split(QLatin1Char(' '))) {
+            out |= Utility::stringToEnum<OAuth::PromptValuesSupported>(x);
+        }
+        return out;
+    }();
+    return promptValue;
+}
+
+QString renderHttpTemplate(const QString &title, const QString &content)
+{
+    const QString icon = [] {
+        const auto img = Theme::instance()->aboutIcon().pixmap(256).toImage();
+        QByteArray out;
+        QBuffer buffer(&out);
+        img.save(&buffer, "PNG");
+        return QString::fromUtf8(out.toBase64());
+    }();
+    return Resources::Template::renderTemplateFromFile(QStringLiteral(":/client/resources/oauth/oauth.html.in"),
+        {
+            {QStringLiteral("TITLE"), title}, //
+            {QStringLiteral("CONTENT"), content}, //
+            {QStringLiteral("ICON"), icon}, //
+            {QStringLiteral("BACKGROUND_COLOR"), Theme::instance()->wizardHeaderBackgroundColor().name()}, //
+            {QStringLiteral("FONT_COLOR"), Theme::instance()->wizardHeaderTitleColor().name()} //
+        });
+}
+
+auto defaultTimeout()
+{
+    // as the OAuth process can be interactive we don't want 5min of inactivity
+    return qMin(30s, OCC::AbstractNetworkJob::httpTimeout);
+}
+
+auto defaultTimeoutMs()
+{
+    return static_cast<int>(duration_cast<milliseconds>(defaultTimeout()).count());
+}
+
+const QString dynamicRegistrationDataC()
+{
+    // this is a legacy identifier
     return QStringLiteral("http/clientSecret");
 }
 
@@ -50,16 +103,31 @@ QVariant getRequiredField(const QVariantMap &json, const QString &s, QString *er
     return *out;
 }
 
-void httpReplyAndClose(const QPointer<QTcpSocket> &socket, const QByteArray &code, const QByteArray &html,
-    const QByteArray &moreHeaders = {})
+void httpReplyAndClose(const QPointer<QTcpSocket> &socket, const QString &code, const QString &title, const QString &body = {}, const QStringList &additionalHeader = {})
 {
-    if (!socket)
+    if (!socket) {
         return; // socket can have been deleted if the browser was closed
-    // clang format has issues with the next line...
-    const QByteArray msg = QByteArrayLiteral("HTTP/1.1 ") % code % QByteArrayLiteral("\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: ") % QByteArray::number(html.length()) % (!moreHeaders.isEmpty() ? QByteArrayLiteral("\r\n") % moreHeaders : QByteArray()) % QByteArrayLiteral("\r\n\r\n") % html;
-    qCDebug(lcOauth) << msg;
+    }
+
+    const QByteArray content = renderHttpTemplate(title, body.isEmpty() ? title : body).toUtf8();
+    QString header = QStringLiteral("HTTP/1.1 %1\r\n"
+                                    "Content-Type: text/html; charset=utf-8\r\n"
+                                    "Connection: close\r\n"
+                                    "Content-Length: %2\r\n")
+                         .arg(code, QString::number(content.length()));
+
+    if (!additionalHeader.isEmpty()) {
+        const QString nl = QStringLiteral("\r\n");
+        header += additionalHeader.join(nl) + nl;
+    }
+
+    const QByteArray msg = header.toUtf8() + QByteArrayLiteral("\r\n") + content;
+
+    qCDebug(lcOauth) << "replying with HTTP response and closing socket:" << msg;
+
     socket->write(msg);
     socket->disconnectFromHost();
+
     // We don't want that deleting the server too early prevent queued data to be sent on this socket.
     // The socket will be deleted after disconnection because disconnected is connected to deleteLater
     socket->setParent(nullptr);
@@ -69,9 +137,10 @@ class RegisterClientJob : public QObject
 {
     Q_OBJECT
 public:
-    RegisterClientJob(Account *accout, const QUrl &registrationEndpoint, QObject *parent)
+    RegisterClientJob(QNetworkAccessManager *networkAccessManager, QVariantMap &dynamicRegistrationData, const QUrl &registrationEndpoint, QObject *parent)
         : QObject(parent)
-        , _account(accout)
+        , _networkAccessManager(networkAccessManager)
+        , _dynamicRegistrationData(dynamicRegistrationData)
         , _registrationEndpoint(registrationEndpoint)
     {
         connect(this, &RegisterClientJob::errorOccured, this, &RegisterClientJob::deleteLater);
@@ -80,47 +149,49 @@ public:
 
     void start()
     {
-        auto job = _account->credentialManager()->get(clientSecretC());
-        connect(job, &CredentialJob::finished, this, [this, job] {
-            qDebug() << job->errorString() << job->error();
-            if (job->data().isValid()) {
-                rgisterClientFinished(job->data().value<QVariantMap>());
-            } else {
-                qCCritical(lcOauth) << "Failed to read client id" << job->errorString();
-                rgisterClientOnline();
-            }
-        });
+        if (!_dynamicRegistrationData.isEmpty()) {
+            registerClientFinished(_dynamicRegistrationData);
+        } else {
+            registerClientOnline();
+        }
     }
 
 Q_SIGNALS:
-    void finished(const QString &clientId, const QString &clientSecret);
+    void finished(const QString &clientId, const QString &clientSecret, const QVariantMap &dynamicRegistrationData);
     void errorOccured(const QString &error);
 
 private:
-    void rgisterClientOnline()
+    void registerClientOnline()
     {
-        auto job = new OCC::SimpleNetworkJob(_account->sharedFromThis(), this);
-        job->setAuthenticationJob(true);
-        connect(job, &OCC::SimpleNetworkJob::finishedSignal, this, [this, job] {
-            const auto data = job->reply()->readAll();
-            QJsonParseError error;
-            const auto json = QJsonDocument::fromJson(data, &error);
-            if (error.error == QJsonParseError::NoError) {
-                rgisterClientFinished(json.object().toVariantMap());
-            } else {
-                qCWarning(lcOauth) << "Failed to register the client" << error.errorString() << data;
-                Q_EMIT errorOccured(error.errorString());
-            }
-        });
-        const QJsonObject json({ { QStringLiteral("client_name"), QStringLiteral("%1 %2").arg(Theme::instance()->appNameGUI(), Theme::instance()->version()) },
+        const QJsonObject json({ { QStringLiteral("client_name"), QStringLiteral("%1 %2").arg(Theme::instance()->appNameGUI(), OCC::Version::versionWithBuildNumber().toString()) },
             { QStringLiteral("redirect_uris"), QJsonArray { QStringLiteral("http://127.0.0.1") } },
             { QStringLiteral("application_type"), QStringLiteral("native") },
             { QStringLiteral("token_endpoint_auth_method"), QStringLiteral("client_secret_basic") } });
-        job->prepareRequest("POST", _registrationEndpoint, QNetworkRequest(), json);
-        job->start();
+        QNetworkRequest req;
+        req.setUrl(_registrationEndpoint);
+        req.setAttribute(HttpCredentials::DontAddCredentialsAttribute, true);
+        req.setTransferTimeout(defaultTimeoutMs());
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/json"));
+        auto reply = _networkAccessManager->post(req, QJsonDocument(json).toJson());
+        connect(reply, &QNetworkReply::finished, this, [reply, this] {
+            // https://datatracker.ietf.org/doc/html/rfc7591#section-3.2
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 201) {
+                const auto data = reply->readAll();
+                QJsonParseError error{};
+                const auto json = QJsonDocument::fromJson(data, &error);
+                if (error.error == QJsonParseError::NoError) {
+                    registerClientFinished(json.object().toVariantMap());
+                } else {
+                    qCWarning(lcOauth) << "Failed to register the client" << error.errorString() << data;
+                    Q_EMIT errorOccured(error.errorString());
+                }
+            } else {
+                Q_EMIT errorOccured(reply->errorString());
+            }
+        });
     }
 
-    void rgisterClientFinished(const QVariantMap &data)
+    void registerClientFinished(const QVariantMap &data)
     {
         {
             QString error;
@@ -132,16 +203,18 @@ private:
             // 0 means it doesn't expire
             if (expireDate) {
                 const auto qExpireDate = QDateTime::fromSecsSinceEpoch(expireDate);
-                qCInfo(lcOauth) << "Client id iessued at:" << QDateTime::fromSecsSinceEpoch(data[QStringLiteral("client_id_issued_at")].value<quint64>())
+                qCInfo(lcOauth) << "Client id issued at:" << QDateTime::fromSecsSinceEpoch(data[QStringLiteral("client_id_issued_at")].value<quint64>())
                                 << "expires at" << qExpireDate;
                 if (QDateTime::currentDateTimeUtc() > qExpireDate) {
                     qCDebug(lcOauth) << "Client registration expired";
-                    rgisterClientOnline();
+                    registerClientOnline();
                     return;
                 }
             }
         }
-        _account->credentialManager()->set(clientSecretC(), data);
+        // extracting these values could be done by the signal receiver, too, but that'd require duplicating the error handling code
+        // therefore, we extract the values here and pass them separately in the signal
+        // sure, the data will be redundant, but it's worth it
         QString error;
         const auto client_id = getRequiredField(data, QStringLiteral("client_id"), &error).toString();
         const auto client_secret = getRequiredField(data, QStringLiteral("client_secret"), &error).toString();
@@ -149,34 +222,55 @@ private:
             Q_EMIT errorOccured(error);
             return;
         }
-        Q_EMIT finished(client_id, client_secret);
+        Q_EMIT finished(client_id, client_secret, data);
     }
 
 private:
-    Account *_account;
+    QNetworkAccessManager *_networkAccessManager;
+    QVariantMap _dynamicRegistrationData;
     QUrl _registrationEndpoint;
 };
 
+void logCredentialsJobResult(CredentialJob *credentialsJob)
+{
+    qCDebug(lcOauth) << "credentials job has finished";
+
+    if (!credentialsJob->data().isValid()) {
+        qCInfo(lcOauth) << "Failed to read client id" << credentialsJob->errorString();
+    }
+}
 }
 
-OAuth::OAuth(Account *account, QObject *parent)
+OAuth::OAuth(const QUrl &serverUrl, const QString &davUser, QNetworkAccessManager *networkAccessManager, const QVariantMap &dynamicRegistrationData, QObject *parent)
     : QObject(parent)
-    , _account(account)
+    , _serverUrl(serverUrl)
+    , _davUser(davUser)
+    , _dynamicRegistrationData(dynamicRegistrationData)
+    , _networkAccessManager(networkAccessManager)
     , _clientId(Theme::instance()->oauthClientId())
     , _clientSecret(Theme::instance()->oauthClientSecret())
     , _redirectUrl(Theme::instance()->oauthLocalhost())
+    , _supportedPromptValues(defaultOauthPromptValue())
 {
 }
 
-OAuth::~OAuth()
-{
-}
+OAuth::~OAuth() = default;
 
 void OAuth::startAuthentication()
 {
+    qCDebug(lcOauth) << "starting authentication";
+
     // Listen on the socket to get a port which will be used in the redirect_uri
-    if (!_server.listen(QHostAddress::LocalHost)) {
-        emit result(NotSupported, QString());
+
+    for (const auto port : Theme::instance()->oauthPorts()) {
+        if (_server.listen(QHostAddress::LocalHost, port)) {
+            break;
+        }
+        qCDebug(lcOauth) << "Creating local server Port:" << port << "failed. Error:" << _server.errorString();
+    }
+    if (!_server.isListening()) {
+        qCDebug(lcOauth) << "server is not listening";
+        Q_EMIT result(Error, {});
         return;
     }
 
@@ -185,43 +279,37 @@ void OAuth::startAuthentication()
     _state = generateRandomString(8);
 
     connect(this, &OAuth::fetchWellKnownFinished, this, [this] {
-        if (_registrationEndpoint.isValid()) {
-            auto job = new RegisterClientJob(_account, _registrationEndpoint, this);
-            connect(job, &RegisterClientJob::finished, this, [this](const QString &clientId, const QString &clientSecret) {
-                _clientId = clientId;
-                _clientSecret = clientSecret;
-                Q_EMIT authorisationLinkChanged(authorisationLink());
-            });
-            connect(job, &RegisterClientJob::errorOccured, this, [this](const QString &error) {
-                qCWarning(lcOauth) << "Failed to dynamically register the client, try the default client id" << error;
-                Q_EMIT authorisationLinkChanged(authorisationLink());
-            });
-            job->start();
-        } else {
-            Q_EMIT authorisationLinkChanged(authorisationLink());
-        }
+        connect(this, &AccountBasedOAuth::dynamicRegistrationDataReceived, this, &OAuth::authorisationLinkChanged);
+        updateDynamicRegistration();
     });
-    fetchWellKnown();
 
-    openBrowser();
+    fetchWellKnown();
 
     QObject::connect(&_server, &QTcpServer::newConnection, this, [this] {
         while (QPointer<QTcpSocket> socket = _server.nextPendingConnection()) {
+            qCDebug(lcOauth) << "accepted client connection from" << socket->peerAddress();
+
             QObject::connect(socket.data(), &QTcpSocket::disconnected, socket.data(), &QTcpSocket::deleteLater);
+
             QObject::connect(socket.data(), &QIODevice::readyRead, this, [this, socket] {
                 const QByteArray peek = socket->peek(qMin(socket->bytesAvailable(), 4000LL)); //The code should always be within the first 4K
-                if (!peek.contains('\n'))
-                    return; // wait until we find a \n
+
+                // wait until we find a \n
+                if (!peek.contains('\n')) {
+                    return;
+                }
+
                 qCDebug(lcOauth) << "Server provided:" << peek;
+
                 const auto getPrefix = QByteArrayLiteral("GET /?");
                 if (!peek.startsWith(getPrefix)) {
-                    httpReplyAndClose(socket, QByteArrayLiteral("404 Not Found"), QByteArrayLiteral("<html><head><title>404 Not Found</title></head><body><center><h1>404 Not Found</h1></center></body></html>"));
+                    httpReplyAndClose(socket, QStringLiteral("404 Not Found"), QStringLiteral("404 Not Found"));
                     return;
                 }
                 const auto endOfUrl = peek.indexOf(' ', getPrefix.length());
                 const QUrlQuery args(QUrl::fromPercentEncoding(peek.mid(getPrefix.length(), endOfUrl - getPrefix.length())));
                 if (args.queryItemValue(QStringLiteral("state")).toUtf8() != _state) {
-                    httpReplyAndClose(socket, QByteArrayLiteral("400 Bad Request"), QByteArrayLiteral("<html><head><title>400 Bad Request</title></head><body><center><h1>400 Bad Request</h1></center></body></html>"));
+                    httpReplyAndClose(socket, QStringLiteral("400 Bad Request"), QStringLiteral("400 Bad Request"));
                     return;
                 }
 
@@ -233,26 +321,31 @@ void OAuth::startAuthentication()
                 qCDebug(lcOauth) << "Received the first valid response, closing server socket";
                 _server.close();
 
-                auto job = postTokenRequest({
+                auto reply = postTokenRequest({
                     { QStringLiteral("grant_type"), QStringLiteral("authorization_code") },
                     { QStringLiteral("code"), args.queryItemValue(QStringLiteral("code")) },
                     { QStringLiteral("redirect_uri"), QStringLiteral("%1:%2").arg(_redirectUrl, QString::number(serverPort)) },
                     { QStringLiteral("code_verifier"), QString::fromUtf8(_pkceCodeVerifier) },
                 });
 
-                QObject::connect(job, &SimpleNetworkJob::finishedSignal, this, [this, socket](QNetworkReply *reply) {
+                connect(reply, &QNetworkReply::finished, this, [reply, socket, this] {
                     const auto jsonData = reply->readAll();
                     QJsonParseError jsonParseError;
                     const auto data = QJsonDocument::fromJson(jsonData, &jsonParseError).object().toVariantMap();
                     QString fieldsError;
                     const QString accessToken = getRequiredField(data, QStringLiteral("access_token"), &fieldsError).toString();
                     const QString refreshToken = data[QStringLiteral("refresh_token")].toString();
-                    const QString tokenType = getRequiredField(data, QStringLiteral("token_type"), &fieldsError).toString().toLower();
                     const QString user = data[QStringLiteral("user_id")].toString();
+                    const QString tokenType = getRequiredField(data, QStringLiteral("token_type"), &fieldsError).toString().toLower();
                     const QUrl messageUrl = QUrl::fromEncoded(data[QStringLiteral("message_url")].toByteArray());
 
+                    const auto validTokenType = tokenType == QStringLiteral("bearer") || tokenType == QStringLiteral("app-password");
+
+                    qCDebug(lcOauth) << "STACK: Received user_id:" << user;
+
                     if (reply->error() != QNetworkReply::NoError || jsonParseError.error != QJsonParseError::NoError
-                        || !fieldsError.isEmpty()) {
+                        || !fieldsError.isEmpty()
+                        || !validTokenType) {
                         // do we have error message suitable for users?
                         QString errorReason = data[QStringLiteral("error_description")].toString();
                         if (errorReason.isEmpty()) {
@@ -268,179 +361,100 @@ void OAuth::startAuthentication()
                         } else if (jsonParseError.error != QJsonParseError::NoError) {
                             errorReason = tr("Could not parse the JSON returned from the server: <br><em>%1</em>")
                                               .arg(jsonParseError.errorString());
-                        } else if (tokenType != QStringLiteral("bearer")) {
+                        } else if (!validTokenType) {
                             errorReason = tr("Unsupported token type: %1").arg(tokenType);
                         } else if (!fieldsError.isEmpty()) {
                             errorReason = tr("The reply from the server did not contain all expected fields\n:%1").arg(fieldsError);
                         } else {
                             errorReason = tr("Unknown Error");
                         }
-                        qCWarning(lcOauth) << "Error when getting the accessToken" << errorReason << "received data:" << jsonData;
-                        httpReplyAndClose(socket, QByteArrayLiteral("500 Internal Server Error"),
-                            tr("<h1>Login Error</h1><p>%1</p>").arg(errorReason).toUtf8());
-                        emit result(Error);
-                        return;
-                    } else if (tokenType == QLatin1String("app-password")) {
-                        finalize(socket, accessToken, refreshToken, user, messageUrl);
-                        return;
-                    } else if (tokenType != QLatin1String("Bearer")) {
-                        QString errorReason = tr("Unsupported token type: %1").arg(tokenType);
-                        httpReplyAndClose(socket, QByteArrayLiteral("500 Internal Server Error"),
-                            tr("<h1>Login Error</h1><p>%1</p>").arg(errorReason).toUtf8());
-                        emit result(Error);
-                    }
-
-
-                    if (!user.isEmpty()) {
-                        finalize(socket, accessToken, refreshToken, user, messageUrl);
+                        qCWarning(lcOauth) << "Error when getting the accessToken" << errorReason;
+                        httpReplyAndClose(socket, QStringLiteral("500 Internal Server Error"),
+                            tr("Login Error"), tr("<h1>Login Error</h1><p>%1</p>").arg(errorReason));
+                        Q_EMIT result(Error);
                         return;
                     }
-                    // If the reply don't contains the user id, we must do another call to query it
-                    JsonApiJob *job = new JsonApiJob(_account->sharedFromThis(), QStringLiteral("ocs/v2.php/cloud/user"), this);
-                    job->setTimeout(qMin(30 * 1000ll, job->timeoutMsec()));
-                    QNetworkRequest req;
-                    // We are not connected yet so we need to handle the authentication manually
-                    req.setRawHeader("Authorization", "Bearer " + accessToken.toUtf8());
-                    // We just added the Authorization header, don't let HttpCredentialsAccessManager tamper with it
-                    req.setAttribute(HttpCredentials::DontAddCredentialsAttribute, true);
-                    job->startWithRequest(req);
-                    connect(job, &JsonApiJob::jsonReceived, this, [=](const QJsonDocument &json, int status) {
-                        if (status != 200) {
-                            httpReplyAndClose(socket, QByteArrayLiteral("500 Internal Server Error"),
-                                tr("<h1>Login Error</h1><p>Failed to retrieve user info</p>").toUtf8());
-                            emit result(Error);
-                        } else {
-                            const QString user = json.object().value(QStringLiteral("ocs")).toObject().value(QStringLiteral("data")).toObject().value(QStringLiteral("id")).toString();
-                            finalize(socket, accessToken, refreshToken, user, messageUrl);
-                        }
-                    });
+
+                    // We need to set the username here, so we can set it when we convert the authType back to basicAuth:
+                    setDavUser(user);
+                    qCDebug(lcOauth) << "STACK: Set _davUser:" << davUser();
+                    finalize(socket, accessToken, refreshToken, messageUrl);
+                    return; // Skip rest of this function
+
+                    if (!_davUser.isEmpty()) {
+                        auto *job = FetchUserInfoJobFactory::fromOAuth2Credentials(_networkAccessManager, accessToken).startJob(_serverUrl, this);
+
+                        connect(job, &CoreJob::finished, this, [=]() {
+                            if (!job->success()) {
+                                httpReplyAndClose(socket, QStringLiteral("500 Internal Server Error"), tr("Login Error"),
+                                    tr("<h1>Login Error</h1><p>%1</p>").arg(job->errorMessage()));
+                                Q_EMIT result(Error);
+                            } else {
+                                auto fetchUserInfo = job->result().value<FetchUserInfoResult>();
+
+                                // note: the username still shouldn't be empty
+                                Q_ASSERT(!_davUser.isEmpty());
+
+                                // dav usernames are case-insensitive, we might compare a user input with the string provided by the server
+                                if (fetchUserInfo.userName().compare(_davUser, Qt::CaseInsensitive) != 0) {
+                                    // Connected with the wrong user
+                                    qCWarning(lcOauth) << "We expected the user" << _davUser << "but the server answered with user" << fetchUserInfo.userName();
+                                    const QString message = tr("<h1>Wrong user</h1>"
+                                                               "<p>You logged-in with user <em>%1</em>, but must login with user <em>%2</em>.<br>"
+                                                               "Please return to the %3 client and restart the authentication.</p>")
+                                                                .arg(fetchUserInfo.userName(), _davUser, Theme::instance()->appNameGUI());
+                                    httpReplyAndClose(socket, QStringLiteral("403 Forbidden"), tr("Wrong user"), message);
+                                    Q_EMIT result(Error);
+                                } else {
+                                    finalize(socket, accessToken, refreshToken, messageUrl);
+                                }
+                            }
+                        });
+                    }
                 });
-                job->start();
             });
         }
     });
 }
 
-void OAuth::refreshAuthentication(const QString &refreshToken)
+void OAuth::finalize(const QPointer<QTcpSocket> &socket, const QString &accessToken, const QString &refreshToken, const QUrl &messageUrl)
 {
-    _isRefreshingToken = true;
-    auto refresh = [this, &refreshToken] {
-        auto job = postTokenRequest({ { QStringLiteral("grant_type"), QStringLiteral("refresh_token") },
-            { QStringLiteral("refresh_token"), refreshToken } });
-        connect(job, &SimpleNetworkJob::finishedSignal, this, [this, refreshToken](QNetworkReply *reply) {
-            const auto jsonData = reply->readAll();
-            QString accessToken;
-            QString newRefreshToken = refreshToken;
-            QJsonParseError jsonParseError;
-            // https://developer.okta.com/docs/reference/api/oidc/#response-properties-2
-            const auto data = QJsonDocument::fromJson(jsonData, &jsonParseError).object().toVariantMap();
-            const QString error = data.value(QStringLiteral("error")).toString();
-            if (!error.isEmpty()) {
-                if (error == QLatin1String("invalid_grant") ||
-                    error == QLatin1String("invalid_request")) {
-                    newRefreshToken.clear();
-                } else {
-                    qCWarning(lcOauth) << "Error while refreshing the token:" << error << data.value(QStringLiteral("error_description")).toString();
-                }
-            } else if (reply->error() != QNetworkReply::NoError) {
-                qCWarning(lcOauth) << "Error while refreshing the token:" << reply->error() << ":" << reply->errorString() << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute) << jsonData;
-                Q_EMIT refreshError(reply->error(), reply->errorString());
-                return;
-            } else {
-                if (jsonParseError.error != QJsonParseError::NoError || data.isEmpty()) {
-                    // Invalid or empty JSON: Network error maybe?
-                    qCWarning(lcOauth) << "Error while refreshing the token:" << jsonParseError.errorString() << jsonData;
-                } else {
-                    QString error;
-                    accessToken = getRequiredField(data, QStringLiteral("access_token"), &error).toString();
-                    if (!error.isEmpty()) {
-                        qCWarning(lcOauth) << "The reply from the server did not contain all expected fields:" << error << "received data:" << jsonData;
-                    }
-
-                    const auto refresh_token = data.find(QStringLiteral("refresh_token"));
-                    if (refresh_token != data.constEnd()) {
-                        newRefreshToken = refresh_token.value().toString();
-                    }
-                }
-            }
-            Q_EMIT refreshFinished(accessToken, newRefreshToken);
-        });
-        job->start();
-    };
-    connect(this, &OAuth::fetchWellKnownFinished, this, [this, refresh] {
-        if (_registrationEndpoint.isValid()) {
-            auto registerJob = new RegisterClientJob(_account, _registrationEndpoint, this);
-            connect(registerJob, &RegisterClientJob::finished, this, [this, refresh](const QString &clientId, const QString &clientSecret) {
-                _clientId = clientId;
-                _clientSecret = clientSecret;
-                refresh();
-            });
-            connect(registerJob, &RegisterClientJob::errorOccured, this, [this](const QString &error) {
-                qCWarning(lcOauth) << "Failed to dynamically register the client, try the default client id" << error;
-                Q_EMIT refreshFinished(QString(), QString());
-            });
-            registerJob->start();
-        } else {
-            refresh();
-        }
-    });
-    fetchWellKnown();
-}
-
-void OAuth::finalize(const QPointer<QTcpSocket> &socket, const QString &accessToken,
-    const QString &refreshToken, const QString &user, const QUrl &messageUrl)
-{
-    // dav user names are case insensetive, we might compare a user input with the string provided by the server
-    if (!_account->davUser().isEmpty() && user.compare(_account->davUser(), Qt::CaseInsensitive) != 0) {
-        // Connected with the wrong user
-        qCWarning(lcOauth) << "We expected the user" << _account->davUser() << "but the server answered with user" << user;
-        const QString message = tr("<h1>Wrong user</h1>"
-                                   "<p>You logged-in with user <em>%1</em>, but must login with user <em>%2</em>.<br>"
-                                   "Please log out of %3 in another tab, then <a href='%4'>click here</a> "
-                                   "and log in as user %2</p>")
-                                    .arg(user, _account->davUser(), Theme::instance()->appNameGUI(),
-                                        authorisationLink().toString(QUrl::FullyEncoded));
-        httpReplyAndClose(socket, QByteArrayLiteral("403 Forbidden"), message.toUtf8());
-        // We are still listening on the socket so we will get the new connection
-        return;
-    }
-    const auto loginSuccessfullHtml = QByteArrayLiteral("<h1>Login Successful</h1><p>You can close this window.</p>");
+    const QString loginSuccessfulHtml = tr("<h1>Login Successful</h1><p>You can close this window.</p>");
+    const QString loginSuccessfulTitle = tr("Login Successful");
     if (messageUrl.isValid()) {
-        httpReplyAndClose(socket, QByteArrayLiteral("303 See Other"), loginSuccessfullHtml,
-            QByteArrayLiteral("Location: ") + messageUrl.toEncoded());
+        httpReplyAndClose(socket, QStringLiteral("303 See Other"), loginSuccessfulTitle, loginSuccessfulHtml,
+            {QStringLiteral("Location: %1").arg(QString::fromUtf8(messageUrl.toEncoded()))});
     } else {
-        httpReplyAndClose(socket, QByteArrayLiteral("200 OK"), loginSuccessfullHtml);
+        httpReplyAndClose(socket, QStringLiteral("200 OK"), loginSuccessfulTitle, loginSuccessfulHtml);
     }
-    if (refreshToken == QStringLiteral("")) {
-        emit result(LoggedInAppPassword, user, accessToken, refreshToken);
-    } else {
-        emit result(LoggedIn, user, accessToken, refreshToken);
-    }
+    Q_EMIT result(LoggedIn, accessToken, refreshToken);
 }
 
-SimpleNetworkJob *OAuth::postTokenRequest(const QList<QPair<QString, QString>> &queryItems)
+QNetworkReply *OAuth::postTokenRequest(QUrlQuery &&queryItems)
 {
-    const QUrl requestTokenUrl = _tokenEndpoint.isEmpty() ? Utility::concatUrlPath(_account->url(), QStringLiteral("/request-client-token/finalize")) : _tokenEndpoint;
+    const QUrl requestTokenUrl =  Utility::concatUrlPath(_serverUrl, QStringLiteral("/request-client-token/finalize"));
     QNetworkRequest req;
-    const QByteArray basicAuth = QStringLiteral("%1:%2").arg(_clientId, _clientSecret).toUtf8().toBase64();
-    req.setRawHeader("Authorization", "Basic " + basicAuth);
+    req.setTransferTimeout(defaultTimeoutMs());
+    switch (_endpointAuthMethod) {
+    case TokenEndpointAuthMethods::client_secret_basic:
+        req.setRawHeader("Authorization", "Basic " + QStringLiteral("%1:%2").arg(_clientId, _clientSecret).toUtf8().toBase64());
+        break;
+    case TokenEndpointAuthMethods::client_secret_post:
+        queryItems.addQueryItem(QStringLiteral("client_id"), _clientId);
+        queryItems.addQueryItem(QStringLiteral("client_secret"), _clientSecret);
+        break;
+    }
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded; charset=UTF-8"));
     req.setAttribute(HttpCredentials::DontAddCredentialsAttribute, true);
 
-    QUrlQuery arguments;
-    arguments.setQueryItems(QList<QPair<QString, QString>> { { QStringLiteral("client_id"), _clientId },
-                                { QStringLiteral("client_secret"), _clientSecret },
-                                { QStringLiteral("scope"), Theme::instance()->openIdConnectScopes() } }
-        << queryItems);
-    auto job = new SimpleNetworkJob(_account->sharedFromThis(), this);
-    job->setAuthenticationJob(true);
-    job->prepareRequest("POST", requestTokenUrl, req, arguments);
-    job->setTimeout(qMin(30 * 1000ll, job->timeoutMsec()));
-    return job;
+    queryItems.addQueryItem(QStringLiteral("scope"), QString::fromUtf8(QUrl::toPercentEncoding(Theme::instance()->openIdConnectScopes())));
+    req.setUrl(requestTokenUrl);
+    return _networkAccessManager->post(req, queryItems.toString(QUrl::FullyEncoded).toUtf8());
 }
 
 QByteArray OAuth::generateRandomString(size_t size) const
 {
-    // TODO: do we need a varaible size?
+    // TODO: do we need a variable size?
     std::vector<quint32> buffer(size, 0);
     QRandomGenerator::global()->fillRange(buffer.data(), static_cast<qsizetype>(size));
     return QByteArray(reinterpret_cast<char *>(buffer.data()), static_cast<int>(size * sizeof(quint32))).toBase64(QByteArray::Base64UrlEncoding);
@@ -449,91 +463,142 @@ QByteArray OAuth::generateRandomString(size_t size) const
 QUrl OAuth::authorisationLink() const
 {
     Q_ASSERT(_server.isListening());
-    QUrlQuery query;
+    Q_ASSERT(_wellKnownFinished);
+
     const QByteArray code_challenge = QCryptographicHash::hash(_pkceCodeVerifier, QCryptographicHash::Sha256)
                                           .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-    query.setQueryItems({ { QStringLiteral("response_type"), QStringLiteral("code") },
-        { QStringLiteral("client_id"), _clientId },
-        { QStringLiteral("redirect_uri"), QStringLiteral("%1:%2").arg(_redirectUrl, QString::number(_server.serverPort())) },
-        { QStringLiteral("code_challenge"), QString::fromLatin1(code_challenge) },
-        { QStringLiteral("code_challenge_method"), QStringLiteral("S256") },
-        { QStringLiteral("scope"), Theme::instance()->openIdConnectScopes() },
-        { QStringLiteral("prompt"), Theme::instance()->openIdConnectPrompt() },
-        { QStringLiteral("state"), QString::fromUtf8(_state) } });
+    QUrlQuery query{{QStringLiteral("response_type"), QStringLiteral("code")}, {QStringLiteral("client_id"), _clientId},
+        {QStringLiteral("redirect_uri"), QStringLiteral("%1:%2").arg(_redirectUrl, QString::number(_server.serverPort()))},
+        {QStringLiteral("code_challenge"), QString::fromLatin1(code_challenge)}, {QStringLiteral("code_challenge_method"), QStringLiteral("S256")},
+        {QStringLiteral("scope"), QString::fromUtf8(QUrl::toPercentEncoding(Theme::instance()->openIdConnectScopes()))},
+        {QStringLiteral("prompt"), QString::fromUtf8(QUrl::toPercentEncoding(toString(_supportedPromptValues)))},
+        {QStringLiteral("state"), QString::fromUtf8(_state)}};
 
-    if (!_account->davUser().isNull()) {
-        const QString davUser = _account->davUser().replace(QLatin1Char('+'), QStringLiteral("%2B")); // Issue #7762;
+    if (!_davUser.isEmpty()) {
+        const QString davUser = QString::fromUtf8(QUrl::toPercentEncoding(_davUser)); // Issue #7762;
         // open id connect
         query.addQueryItem(QStringLiteral("login_hint"), davUser);
         // oc 10
         query.addQueryItem(QStringLiteral("user"), davUser);
     }
-    const QUrl url = _authEndpoint.isValid()
-        ? Utility::concatUrlPath(_authEndpoint, {}, query)
-        : Utility::concatUrlPath(_account->url(), QStringLiteral("/request-client-token/authorize"), query);
+    const QUrl url = Utility::concatUrlPath(_serverUrl, QStringLiteral("/request-client-token/authorize"), query);
+
     return url;
 }
 
-void OAuth::authorisationLinkAsync(std::function<void (const QUrl &)> callback) const
+void OAuth::setDavUser(const QString &davUser)
 {
-    if (_wellKnownFinished) {
-        callback(authorisationLink());
-    } else {
-        connect(this, &OAuth::authorisationLinkChanged, callback);
+    _davUser = davUser;
+}
+
+QString OAuth::davUser() const
+{
+    return _davUser;
+}
+
+void OAuth::saveDynamicRegistrationDataForAccount(const OCC::AccountPtr &accountPtr, const QVariantMap &dynamicRegistrationData)
+{
+    if (!dynamicRegistrationData.isEmpty()) {
+        accountPtr->credentialManager()->set(dynamicRegistrationDataC(), dynamicRegistrationData);
     }
+}
+
+void OAuth::updateDynamicRegistration()
+{
+    // this slightly complicated construct allows us to log case-specific messages
+    if (!Theme::instance()->oidcEnableDynamicRegistration()) {
+        qCDebug(lcOauth) << "dynamic registration disabled by theme";
+    } else if (!_registrationEndpoint.isValid()) {
+        qCDebug(lcOauth) << "registration endpoint not provided or empty:" << _registrationEndpoint.toString()
+                         << "we assume dynamic registration is not supported by the server";
+    } else {
+        auto registerJob = new RegisterClientJob(_networkAccessManager, _dynamicRegistrationData, _registrationEndpoint, this);
+        connect(registerJob, &RegisterClientJob::finished, this,
+            [this](const QString &clientId, const QString &clientSecret, const QVariantMap &dynamicRegistrationData) {
+                qCDebug(lcOauth) << "client registration finished successfully";
+                _clientId = clientId;
+                _clientSecret = clientSecret;
+                Q_EMIT dynamicRegistrationDataReceived(dynamicRegistrationData);
+            });
+        connect(registerJob, &RegisterClientJob::errorOccured, this, [this](const QString &error) {
+            qCWarning(lcOauth) << "Failed to dynamically register the client, try the default client id" << error;
+            Q_EMIT dynamicRegistrationDataReceived({});
+        });
+        registerJob->start();
+        return;
+    }
+    Q_EMIT dynamicRegistrationDataReceived({});
 }
 
 void OAuth::fetchWellKnown()
 {
-    auto checkServer = new CheckServerJob(_account->sharedFromThis(), this);
-    checkServer->setClearCookies(true);
-    checkServer->setTimeout(qMin(30 * 1000ll, checkServer->timeoutMsec()));
-    connect(checkServer, &CheckServerJob::instanceNotFound, this, [this](QNetworkReply *reply) {
-        if (_isRefreshingToken) {
-            Q_EMIT refreshError(reply->error(), reply->errorString());
-        } else {
-            Q_EMIT result(Error);
-        }
-    });
-    connect(checkServer, &CheckServerJob::instanceFound, this, [this] {
-        const QPair<QString, QString> urls = Theme::instance()->oauthOverrideAuthUrl();
-        if (!urls.first.isNull()) {
-            OC_ASSERT(!urls.second.isNull());
-            _authEndpoint = QUrl::fromUserInput(urls.first);
-            _tokenEndpoint = QUrl::fromUserInput(urls.second);
+    const QPair<QString, QString> urls = Theme::instance()->oauthOverrideAuthUrl();
+
+    if (!urls.first.isNull()) {
+        OC_ASSERT(!urls.second.isNull());
+        _authEndpoint = QUrl::fromUserInput(urls.first);
+        _tokenEndpoint = QUrl::fromUserInput(urls.second);
+
+        qCDebug(lcOauth) << "override URL set, using auth endpoint" << _authEndpoint << "and token endpoint" << _tokenEndpoint;
+
+        _wellKnownFinished = true;
+        Q_EMIT fetchWellKnownFinished();
+    } else {
+        qCDebug(lcOauth) << "fetching" << wellKnownPathC;
+
+        QNetworkRequest req;
+        req.setAttribute(HttpCredentials::DontAddCredentialsAttribute, true);
+        req.setUrl(Utility::concatUrlPath(_serverUrl, wellKnownPathC));
+        req.setTransferTimeout(defaultTimeoutMs());
+
+        auto reply = _networkAccessManager->get(req);
+
+        QObject::connect(reply, &QNetworkReply::finished, this, [reply, this] {
             _wellKnownFinished = true;
-            Q_EMIT fetchWellKnownFinished();
-        } else {
-            auto job = new SimpleNetworkJob(_account->sharedFromThis(), this);
-            job->setAuthenticationJob(true);
-            job->prepareRequest("GET", Utility::concatUrlPath(_account->url(), QStringLiteral("/.well-known/openid-configuration")));
-            job->setTimeout(qMin(30 * 1000ll, job->timeoutMsec()));
-            QObject::connect(job, &SimpleNetworkJob::finishedSignal, this, [this](QNetworkReply *reply) {
-                _wellKnownFinished = true;
-                if (reply->error() != QNetworkReply::NoError) {
-                    // Most likely the file does not exist, default to the normal endpoint
-                    Q_EMIT fetchWellKnownFinished();
-                    return;
-                }
-                const auto jsonData = reply->readAll();
-                QJsonParseError jsonParseError;
-                const QJsonObject json = QJsonDocument::fromJson(jsonData, &jsonParseError).object();
-                if (jsonParseError.error == QJsonParseError::NoError) {
-                    _authEndpoint = QUrl::fromEncoded(json[QStringLiteral("authorization_endpoint")].toString().toUtf8());
-                    _tokenEndpoint = QUrl::fromEncoded(json[QStringLiteral("token_endpoint")].toString().toUtf8());
-                    _registrationEndpoint = QUrl::fromEncoded(json[QStringLiteral("registration_endpoint")].toString().toUtf8());
-                    _redirectUrl = QStringLiteral("http://127.0.0.1");
-                } else if (jsonParseError.error == QJsonParseError::IllegalValue) {
-                    qCDebug(lcOauth) << ".well-known did not return json, the server most probably does not support oidc";
-                } else {
-                    qCWarning(lcOauth) << "Json parse error in well-known: " << jsonParseError.errorString();
-                }
+            if (reply->error() != QNetworkReply::NoError) {
+                qCDebug(lcOauth) << "failed to fetch .well-known reply, error:" << reply->error();
+                // Most likely the file does not exist, default to the normal endpoint
                 Q_EMIT fetchWellKnownFinished();
-            });
-            job->start();
-        }
-    });
-    checkServer->start();
+                return;
+            }
+            QJsonParseError err = {};
+            QJsonObject data = QJsonDocument::fromJson(reply->readAll(), &err).object();
+            if (err.error == QJsonParseError::NoError) {
+                _authEndpoint = QUrl::fromEncoded(data[QStringLiteral("authorization_endpoint")].toString().toUtf8());
+                _tokenEndpoint = QUrl::fromEncoded(data[QStringLiteral("token_endpoint")].toString().toUtf8());
+                _registrationEndpoint = QUrl::fromEncoded(data[QStringLiteral("registration_endpoint")].toString().toUtf8());
+                _redirectUrl = QStringLiteral("http://127.0.0.1");
+
+                const auto authMethods = data.value(QStringLiteral("token_endpoint_auth_methods_supported")).toArray();
+                if (authMethods.contains(QStringLiteral("client_secret_basic"))) {
+                    _endpointAuthMethod = TokenEndpointAuthMethods::client_secret_basic;
+                } else if (authMethods.contains(QStringLiteral("client_secret_post"))) {
+                    _endpointAuthMethod = TokenEndpointAuthMethods::client_secret_post;
+                } else {
+                    OC_ASSERT_X(false, qPrintable(QStringLiteral("Unsupported token_endpoint_auth_methods_supported: %1").arg(QDebug::toString(authMethods))));
+                }
+                const auto promptValuesSupported = data.value(QStringLiteral("prompt_values_supported")).toArray();
+                if (!promptValuesSupported.isEmpty()) {
+                    _supportedPromptValues = PromptValuesSupported::none;
+                    for (const auto &x : promptValuesSupported) {
+                        const auto flag = Utility::stringToEnum<PromptValuesSupported>(x.toString());
+                        // only use flags present in Theme::instance()->openIdConnectPrompt()
+                        if (flag & defaultOauthPromptValue())
+                            _supportedPromptValues |= flag;
+                    }
+                }
+
+                qCDebug(lcOauth) << "parsing .well-known reply successful, auth endpoint" << _authEndpoint
+                                 << "and token endpoint" << _tokenEndpoint
+                                 << "and registration endpoint" << _registrationEndpoint;
+            } else if (err.error == QJsonParseError::IllegalValue) {
+                qCDebug(lcOauth) << "failed to parse .well-known reply as JSON, server might not support OIDC";
+            } else {
+                qCDebug(lcOauth) << "failed to parse .well-known reply, error:" << err.error;
+            }
+            Q_EMIT fetchWellKnownFinished();
+        });
+    }
 }
 
 /**
@@ -565,22 +630,154 @@ bool isUrlValid(const QUrl &url)
 
 void OAuth::openBrowser()
 {
-    authorisationLinkAsync([this](const QUrl &link) {
-        if (!isUrlValid(link)) {
-            qCWarning(lcOauth) << "URL validation failed";
-            QMetaObject::invokeMethod(qApp, "slotShowGuiMessage", Qt::QueuedConnection,
-                Q_ARG(QString, tr("Oauth2 Error")),
-                Q_ARG(QString, tr("Oauth2 authentication requires a secured connection.")));
-            emit result(Error, QString());
-            return;
-        }
+    Q_ASSERT(!authorisationLink().isEmpty());
 
-        if (!QDesktopServices::openUrl(link)) {
-            qCWarning(lcOauth) << "QDesktopServices::openUrl Failed";
-            // We cannot open the browser, then we claim we don't support OAuth.
-            emit result(NotSupported, QString());
+    qCDebug(lcOauth) << "opening browser";
+
+    if (!isUrlValid(authorisationLink())) {
+        qCWarning(lcOauth) << "URL validation failed";
+        Q_EMIT result(ErrorInsecureUrl, QString());
+        return;
+    }
+
+    if (!QDesktopServices::openUrl(authorisationLink())) {
+        qCWarning(lcOauth) << "QDesktopServices::openUrl Failed";
+        // We cannot open the browser, then we claim we don't support OAuth.
+        Q_EMIT result(NotSupported, QString());
+    }
+}
+
+AccountBasedOAuth::AccountBasedOAuth(AccountPtr account, QObject *parent)
+    : OAuth(account->url(), account->davUser(), account->accessManager(), {}, parent)
+    , _account(account)
+{
+    connect(this, &AccountBasedOAuth::dynamicRegistrationDataReceived, this, [this](const QVariantMap &dynamicRegistrationData) {
+        // the base class doesn't use the data at all, so no need to call its implementation
+        OAuth::saveDynamicRegistrationDataForAccount(_account, dynamicRegistrationData);
+    });
+}
+
+void AccountBasedOAuth::startAuthentication()
+{
+    qCDebug(lcOauth) << "fetching dynamic registration data";
+
+    auto credentialsJob = _account->credentialManager()->get(dynamicRegistrationDataC());
+
+    connect(credentialsJob, &CredentialJob::finished, this, [this, credentialsJob] {
+        qCDebug(lcOauth) << "fetched dynamic registration data successfully";
+
+        credentialsJob->deleteLater();
+
+        logCredentialsJobResult(credentialsJob);
+
+        _dynamicRegistrationData = credentialsJob->data().value<QVariantMap>();
+
+        OAuth::startAuthentication();
+    });
+}
+
+void AccountBasedOAuth::fetchWellKnown()
+{
+    qCDebug(lcOauth) << "starting CheckServerJob before fetching" << wellKnownPathC;
+
+    auto *checkServerJob = CheckServerJobFactory::createFromAccount(_account, true, this).startJob(_serverUrl, this);
+
+    connect(checkServerJob, &CoreJob::finished, this, [checkServerJob, this]() {
+        if (checkServerJob->success()) {
+            qCDebug(lcOauth) << "CheckServerJob succeeded, fetching" << wellKnownPathC;
+            OAuth::fetchWellKnown();
+        } else {
+            qCDebug(lcOauth) << "CheckServerJob failed, error:" << checkServerJob->errorMessage();
+            if (_isRefreshingToken) {
+                Q_EMIT refreshError(checkServerJob->reply()->error(), checkServerJob->errorMessage());
+            } else {
+                Q_EMIT result(Error);
+            }
         }
     });
 }
+
+void AccountBasedOAuth::refreshAuthentication(const QString &refreshToken)
+{
+    if (!OC_ENSURE(!_isRefreshingToken)) {
+        qCDebug(lcOauth) << "already refreshing token, aborting";
+        return;
+    }
+
+    _isRefreshingToken = true;
+
+    qCDebug(lcOauth) << "fetching dynamic registration data";
+
+    auto credentialsJob = _account->credentialManager()->get(dynamicRegistrationDataC());
+
+    connect(credentialsJob, &CredentialJob::finished, this, [this, credentialsJob, refreshToken] {
+        qCDebug(lcOauth) << "fetched dynamic registration data successfully";
+
+        credentialsJob->deleteLater();
+
+        logCredentialsJobResult(credentialsJob);
+
+        _dynamicRegistrationData = credentialsJob->data().value<QVariantMap>();
+
+        auto refresh = [this, refreshToken] {
+            auto reply = postTokenRequest({ { QStringLiteral("grant_type"), QStringLiteral("refresh_token") },
+                { QStringLiteral("refresh_token"), refreshToken } });
+            connect(reply, &QNetworkReply::finished, this, [reply, refreshToken, this]() {
+                const auto jsonData = reply->readAll();
+                QJsonParseError jsonParseError;
+                const auto data = QJsonDocument::fromJson(jsonData, &jsonParseError).object().toVariantMap();
+                QString accessToken;
+                QString newRefreshToken = refreshToken;
+                // https://developer.okta.com/docs/reference/api/oidc/#response-properties-2
+                const QString errorString = data.value(QStringLiteral("error")).toString();
+                if (!errorString.isEmpty()) {
+                    if (errorString == QLatin1String("invalid_grant") || errorString == QLatin1String("invalid_request")) {
+                        newRefreshToken.clear();
+                    } else {
+                        qCWarning(lcOauth) << "Error while refreshing the token:" << errorString << data.value(QStringLiteral("error_description")).toString();
+                    }
+                } else if (reply->error() != QNetworkReply::NoError) {
+                    qCWarning(lcOauth) << "Error while refreshing the token:" << reply->error() << ":" << reply->errorString() << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                    Q_EMIT refreshError(reply->error(), reply->errorString());
+                    return;
+                } else {
+                    if (jsonParseError.error != QJsonParseError::NoError || data.isEmpty()) {
+                        // Invalid or empty JSON: Network error maybe?
+                        qCWarning(lcOauth) << "Error while refreshing the token:" << jsonParseError.errorString();
+                    } else {
+                        QString error;
+                        accessToken = getRequiredField(data, QStringLiteral("access_token"), &error).toString();
+                        if (!error.isEmpty()) {
+                            qCWarning(lcOauth) << "The reply from the server did not contain all expected fields:" << error;
+                        }
+
+                        const auto refresh_token = data.find(QStringLiteral("refresh_token"));
+                        if (refresh_token != data.constEnd()) {
+                            newRefreshToken = refresh_token.value().toString();
+                        }
+                    }
+                }
+                Q_EMIT refreshFinished(accessToken, newRefreshToken);
+            });
+        };
+
+        connect(this, &OAuth::fetchWellKnownFinished, this, [refresh, this] {
+            connect(this, &AccountBasedOAuth::dynamicRegistrationDataReceived, this, refresh);
+            updateDynamicRegistration();
+        });
+        fetchWellKnown();
+    });
+}
+
+QString OCC::toString(OAuth::PromptValuesSupportedFlags s)
+{
+    QStringList out;
+    for (auto k : {OAuth::PromptValuesSupported::consent, OAuth::PromptValuesSupported::select_account})
+        if (s & k) {
+            out += Utility::enumToString(k);
+        }
+    return out.join(QLatin1Char(' '));
+}
+
 
 #include "oauth.moc"

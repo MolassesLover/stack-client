@@ -12,26 +12,24 @@
  * for more details.
  */
 
-#ifndef ACCOUNTSETTINGS_H
-#define ACCOUNTSETTINGS_H
+#pragma once
 
-#include <QWidget>
-#include <QUrl>
-#include <QPointer>
-#include <QHash>
-#include <QTimer>
+#include "gui/owncloudguilib.h"
 
 #include "folder.h"
-#include "quotainfo.h"
-#include "progressdispatcher.h"
+#include "gui/qmlutils.h"
 #include "owncloudgui.h"
+#include "progressdispatcher.h"
+
+#include <QSortFilterProxyModel>
+#include <QWidget>
 
 class QModelIndex;
 class QNetworkReply;
-class QListWidgetItem;
 class QLabel;
 
 namespace OCC {
+class AccountModalWidget;
 
 namespace Ui {
     class AccountSettings;
@@ -42,70 +40,79 @@ class FolderMan;
 class Account;
 class AccountState;
 class FolderStatusModel;
+class FolderStatusDelegate;
 
 /**
  * @brief The AccountSettings class
  * @ingroup gui
  */
-class AccountSettings : public QWidget
+class OWNCLOUDGUI_EXPORT AccountSettings : public QWidget
 {
     Q_OBJECT
-    Q_PROPERTY(AccountState* accountState MEMBER _accountState)
+    Q_PROPERTY(AccountState *accountState MEMBER _accountState CONSTANT)
+    Q_PROPERTY(QSortFilterProxyModel *model MEMBER _sortModel CONSTANT)
+    Q_PROPERTY(uint unsyncedSpaces READ unsyncedSpaces NOTIFY unsyncedSpacesChanged)
+    Q_PROPERTY(uint syncedSpaces READ syncedSpaces NOTIFY syncedSpacesChanged)
+    OC_DECLARE_WIDGET_FOCUS
+    QML_ELEMENT
+    QML_UNCREATABLE("C++ only")
 
 public:
-    explicit AccountSettings(AccountState *accountState, QWidget *parent = nullptr);
+    enum class ModalWidgetSizePolicy { Minimum = QSizePolicy::Minimum, Expanding = QSizePolicy::Expanding };
+    Q_ENUM(ModalWidgetSizePolicy)
+
+    explicit AccountSettings(const AccountStatePtr &accountState, QWidget *parent = nullptr);
     ~AccountSettings() override;
 
-signals:
-    void folderChanged();
-    void showIssuesList(const QString &folderAlias);
+    void addModalLegacyDialog(QWidget *widget, ModalWidgetSizePolicy sizePolicy);
+    void addModalWidget(AccountModalWidget *widget);
 
-public slots:
-    void slotOpenOC();
-    void slotUpdateQuota(qint64, qint64);
+    uint unsyncedSpaces() const;
+    uint syncedSpaces() const;
+
+    auto model() { return _sortModel; }
+
+Q_SIGNALS:
+    void showIssuesList();
+    void unsyncedSpacesChanged();
+    void syncedSpacesChanged();
+
+public Q_SLOTS:
     void slotAccountStateChanged();
+    void slotSpacesUpdated();
 
-    AccountState *accountsState() { return _accountState; }
-
-protected slots:
+protected Q_SLOTS:
     void slotAddFolder();
-    void slotEnableCurrentFolder(bool terminate = false);
-    void slotScheduleCurrentFolder();
-    void slotScheduleCurrentFolderForceFullDiscovery();
-    void slotForceSyncCurrentFolder();
-    void slotRemoveCurrentFolder();
-    void slotEnableVfsCurrentFolder();
-    void slotDisableVfsCurrentFolder();
+    void slotEnableCurrentFolder(Folder *folder, bool terminate = false);
+    void slotForceSyncCurrentFolder(Folder *folder);
+    void slotRemoveCurrentFolder(Folder *folder);
+    void slotEnableVfsCurrentFolder(Folder *folder);
+    void slotDisableVfsCurrentFolder(Folder *folder);
     void slotFolderWizardAccepted();
-    void slotFolderWizardRejected();
     void slotDeleteAccount();
+    void slotOpenAccountInBrowser();
     void slotToggleSignInState();
-    void refreshSelectiveSyncStatus();
-    void slotCustomContextMenuRequested(const QPoint &);
-    void slotFolderListClicked(const QModelIndex &indx);
-    void doExpand();
-    void slotLinkActivated(const QString &link);
+    void slotCustomContextMenuRequested(Folder *folder);
 
 private:
-    void showConnectionLabel(const QString &message,
-        QStringList errors = QStringList());
-    bool event(QEvent *) override;
-    void createAccountToolbox();
+    void showSelectiveSyncDialog(Folder *folder);
 
-    /// Returns the alias of the selected folder, empty string if none
-    QString selectedFolderAlias() const;
+    enum class StatusIcon { None, Connected, Disconnected, Info, Warning };
+    void showConnectionLabel(const QString &message, StatusIcon statusIcon, QStringList errors = QStringList());
+
+    bool event(QEvent *) override;
+    void doForceSyncCurrentFolder(Folder *selectedFolder);
 
     Ui::AccountSettings *ui;
 
     FolderStatusModel *_model;
-    QUrl _OCUrl;
+    QSortFilterProxyModel *_sortModel;
     bool _wasDisabledBefore;
-    AccountState *_accountState;
-    QuotaInfo _quotaInfo;
-    QAction *_toggleSignInOutAction;
-    QAction *_addAccountAction;
+    AccountStatePtr _accountState;
+    // are we already in the destructor
+    bool _goingDown = false;
+    uint _syncedSpaces = 0;
+    uint _unsyncedSpaces = 0;
 };
 
 } // namespace OCC
-
-#endif // ACCOUNTSETTINGS_H

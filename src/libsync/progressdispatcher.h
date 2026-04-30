@@ -25,8 +25,6 @@
 
 #include "syncfileitem.h"
 
-#include "csync/csync_exclude.h"
-
 namespace OCC {
 class Folder;
 /**
@@ -120,12 +118,8 @@ public:
     static inline bool isSizeDependent(const SyncFileItem &item)
     {
         return !item.isDirectory()
-            && (item._instruction == CSYNC_INSTRUCTION_CONFLICT
-                || item._instruction == CSYNC_INSTRUCTION_SYNC
-                || item._instruction == CSYNC_INSTRUCTION_NEW
-                || item._instruction == CSYNC_INSTRUCTION_TYPE_CHANGE)
-            && !(item._type == ItemTypeVirtualFile
-                 || item._type == ItemTypeVirtualFileDehydration);
+            && (item.instruction() & (CSYNC_INSTRUCTION_CONFLICT | CSYNC_INSTRUCTION_SYNC | CSYNC_INSTRUCTION_NEW | CSYNC_INSTRUCTION_TYPE_CHANGE))
+            && !(item._type == ItemTypeVirtualFile || item._type == ItemTypeVirtualFileDehydration);
     }
 
     /**
@@ -233,7 +227,7 @@ public:
      */
     Estimates fileProgress(const SyncFileItem &item) const;
 
-private slots:
+private Q_SLOTS:
     /**
      * Called every second once started, this function updates the
      * estimates.
@@ -268,15 +262,23 @@ namespace Progress {
     OWNCLOUDSYNC_EXPORT bool isIgnoredKind(SyncFileItem::Status);
 }
 
-/** Type of error
- *
- * Used for ProgressDispatcher::syncError. May trigger error interactivity
- * in IssuesWidget.
- */
-enum class ErrorCategory {
-    Normal,
-    InsufficientRemoteStorage,
-};
+// work around for only having one namespace OCC, and this enum not beeing in a QObject
+namespace ErrorCategoryPrivate {
+    OWNCLOUDSYNC_EXPORT Q_NAMESPACE;
+
+    /** Type of error
+     *
+     * Used for ProgressDispatcher::syncError. May trigger error interactivity
+     * in IssuesWidget.
+     */
+    enum class ErrorCategory {
+        Normal,
+        InsufficientRemoteStorage,
+    };
+
+    Q_ENUM_NS(ErrorCategory);
+}
+using ErrorCategoryPrivate::ErrorCategory;
 
 /**
  * @file progressdispatcher.h
@@ -294,7 +296,7 @@ public:
     static ProgressDispatcher *instance();
     ~ProgressDispatcher() override;
 
-signals:
+Q_SIGNALS:
     /**
       @brief Signals the progress of data transmission.
 
@@ -302,24 +304,24 @@ signals:
       @param[out]  progress   A struct with all progress info.
 
      */
-    void progressInfo(const QString &folder, const ProgressInfo &progress);
+    void progressInfo(Folder *folder, const ProgressInfo &progress);
     /**
      * @brief: the item was completed by a job
      */
-    void itemCompleted(const QString &folder, const SyncFileItemPtr &item);
+    void itemCompleted(Folder *folder, const SyncFileItemPtr &item);
 
     /**
      * @brief A new folder-wide sync error was seen.
      */
-    void syncError(const QString &folder, const QString &message, ErrorCategory category);
+    void syncError(Folder *folder, const QString &message, ErrorCategory category);
 
-    void excluded(Folder *folder, const QString &path, CSYNC_EXCLUDE_TYPE reason);
+    void excluded(Folder *folder, const QString &path);
 
 
     /**
      * @brief Emitted for a folder when a sync is done, listing all pending conflicts
      */
-    void folderConflicts(const QString &folder, const QStringList &conflictPaths);
+    void folderConflicts(Folder *folder, const QStringList &conflictPaths);
 
 private:
     ProgressDispatcher(QObject *parent = nullptr);

@@ -13,24 +13,20 @@
  */
 #include "models.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QItemSelectionRange>
-#include <QTextStream>
-#include <QSortFilterProxyModel>
 #include <QMenu>
+#include <QSortFilterProxyModel>
+#include <QTextStream>
 #include <QTimer>
 
 #include <functional>
 
-OCC::SignalledQSortFilterProxyModel::SignalledQSortFilterProxyModel(QObject *parent)
-    : QSortFilterProxyModel(parent)
-{
-}
-
-void OCC::SignalledQSortFilterProxyModel::setFilterFixedStringSignalled(const QString &pattern)
+void OCC::Models::SignalledQSortFilterProxyModel::setFilterFixedStringSignalled(const QString &pattern)
 {
     setFilterFixedString(pattern);
-    emit filterChanged();
+    Q_EMIT filterChanged();
 }
 
 QString OCC::Models::formatSelection(const QModelIndexList &items, int dataRole)
@@ -57,10 +53,10 @@ QString OCC::Models::formatSelection(const QModelIndexList &items, int dataRole)
         }
     };
     if (qApp->layoutDirection() == Qt::RightToLeft) {
-        stream << right;
+        stream << Qt::right;
         begin = QLatin1Char(',');
     } else {
-        stream << left;
+        stream << Qt::left;
         end = QLatin1Char(',');
     }
 
@@ -73,7 +69,7 @@ QString OCC::Models::formatSelection(const QModelIndexList &items, int dataRole)
                << qSetFieldWidth(0)
                << end;
     });
-    stream << endl;
+    stream << Qt::endl;
     for (const auto &index : items) {
         iterate([&](int c) {
             const auto &child = index.siblingAtColumn(c);
@@ -83,7 +79,7 @@ QString OCC::Models::formatSelection(const QModelIndexList &items, int dataRole)
                    << qSetFieldWidth(0)
                    << end;
         });
-        stream << endl;
+        stream << Qt::endl;
     }
     return out;
 }
@@ -95,7 +91,7 @@ std::function<void()> OCC::Models::addFilterMenuItems(QMenu *menu, const QString
     auto filterGroup = new QActionGroup(menu);
     filterGroup->setExclusive(true);
 
-    const auto currentFilter = model->filterRegExp().pattern();
+    const auto currentFilter = model->filterRegularExpression().pattern();
     auto addAction = [=](const QString &s, const QString &filter) {
         auto action = menu->addAction(s, menu, [=]() {
             model->setFilterRole(role);
@@ -103,9 +99,7 @@ std::function<void()> OCC::Models::addFilterMenuItems(QMenu *menu, const QString
             model->setFilterFixedStringSignalled(filter);
         });
         action->setCheckable(true);
-        if (currentFilter == filter) {
-            action->setChecked(true);
-        }
+        action->setChecked(currentFilter == QRegularExpression::escape(filter));
         filterGroup->addAction(action);
         return action;
     };
@@ -116,13 +110,17 @@ std::function<void()> OCC::Models::addFilterMenuItems(QMenu *menu, const QString
     for (const auto &c : candidates) {
         addAction(c, c);
     }
-    QTimer::singleShot(0, menu, [menu] {
-        menu->popup(QCursor::pos());
-    });
 
     auto resetFunction = [noFilter]() {
         noFilter->setChecked(true);
         noFilter->trigger();
     };
     return resetFunction;
+}
+
+bool OCC::Models::FilteringProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
+{
+    // column doesn't matter, since we do not filter based on a specific column but on a specific item role
+    const auto index = sourceModel()->index(sourceRow, filterKeyColumn(), sourceParent);
+    return sourceModel()->data(index, static_cast<int>(filterRole())).toBool();
 }

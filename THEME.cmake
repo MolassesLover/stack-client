@@ -1,5 +1,28 @@
+if(WITH_EXTERNAL_BRANDING)
+    include(FetchContent)
+
+    FetchContent_Declare(branding
+            GIT_REPOSITORY ${WITH_EXTERNAL_BRANDING}
+            GIT_TAG main
+    )
+    FetchContent_MakeAvailable(branding)
+
+    set(OEM_THEME_DIR ${branding_SOURCE_DIR} CACHE STRING "The directory containing a custom theme")
+else()
+    if (EXISTS "${PROJECT_SOURCE_DIR}/branding")
+        set(OEM_THEME_DIR "${PROJECT_SOURCE_DIR}/branding" CACHE STRING "The directory containing a custom theme")
+    else()
+        set(OEM_THEME_DIR "${PROJECT_SOURCE_DIR}/src/resources/" CACHE STRING "Define directory containing a custom theme")
+    endif()
+endif()
+
 if (EXISTS "${OEM_THEME_DIR}/OEM.cmake")
     include("${OEM_THEME_DIR}/OEM.cmake")
+    if (DEFINED WITHOUT_AUTO_UPDATER)
+        set(WITH_AUTO_UPDATER OFF)
+        MESSAGE(STATUS "Branding: WITHOUT_AUTO_UPDATER was defined in the theme and therefore the auto updater has been disabled")
+    endif ()
+
 else()
     include ("${CMAKE_CURRENT_LIST_DIR}/OWNCLOUD.cmake")
 endif()
@@ -9,15 +32,6 @@ message(STATUS "Branding: ${APPLICATION_NAME}")
 # Default suffix if the theme doesn't define one
 if(NOT DEFINED APPLICATION_VIRTUALFILE_SUFFIX)
     set(APPLICATION_VIRTUALFILE_SUFFIX "${APPLICATION_SHORTNAME}_virtual" CACHE STRING "Virtual file suffix (not including the .)")
-endif()
-
-# Default dbus name and path
-if(NOT DEFINED APPLICATION_CLOUDPROVIDERS_DBUS_NAME)
-    set(APPLICATION_CLOUDPROVIDERS_DBUS_NAME ${APPLICATION_REV_DOMAIN})
-endif()
-if(NOT DEFINED APPLICATION_CLOUDPROVIDERS_DBUS_PATH)
-    set(APPLICATION_CLOUDPROVIDERS_DBUS_PATH "/${APPLICATION_CLOUDPROVIDERS_DBUS_NAME}")
-    string(REPLACE "." "/" APPLICATION_CLOUDPROVIDERS_DBUS_PATH ${APPLICATION_CLOUDPROVIDERS_DBUS_PATH})
 endif()
 
 # need this logic to not mess with re/uninstallations via macosx.pkgproj
@@ -39,8 +53,6 @@ endif()
 if (NOT DEFINED PACKAGE)
     set(PACKAGE "${LINUX_PACKAGE_SHORTNAME}-client")
 endif()
-
-set(PROJECT_NAME "${PACKAGE}")
 
 if(NOT CRASHREPORTER_EXECUTABLE)
     set(CRASHREPORTER_EXECUTABLE "${APPLICATION_EXECUTABLE}_crash_reporter")

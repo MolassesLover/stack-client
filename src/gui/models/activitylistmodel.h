@@ -12,13 +12,14 @@
  * for more details.
  */
 
-#ifndef ACTIVITYLISTMODEL_H
-#define ACTIVITYLISTMODEL_H
+#pragma once
 
-#include <QtCore>
+#include "gui/owncloudguilib.h"
 
 #include "accountstate.h"
 #include "activitydata.h"
+
+#include <QtCore>
 
 class QJsonDocument;
 
@@ -33,7 +34,7 @@ Q_DECLARE_LOGGING_CATEGORY(lcActivity)
  * Simple list model to provide the list view with data.
  */
 
-class ActivityListModel : public QAbstractTableModel
+class OWNCLOUDGUI_EXPORT ActivityListModel : public QAbstractTableModel
 {
     Q_OBJECT
 public:
@@ -45,6 +46,7 @@ public:
 
         ColumnCount
     };
+    Q_ENUM(ActivityRole)
 
 
     explicit ActivityListModel(QObject *parent = nullptr);
@@ -60,23 +62,22 @@ public:
     ActivityList activityList() { return _finalList; }
 
 
-public slots:
-    void slotRefreshActivity(AccountState *ast);
-    void slotRemoveAccount(const AccountStatePtr &ast);
+public Q_SLOTS:
+    void slotRefreshActivity(const AccountStatePtr &ast);
+    void slotRemoveAccount(AccountStatePtr ast);
 
-signals:
-    void activityJobStatusCode(AccountState *ast, int statusCode);
+Q_SIGNALS:
+    void activityJobStatusCode(AccountStatePtr ast, int statusCode);
 
 private:
     void setActivityList(const ActivityList &&resultList);
-    void startFetchJob(AccountState *s);
+    void startFetchJob(AccountStatePtr s);
     void combineActivityLists();
 
     QMap<AccountState *, ActivityList> _activityLists;
     ActivityList _finalList;
-    QSet<AccountState *> _currentlyFetching;
+    QMap<AccountState *, AbstractNetworkJob *> _currentlyFetching;
 
     friend class TestActivityModel;
 };
 }
-#endif // ACTIVITYLISTMODEL_H

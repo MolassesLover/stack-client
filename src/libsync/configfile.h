@@ -15,14 +15,18 @@
 #ifndef CONFIGFILE_H
 #define CONFIGFILE_H
 
+#include "common/result.h"
 #include "owncloudlib.h"
-#include <memory>
-#include <QSharedPointer>
+
+#include <QNetworkProxy>
 #include <QSettings>
+#include <QSharedPointer>
 #include <QString>
 #include <QVariant>
+
 #include <chrono>
-#include "common/result.h"
+#include <memory>
+#include <optional>
 
 class QWidget;
 class QHeaderView;
@@ -41,12 +45,15 @@ class OWNCLOUDSYNC_EXPORT ConfigFile
 public:
     static QString configPath();
     static QString configFile();
+    static QSettings makeQSettings();
     static bool exists();
 
     ConfigFile();
 
-    enum Scope { UserScope,
-        SystemScope };
+    enum Scope {
+        UserScope,
+        SystemScope
+    };
 
     QString excludeFile(Scope scope) const;
     static QString excludeFileFromSystem(); // doesn't access config dir
@@ -97,30 +104,28 @@ public:
     bool automaticLogDir() const;
     void setAutomaticLogDir(bool enabled);
 
-    /** Wheter the automaticLogDir should expire logs, and after how many hours */
-    Optional<std::chrono::hours> automaticDeleteOldLogsAge() const;
-    void setAutomaticDeleteOldLogsAge(Optional<std::chrono::hours> expireTime);
+    /** Number of log files to keep */
+    int automaticDeleteOldLogs() const;
+    void setAutomaticDeleteOldLogs(int number);
 
     /** Whether to log http traffic */
-    void setLogHttp(bool b);
     bool logHttp() const;
 
-    // Whether experimental UI options should be shown
-    bool showExperimentalOptions() const;
+    /**
+     * Set up HTTP logging.
+     * This method should be called during application startup to make sure no messages are missed.
+     */
+    void configureHttpLogging(std::optional<bool> enable = std::nullopt);
 
     // proxy settings
-    void setProxyType(int proxyType,
-        const QString &host = QString(),
-        int port = 0, bool needsAuth = false,
-        const QString &user = QString(),
-        const QString &pass = QString());
+    void setProxyType(
+        QNetworkProxy::ProxyType proxyType, const QString &host = QString(), int port = 0, bool needsAuth = false, const QString &user = QString());
 
     int proxyType() const;
     QString proxyHostName() const;
     int proxyPort() const;
     bool proxyNeedsAuth() const;
     QString proxyUser() const;
-    QString proxyPassword() const;
 
     /** 0: no limit, 1: manual, >0: automatic */
     int useUploadLimit() const;
@@ -132,16 +137,15 @@ public:
     int downloadLimit() const;
     void setUploadLimit(int kbytes);
     void setDownloadLimit(int kbytes);
-    /** [checked, size in MB] **/
-    QPair<bool, qint64> newBigFolderSizeLimit() const;
-    void setNewBigFolderSizeLimit(bool isChecked, qint64 mbytes);
-    bool confirmExternalStorage() const;
-    void setConfirmExternalStorage(bool);
+
+    bool pauseSyncWhenMetered() const;
+    void setPauseSyncWhenMetered(bool isChecked);
 
     /** If we should move the files deleted on the server in the trash  */
     bool moveToTrash() const;
     void setMoveToTrash(bool);
 
+    /// Used for testing, so we do not change the user's config file.
     static bool setConfDir(const QString &value);
 
     bool optionalDesktopNotifications() const;
@@ -150,7 +154,10 @@ public:
     bool showInExplorerNavigationPane() const;
     void setShowInExplorerNavigationPane(bool show);
 
-    int timeout() const;
+    std::optional<QStringList> issuesWidgetFilter() const;
+    void setIssuesWidgetFilter(const QStringList &checked);
+
+    std::chrono::seconds timeout() const;
     qint64 chunkSize() const;
     qint64 maxChunkSize() const;
     qint64 minChunkSize() const;
@@ -177,19 +184,27 @@ public:
     void setUiLanguage(const QString &uiLanguage);
 
     void saveGeometryHeader(QHeaderView *header);
-    void restoreGeometryHeader(QHeaderView *header);
+    bool restoreGeometryHeader(QHeaderView *header);
 
     /** The client version that last used this settings file.
         Updated by configVersionMigration() at client startup. */
-    QString clientVersionString() const;
-    void setClientVersionString(const QString &version);
+    QString clientVersionWithBuildNumberString() const;
+    void setClientVersionWithBuildNumberString(const QString &version);
 
-    /**  Returns a new settings pre-set in a specific group.  The Settings will be created
-         with the given parent. If no parent is specified, the caller must destroy the settings */
-    static std::unique_ptr<QSettings> settingsWithGroup(const QString &group, QObject *parent = nullptr);
+    /**  Returns a new settings pre-set in a specific group. */
+    static std::unique_ptr<QSettings> settingsWithGroup(const QString &group);
 
     /// Add the system and user exclude file path to the ExcludedFiles instance.
     static void setupDefaultExcludeFilePaths(ExcludedFiles &excludedFiles);
+
+    /**
+     * The maximum versions that this client can read.
+     *
+     * We don't use these versions anymore, see https://github.com/owncloud/client/issues/10473 .
+     * These values are only written, and that prevents older clients from loading these newer
+     * settings.
+     */
+    static constexpr int UnusedLegacySettingsVersionNumber = 13;
 
 protected:
     QVariant getPolicySetting(const QString &policy, const QVariant &defaultValue = QVariant()) const;

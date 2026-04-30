@@ -12,12 +12,13 @@
  * for more details.
  */
 
-#ifndef ACTIVITYDATA_H
-#define ACTIVITYDATA_H
+#pragma once
 
-#include <QtCore>
+#include "gui/owncloudguilib.h"
 
 #include "account.h"
+
+#include <QtCore>
 
 namespace OCC {
 /**
@@ -43,20 +44,20 @@ public:
  * contains all the information describing a single activity.
  */
 
-class Activity
+class OWNCLOUDGUI_EXPORT Activity
 {
 public:
-    using Identifier = qlonglong;
     enum Type {
         ActivityType,
         NotificationType
     };
     Activity() = default;
-    explicit Activity(Type type, Identifier id, AccountPtr acc, const QString &subject, const QString &message, const QString &file, const QUrl &link, const QDateTime &dateTime, const QVector<ActivityLink> &&links = {});
+    explicit Activity(Type type, const QString &id, AccountPtr acc, const QString &subject, const QString &message, const QString &file, const QUrl &link,
+        const QDateTime &dateTime, const QVector<ActivityLink> &&links = {});
 
     Type type() const;
 
-    Identifier id() const;
+    QString id() const;
 
     QString subject() const;
 
@@ -70,7 +71,7 @@ public:
 
     QString accName() const;
 
-    QUuid uuid() const;
+    QUuid accountUuid() const;
 
     const QVector<ActivityLink> &links() const;
 
@@ -78,7 +79,7 @@ public:
 
 private:
     Type _type;
-    Identifier _id;
+    QString _id;
     QString _accName; /* display name of the account */
     QUuid _uuid; /* uuid of the account */
     QString _subject;
@@ -102,5 +103,3 @@ private:
 
 typedef QList<Activity> ActivityList;
 }
-
-#endif // ACTIVITYDATA_H

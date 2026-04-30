@@ -15,6 +15,7 @@
 #include "OCClientInterface.h"
 
 #include "CommunicationSocket.h"
+#include "Log.h"
 #include "StringUtil.h"
 
 #include <shlobj.h>
@@ -28,16 +29,18 @@
 #include <iterator>
 #include <unordered_set>
 
-// use std::min in gdiplus
+// gdiplus min/max
+// don't use std yet, as gdiplus will cause issues
+using std::max;
+using std::min;
+#include <gdiplus.h>
 using namespace std;
 
-#include <comdef.h>
-#include <gdiplus.h>
 #include <wincrypt.h>
 #include <shlwapi.h>
 #include <wrl/client.h>
 
-#include "../3rdparty/nlohmann-json/json.hpp"
+#include "nlohmann/json.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -45,29 +48,14 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-template <typename T = wstring>
-void log(const wstring &msg, const T &error = {})
-{
-    wstringstream tmp;
-    tmp << L"ownCloud: " << msg;
-    if (!error.empty()) {
-        tmp << L" " << error.data();
-    }
-    OutputDebugStringW(tmp.str().data());
-}
-void logWinError(const wstring &msg, const DWORD &error = GetLastError())
-{
-    log(msg, wstring(_com_error(error).ErrorMessage()));
-}
-
-void sendV2(const CommunicationSocket &socket, const wstring &command, const nlohmann::json &j)
+bool sendV2(const CommunicationSocket &socket, const wstring &command, const nlohmann::json &j)
 {
     static int messageId = 0;
     const nlohmann::json json { { "id", to_string(messageId++) }, { "arguments", j } };
     const auto data = json.dump();
     wstringstream tmp;
     tmp << command << L":" << StringUtil::toUtf16(data.data(), data.size()) << L"\n";
-    socket.SendMsg(tmp.str());
+    return socket.SendMsg(tmp.str());
 }
 
 pair<wstring, nlohmann::json> parseV2(const wstring &data)
@@ -88,19 +76,19 @@ std::shared_ptr<HBITMAP> saveImage(const string &data)
     std::vector<BYTE> buf(size, 0);
     DWORD skipped;
     if (!CryptStringToBinaryA(data.data(), 0, CRYPT_STRING_BASE64, buf.data(), &size, &skipped, nullptr)) {
-        logWinError(L"Failed to decode icon");
+        OCShell::logWinError(L"Failed to decode icon");
         return {};
     }
     ComPtr<IStream> stream = SHCreateMemStream(buf.data(), size);
     if (!stream) {
-        log(L"Failed to create stream");
+        OCShell::log(L"Failed to create stream");
         return {};
     };
     HBITMAP result;
     Gdiplus::Bitmap bitmap(stream.Get(), true);
     const auto status = bitmap.GetHBITMAP(0, &result);
     if (status != Gdiplus::Ok) {
-        log(L"Failed to get HBITMAP", to_wstring(status));
+        OCShell::log(L"Failed to get HBITMAP", to_wstring(status));
         return {};
     }
     return std::shared_ptr<HBITMAP> { new HBITMAP(result), [gdiplusToken](auto o) {
@@ -116,16 +104,29 @@ OCClientInterface::ContextMenuInfo OCClientInterface::FetchInfo(const std::wstri
 
     CommunicationSocket socket;
     if (!WaitNamedPipe(pipename.data(), PIPE_TIMEOUT)) {
+        OCShell::logWinError(L"OCClientInterface::FetchInfo: Failed to connect to " + pipename);
         return {};
     }
     if (!socket.Connect(pipename)) {
+        OCShell::log(L"OCClientInterface::FetchInfo: Failed to connect to " + pipename);
         return {};
     }
-    sendV2(socket, L"V2/GET_CLIENT_ICON", { { "size", 16 } });
-    socket.SendMsg(L"GET_STRINGS:CONTEXT_MENU_TITLE\n");
-    socket.SendMsg(L"GET_MENU_ITEMS:" + files + L"\n");
+    bool ok = sendV2(socket, L"V2/GET_CLIENT_ICON", { { "size", 16 } })
+        && socket.SendMsg(L"GET_STRINGS:CONTEXT_MENU_TITLE\n")
+        && socket.SendMsg(L"GET_MENU_ITEMS:" + files + L"\n");
+
+    if (!ok) {
+        socket.Close();
+        OCShell::log(L"OCClientInterface::FetchInfo: Failed to request the context menu");
+        return {};
+    }
+
 
     ContextMenuInfo info;
+    bool endReceived = false;
+    bool iconReceived = false;
+    auto ready = [&] { return endReceived && iconReceived; };
+
     std::wstring response;
     int sleptCount = 0;
     while (sleptCount < 5) {
@@ -134,8 +135,9 @@ OCClientInterface::ContextMenuInfo OCClientInterface::FetchInfo(const std::wstri
                 const auto msg = parseV2(response);
                 const auto &arguments = msg.second["arguments"];
                 if (msg.first == L"V2/GET_CLIENT_ICON_RESULT") {
+                    iconReceived = true;
                     if (arguments.contains("error")) {
-                        log(L"V2/GET_CLIENT_ICON failed", arguments["error"].get<string>());
+                        OCShell::log(L"V2/GET_CLIENT_ICON failed", arguments["error"].get<string>());
                     } else {
                         info.icon = saveImage(arguments["png"].get<string>());
                     }
@@ -146,17 +148,23 @@ OCClientInterface::ContextMenuInfo OCClientInterface::FetchInfo(const std::wstri
                 info.watchedDirectories.push_back(responsePath);
             } else if (StringUtil::begins_with(response, wstring(L"STRING:"))) {
                 wstring stringName, stringValue;
-                if (!StringUtil::extractChunks(response, stringName, stringValue))
+                if (!StringUtil::extractChunks(response, stringName, stringValue)) {
                     continue;
-                if (stringName == L"CONTEXT_MENU_TITLE")
-                    info.contextMenuTitle = move(stringValue);
+                }
+                if (stringName == L"CONTEXT_MENU_TITLE") {
+                    info.contextMenuTitle = std::move(stringValue);
+                }
             } else if (StringUtil::begins_with(response, wstring(L"MENU_ITEM:"))) {
                 wstring commandName, flags, title;
-                if (!StringUtil::extractChunks(response, commandName, flags, title))
+                if (!StringUtil::extractChunks(response, commandName, flags, title)) {
                     continue;
+                }
                 info.menuItems.push_back({ commandName, flags, title });
             } else if (StringUtil::begins_with(response, wstring(L"GET_MENU_ITEMS:END"))) {
-                break; // Stop once we completely received the last sent request
+                endReceived = true;
+            }
+            if (ready()) {
+                return info;
             }
         }
         else {
@@ -164,20 +172,30 @@ OCClientInterface::ContextMenuInfo OCClientInterface::FetchInfo(const std::wstri
             ++sleptCount;
         }
     }
-    return info;
+    if (endReceived && !iconReceived) {
+        OCShell::log(L"OCClientInterface::FetchInfo: received a menu but no icon");
+        return info;
+    }
+
+    if (!endReceived && iconReceived) {
+        OCShell::log(L"OCClientInterface::FetchInfo: received a icon but no menu");
+        return {};
+    }
+    OCShell::log(L"OCClientInterface::FetchInfo: timeout");
+    return {};
 }
 
-void OCClientInterface::SendRequest(const wstring &verb, const std::wstring &path)
+bool OCClientInterface::SendRequest(const wstring &verb, const std::wstring &path)
 {
     auto pipename = CommunicationSocket::DefaultPipePath();
 
     CommunicationSocket socket;
     if (!WaitNamedPipe(pipename.data(), PIPE_TIMEOUT)) {
-        return;
+        return false;
     }
     if (!socket.Connect(pipename)) {
-        return;
+        return false;
     }
 
-    socket.SendMsg(verb + L":" + path + L"\n");
+    return socket.SendMsg(verb + L":" + path + L"\n");
 }

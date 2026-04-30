@@ -19,6 +19,7 @@
 #include <QHash>
 #include <QDateTime>
 
+#include "common/utility.h"
 #include "owncloudlib.h"
 #include "syncfileitem.h"
 
@@ -32,17 +33,21 @@ class OWNCLOUDSYNC_EXPORT SyncResult
 {
     Q_GADGET
 public:
+    // the order of the values markes their importance
+    // higher values take prcedence when computing the
+    // overall status
     enum Status {
         Undefined,
+        Success,
         NotYetStarted,
         SyncPrepare,
         SyncRunning,
-        Success,
         SyncAbortRequested,
         Paused,
+        Offline,
         Problem,
         Error,
-        SetupError
+        SetupError,
     };
     Q_ENUM(Status);
 
@@ -57,10 +62,7 @@ public:
 
     void setStatus(Status);
     Status status() const;
-    QString statusString() const;
     QDateTime syncTime() const;
-    void setFolder(const QString &folder);
-    QString folder() const;
 
     bool foundFilesNotSynced() const { return _foundFilesNotSynced; }
     bool folderStructureWasChanged() const { return _folderStructureWasChanged; }
@@ -90,7 +92,6 @@ private:
     Status _status = Undefined;
     SyncFileItemSet _syncItems;
     QDateTime _syncTime;
-    QString _folder;
     /**
      * when the sync tool support this...
      */
@@ -117,6 +118,9 @@ private:
 
     friend class TrayOverallStatusResult;
 };
+
+template <>
+OWNCLOUDSYNC_EXPORT QString Utility::enumToDisplayName(SyncResult::Status status);
 }
 
 #endif

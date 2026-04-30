@@ -13,31 +13,34 @@
  */
 
 #include "sharedialog.h"
-#include "sharee.h"
-#include "sharelinkwidget.h"
-#include "shareusergroupwidget.h"
 #include "ui_sharedialog.h"
 
-#include "account.h"
-#include "accountstate.h"
-#include "application.h"
-#include "configfile.h"
-#include "settingsdialog.h"
-#include "theme.h"
-#include "thumbnailjob.h"
+#include "gui/accountstate.h"
+#include "gui/application.h"
+#include "gui/settingsdialog.h"
+#include "gui/sharee.h"
+#include "gui/sharelinkwidget.h"
+#include "gui/shareusergroupwidget.h"
+#include "gui/thumbnailjob.h"
 
-#include <QFileInfo>
+#include "account.h"
+#include "configfile.h"
+#include "theme.h"
+
 #include <QFileIconProvider>
+#include <QFileInfo>
 #include <QPointer>
 #include <QPushButton>
-#include <QFrame>
 #include <QRegularExpression>
+
+using namespace std::chrono_literals;
 
 namespace OCC {
 
 static const int thumbnailSize = 40;
 
-ShareDialog::ShareDialog(QPointer<AccountState> accountState,
+ShareDialog::ShareDialog(AccountStatePtr accountState,
+    const QUrl &baseUrl,
     const QString &sharePath,
     const QString &localPath,
     SharePermissions maxSharingPermissions,
@@ -53,10 +56,10 @@ ShareDialog::ShareDialog(QPointer<AccountState> accountState,
     , _linkWidget(nullptr)
     , _userGroupWidget(nullptr)
     , _progressIndicator(nullptr)
+    , _baseUrl(baseUrl)
 {
-    setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
     setAttribute(Qt::WA_DeleteOnClose);
-    setObjectName("SharingDialog");
+    setObjectName(QStringLiteral("SharingDialog"));
 
     _ui->setupUi(this);
 
@@ -71,11 +74,9 @@ ShareDialog::ShareDialog(QPointer<AccountState> accountState,
     closeButton->setAutoDefault(false);
 
     // Set icon
-    QFileInfo f_info(_localPath);
-    QFileIconProvider icon_provider;
-    QIcon icon = icon_provider.icon(f_info);
-    auto pixmap = icon.pixmap(thumbnailSize, thumbnailSize);
-    if (pixmap.width() > 0) {
+    const QIcon icon = QFileIconProvider().icon(QFileInfo(_localPath));
+    if (!icon.isNull()) {
+        auto pixmap = icon.pixmap(thumbnailSize, thumbnailSize);
         _ui->label_icon->setPixmap(pixmap);
     } else {
         _ui->label_icon->hide();
@@ -126,15 +127,16 @@ ShareDialog::ShareDialog(QPointer<AccountState> accountState,
 
     // Server versions >= 9.1 support the "share-permissions" property
     // older versions will just return share-permissions: ""
-    auto job = new PropfindJob(accountState->account(), _sharePath);
-    job->setProperties({ QByteArrayLiteral("http://open-collaboration-services.org/ns:share-permissions"),
-        QByteArrayLiteral("http://owncloud.org/ns:privatelink") });
-    job->setTimeout(10 * 1000);
-    connect(job, &PropfindJob::result, this, &ShareDialog::slotPropfindReceived);
+    auto job = new PropfindJob(accountState->account(), _baseUrl, _sharePath, PropfindJob::Depth::Zero, this);
+    QList<QByteArray> properties = { QByteArrayLiteral("http://open-collaboration-services.org/ns:share-permissions") };
+    if (accountState->account()->capabilities().privateLinkPropertyAvailable()) {
+        properties.append(QByteArrayLiteral("http://owncloud.org/ns:privatelink"));
+    }
+    job->setProperties(properties);
+    job->setTimeout(10s);
+    connect(job, &PropfindJob::directoryListingIterated, this, &ShareDialog::slotPropfindReceived);
     connect(job, &PropfindJob::finishedWithError, this, &ShareDialog::slotPropfindError);
     job->start();
-
-    resize(ocApp()->gui()->settingsDialog()->sizeHintForChild());
 }
 
 ShareDialog::~ShareDialog()
@@ -142,14 +144,14 @@ ShareDialog::~ShareDialog()
     delete _ui;
 }
 
-void ShareDialog::slotPropfindReceived(const QMap<QString, QString> &result)
+void ShareDialog::slotPropfindReceived(const QString &, const QMap<QString, QString> &result)
 {
-    const auto &receivedPermissions = result["share-permissions"];
+    const auto &receivedPermissions = result[QStringLiteral("share-permissions")];
     if (!receivedPermissions.isEmpty()) {
         _maxSharingPermissions = static_cast<SharePermissions>(receivedPermissions.toInt());
         qCInfo(lcSharing) << "Received sharing permissions for" << _sharePath << _maxSharingPermissions;
     }
-    auto privateLinkUrl = result["privatelink"];
+    auto privateLinkUrl = result[QStringLiteral("privatelink")];
     if (!privateLinkUrl.isEmpty()) {
         qCInfo(lcSharing) << "Received private link url for" << _sharePath << privateLinkUrl;
         _privateLinkUrl = privateLinkUrl;
@@ -186,12 +188,7 @@ void ShareDialog::showSharingUi()
         return;
     }
 
-    // We only do user/group sharing from 8.2.0
-    bool userGroupSharing =
-        theme->userGroupSharing()
-        && _accountState->account()->serverVersionInt() >= Account::makeServerVersion(8, 2, 0);
-
-    if (userGroupSharing) {
+    if (theme->userGroupSharing()) {
         _userGroupWidget = new ShareUserGroupWidget(_accountState->account(), _sharePath, _localPath, _maxSharingPermissions, _privateLinkUrl, this);
         _ui->shareWidgets->addTab(_userGroupWidget, tr("Users and Groups"));
         _userGroupWidget->getShares();
@@ -208,21 +205,17 @@ void ShareDialog::showSharingUi()
     }
 }
 
-QSize ShareDialog::minimumSizeHint() const
-{
-    return ocApp()->gui()->settingsDialog()->sizeHintForChild();
-}
-
-void ShareDialog::slotThumbnailFetched(const int &statusCode, const QByteArray &reply)
+void ShareDialog::slotThumbnailFetched(const int &statusCode, const QPixmap &reply)
 {
     if (statusCode != 200) {
         qCWarning(lcSharing) << "Thumbnail status code: " << statusCode;
         return;
     }
-
-    QPixmap p;
-    p.loadFromData(reply, "PNG");
-    p = p.scaledToHeight(thumbnailSize, Qt::SmoothTransformation);
+    if (reply.isNull()) {
+        qCWarning(lcSharing) << "Invalid pixmap";
+        return;
+    }
+    const auto p = reply.scaledToHeight(thumbnailSize, Qt::SmoothTransformation);
     _ui->label_icon->setPixmap(p);
     _ui->label_icon->show();
 }

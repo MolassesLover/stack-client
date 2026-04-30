@@ -12,35 +12,119 @@
  * for more details.
  */
 
-#include "config.h"
-#include "owncloudpropagator_p.h"
 #include "propagatedownload.h"
-#include "networkjobs.h"
 #include "account.h"
+#include "filesystem.h"
+#include "networkjobs.h"
+#include "owncloudpropagator_p.h"
+#include "propagatorjobs.h"
+
+#include "common/asserts.h"
+#include "common/checksums.h"
 #include "common/syncjournaldb.h"
 #include "common/syncjournalfilerecord.h"
 #include "common/utility.h"
-#include "filesystem.h"
-#include "propagatorjobs.h"
-#include "common/checksums.h"
-#include "common/asserts.h"
 #include "common/vfs.h"
 
-#include <QLoggingCategory>
-#include <QNetworkAccessManager>
-#include <QFileInfo>
+#include "libsync/theme.h"
+
 #include <QDir>
+#include <QFileInfo>
+#include <QLoggingCategory>
+#include <QRandomGenerator>
+
 #include <cmath>
 
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #endif
 
+using namespace std::chrono_literals;
+
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcGetJob, "sync.networkjob.get", QtInfoMsg)
 Q_LOGGING_CATEGORY(lcPropagateDownload, "sync.propagator.download", QtInfoMsg)
 
+
+namespace CernRecallFeature {
+    void handleRecallFile(const QString &filePath, const QString &folderPath, SyncJournalDb &journal)
+    {
+        OC_ENFORCE(Theme::instance()->enableCernBranding());
+
+        auto makeRecallFileName = [](const QString &fn) {
+            QString recallFileName(fn);
+            // Add _recall-XXXX  before the extension.
+            int dotLocation = recallFileName.lastIndexOf(QLatin1Char('.'));
+            // If no extension, add it at the end  (take care of cases like foo/.hidden or foo.bar/file)
+            if (dotLocation <= recallFileName.lastIndexOf(QLatin1Char('/')) + 1) {
+                dotLocation = recallFileName.size();
+            }
+
+            QString timeString = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-hhmmss"));
+            recallFileName.insert(dotLocation, QStringLiteral("_.sys.admin#recall#-") + timeString);
+
+            return recallFileName;
+        };
+
+        qCDebug(lcPropagateDownload) << "handleRecallFile: " << filePath;
+
+        FileSystem::setFileHidden(filePath, true);
+
+        QFile file(filePath);
+        if (!file.open(QIODevice::ReadOnly)) {
+            qCWarning(lcPropagateDownload) << "Could not open recall file" << file.errorString();
+            return;
+        }
+        QFileInfo existingFile(filePath);
+        QDir baseDir = existingFile.dir();
+
+        while (!file.atEnd()) {
+            QByteArray line = file.readLine();
+            line.chop(1); // remove trailing \n
+
+            QString recalledFile = QDir::cleanPath(baseDir.filePath(QString::fromUtf8(line)));
+            if (!recalledFile.startsWith(folderPath) || !recalledFile.startsWith(baseDir.path())) {
+                qCWarning(lcPropagateDownload) << "Ignoring recall of " << recalledFile;
+                continue;
+            }
+
+            // Path of the recalled file in the local folder
+            QString localRecalledFile = recalledFile.mid(folderPath.size());
+
+            SyncJournalFileRecord record;
+            if (!journal.getFileRecord(localRecalledFile, &record) || !record.isValid()) {
+                qCWarning(lcPropagateDownload) << "No db entry for recall of" << localRecalledFile;
+                continue;
+            }
+
+            qCInfo(lcPropagateDownload) << "Recalling" << localRecalledFile << "Checksum:" << record._checksumHeader;
+
+            QString targetPath = makeRecallFileName(recalledFile);
+
+            qCDebug(lcPropagateDownload) << "Copy recall file: " << recalledFile << " -> " << targetPath;
+            // Remove the target first, QFile::copy will not overwrite it.
+            FileSystem::remove(targetPath);
+            QFile::copy(recalledFile, targetPath);
+        }
+    }
+
+
+}
+
+namespace {
+    void preserveGroupOwnership(const QString &fileName, const QFileInfo &fi)
+    {
+#ifdef Q_OS_UNIX
+        if (chown(fileName.toLocal8Bit().constData(), -1, fi.groupId()) != 0) {
+            qCWarning(lcPropagateDownload) << "Unable to chown" << fileName << "to previous group owner" << strerror(errno);
+        }
+#else
+        Q_UNUSED(fileName);
+        Q_UNUSED(fi);
+#endif
+    }
+}
 // Always coming in with forward slashes.
 // In csync_excluded_no_ctx we ignore all files with longer than 254 chars
 // This function also adds a dot at the beginning of the filename to hide the file on OS X and Linux
@@ -48,54 +132,45 @@ QString OWNCLOUDSYNC_EXPORT createDownloadTmpFileName(const QString &previous)
 {
     QString tmpFileName;
     QString tmpPath;
-    int slashPos = previous.lastIndexOf(QLatin1Char('/'));
+    const int slashPos = previous.lastIndexOf(QLatin1Char('/'));
     // work with both pathed filenames and only filenames
     if (slashPos == -1) {
         tmpFileName = previous;
-        tmpPath = QString();
     } else {
         tmpFileName = previous.mid(slashPos + 1);
         tmpPath = previous.left(slashPos);
     }
-    int overhead = 1 + 1 + 2 + 8; // slash dot dot-tilde ffffffff"
-    int spaceForFileName = qMin(254, tmpFileName.length() + overhead) - overhead;
+
+    auto rg = QRandomGenerator::global();
+    const int overhead = 1 + 1 + 2 + 8; // slash dot dot-tilde ffffffff"
+    const int spaceForFileName = qMin(254, tmpFileName.length() + overhead) - overhead;
     if (tmpPath.length() > 0) {
-        return QStringLiteral("%1/.%2.~%3").arg(tmpPath, tmpFileName.left(spaceForFileName), QString::number(uint(qrand() % 0xFFFFFFFF), 16));
+        return QStringLiteral("%1/.%2.~%3").arg(tmpPath, tmpFileName.left(spaceForFileName), QString::number(uint(rg->generate() % 0xFFFFFFFF), 16));
     } else {
-        return QStringLiteral(".%1.~%2").arg(tmpFileName.left(spaceForFileName), QString::number(uint(qrand() % 0xFFFFFFFF), 16));
+        return QStringLiteral(".%1.~%2").arg(tmpFileName.left(spaceForFileName), QString::number(uint(rg->generate() % 0xFFFFFFFF), 16));
     }
 }
 
 // DOES NOT take ownership of the device.
-GETFileJob::GETFileJob(AccountPtr account, const QString &path, QIODevice *device,
-    const QMap<QByteArray, QByteArray> &headers, const QByteArray &expectedEtagForResume,
+GETFileJob::GETFileJob(AccountPtr account, const QUrl &url, const QString &path, QIODevice *device,
+    const QMap<QByteArray, QByteArray> &headers, const QString &expectedEtagForResume,
     qint64 resumeStart, QObject *parent)
-    : GETJob(account, path, parent)
+    : AbstractNetworkJob(account, url, path, parent)
     , _device(device)
     , _headers(headers)
     , _expectedEtagForResume(expectedEtagForResume)
     , _expectedContentLength(-1)
     , _contentLength(-1)
     , _resumeStart(resumeStart)
-    , _hasEmittedFinishedSignal(false)
 {
-    // Long downloads must not block non-propagation jobs.
-    setPriority(QNetworkRequest::LowPriority);
-}
+    connect(this, &GETFileJob::networkError, this, [this] {
+        if (timedOut()) {
+            qCWarning(lcGetJob) << this << "timeout";
+            _errorString = tr("Connection Timeout");
+            _errorStatus = SyncFileItem::FatalError;
+        }
+    });
 
-GETFileJob::GETFileJob(AccountPtr account, const QUrl &url, QIODevice *device,
-    const QMap<QByteArray, QByteArray> &headers, const QByteArray &expectedEtagForResume,
-    qint64 resumeStart, QObject *parent)
-    : GETJob(account, url.toString(QUrl::FullyEncoded), parent)
-    , _device(device)
-    , _headers(headers)
-    , _expectedEtagForResume(expectedEtagForResume)
-    , _expectedContentLength(-1)
-    , _contentLength(-1)
-    , _resumeStart(resumeStart)
-    , _directDownloadUrl(url)
-    , _hasEmittedFinishedSignal(false)
-{
     // Long downloads must not block non-propagation jobs.
     setPriority(QNetworkRequest::LowPriority);
 }
@@ -113,21 +188,25 @@ void GETFileJob::start()
         req.setRawHeader(it.key(), it.value());
     }
 
-    if (_directDownloadUrl.isEmpty()) {
-        sendRequest("GET", makeDavUrl(path()), req);
-    } else {
-        // Use direct URL
-        sendRequest("GET", _directDownloadUrl, req);
-    }
+    sendRequest("GET", req);
 
     qCDebug(lcGetJob) << _bandwidthManager << _bandwidthChoked << _bandwidthLimited;
     if (_bandwidthManager) {
         _bandwidthManager->registerDownloadJob(this);
     }
-
-    connect(this, &AbstractNetworkJob::networkActivity, account().data(), &Account::propagatorNetworkActivity);
-
     AbstractNetworkJob::start();
+}
+
+void GETFileJob::finished()
+{
+    if (_bandwidthManager) {
+        _bandwidthManager->unregisterDownloadJob(this);
+    }
+    if (reply()->bytesAvailable() && _httpOk) {
+        // we were throttled, write out the remaining data
+        slotReadyRead();
+        Q_ASSERT(!reply()->bytesAvailable());
+    }
 }
 
 void GETFileJob::newReplyHook(QNetworkReply *reply)
@@ -135,7 +214,6 @@ void GETFileJob::newReplyHook(QNetworkReply *reply)
     reply->setReadBufferSize(16 * 1024); // keep low so we can easier limit the bandwidth
 
     connect(reply, &QNetworkReply::metaDataChanged, this, &GETFileJob::slotMetaDataChanged);
-    connect(reply, &QIODevice::readyRead, this, &GETFileJob::slotReadyRead);
     connect(reply, &QNetworkReply::finished, this, &GETFileJob::slotReadyRead);
     connect(reply, &QNetworkReply::downloadProgress, this, &GETFileJob::downloadProgress);
 }
@@ -150,12 +228,11 @@ void GETFileJob::slotMetaDataChanged()
 
     if (httpStatus == 301 || httpStatus == 302 || httpStatus == 303 || httpStatus == 307
         || httpStatus == 308 || httpStatus == 401) {
-        // Redirects and auth failures (oauth token renew) are handled by AbstractNetworkJob and
+        // Redirects and auth failures (OAuth token renew) are handled by AbstractNetworkJob and
         // will end up restarting the job. We do not want to process further data from the initial
         // request. newReplyHook() will reestablish signal connections for the follow-up request.
-        bool ok = disconnect(reply(), &QNetworkReply::finished, this, &GETFileJob::slotReadyRead)
-            && disconnect(reply(), &QNetworkReply::readyRead, this, &GETFileJob::slotReadyRead);
-        OC_ASSERT(ok);
+        disconnect(reply(), &QNetworkReply::finished, this, &GETFileJob::slotReadyRead);
+        disconnect(reply(), &QNetworkReply::readyRead, this, &GETFileJob::slotReadyRead);
         return;
     }
 
@@ -172,23 +249,18 @@ void GETFileJob::slotMetaDataChanged()
     }
     _etag = getEtagFromReply(reply());
 
-    if (!_directDownloadUrl.isEmpty() && !_etag.isEmpty()) {
-        qCInfo(lcGetJob) << "Direct download used, ignoring server ETag" << _etag;
-        _etag = QByteArray(); // reset received ETag
-    } else if (!_directDownloadUrl.isEmpty()) {
-        // All fine, ETag empty and directDownloadUrl used
-    } else if (_etag.isEmpty()) {
+    if (_etag.isEmpty()) {
         qCWarning(lcGetJob) << "No E-Tag reply by server, considering it invalid";
         _errorString = tr("No E-Tag received from server, check Proxy/Gateway");
         _errorStatus = SyncFileItem::NormalError;
-        reply()->abort();
+        abort();
         return;
     } else if (!_expectedEtagForResume.isEmpty() && _expectedEtagForResume != _etag) {
         qCWarning(lcGetJob) << "We received a different E-Tag for resuming!"
                             << _expectedEtagForResume << "vs" << _etag;
         _errorString = tr("We received a different E-Tag for resuming. Retrying next time.");
         _errorStatus = SyncFileItem::NormalError;
-        reply()->abort();
+        abort();
         return;
     }
 
@@ -199,16 +271,17 @@ void GETFileJob::slotMetaDataChanged()
                             << _expectedContentLength << "vs" << _contentLength;
         _errorString = tr("We received an unexpected download Content-Length.");
         _errorStatus = SyncFileItem::NormalError;
-        reply()->abort();
+        abort();
         return;
     }
 
     qint64 start = 0;
-    QString ranges = QString::fromUtf8(reply()->rawHeader("Content-Range"));
+    const QString ranges = QString::fromUtf8(reply()->rawHeader("Content-Range"));
     if (!ranges.isEmpty()) {
-        QRegExp rx(QStringLiteral("bytes (\\d+)-"));
-        if (rx.indexIn(ranges) >= 0) {
-            start = rx.cap(1).toLongLong();
+        static QRegularExpression rx(QStringLiteral("bytes (\\d+)-"));
+        const auto match = rx.match(ranges);
+        if (match.hasMatch()) {
+            start = match.captured(1).toLongLong();
         }
     }
     if (start != _resumeStart) {
@@ -219,14 +292,14 @@ void GETFileJob::slotMetaDataChanged()
             if (!_device->open(QIODevice::WriteOnly)) {
                 _errorString = _device->errorString();
                 _errorStatus = SyncFileItem::NormalError;
-                reply()->abort();
+                abort();
                 return;
             }
             _resumeStart = 0;
         } else {
             _errorString = tr("Server returned wrong content-range");
             _errorStatus = SyncFileItem::NormalError;
-            reply()->abort();
+            abort();
             return;
         }
     }
@@ -235,32 +308,36 @@ void GETFileJob::slotMetaDataChanged()
     if (!lastModified.isNull()) {
         _lastModified = Utility::qDateTimeToTime_t(lastModified.toDateTime());
     }
-
-    _saveBodyToFile = true;
+    _httpOk = true;
+    connect(reply(), &QIODevice::readyRead, this, &GETFileJob::slotReadyRead);
 }
 
-void GETJob::setBandwidthManager(BandwidthManager *bwm)
+void GETFileJob::setBandwidthManager(BandwidthManager *bwm)
 {
     _bandwidthManager = bwm;
 }
 
-void GETJob::setChoked(bool c)
+void GETFileJob::setChoked(bool c)
 {
-    _bandwidthChoked = c;
-    QMetaObject::invokeMethod(this, "slotReadyRead", Qt::QueuedConnection);
+    if (c != _bandwidthChoked) {
+        _bandwidthChoked = c;
+        QMetaObject::invokeMethod(this, &GETFileJob::slotReadyRead, Qt::QueuedConnection);
+    }
 }
 
-void GETJob::setBandwidthLimited(bool b)
+void GETFileJob::setBandwidthLimited(bool b)
 {
-    _bandwidthLimited = b;
-    QMetaObject::invokeMethod(this, "slotReadyRead", Qt::QueuedConnection);
+    if (_bandwidthLimited != b) {
+        _bandwidthLimited = b;
+        QMetaObject::invokeMethod(this, &GETFileJob::slotReadyRead, Qt::QueuedConnection);
+    }
 }
 
-void GETJob::giveBandwidthQuota(qint64 q)
+void GETFileJob::giveBandwidthQuota(qint64 q)
 {
     _bandwidthQuota = q;
     qCDebug(lcGetJob) << "Got" << q << "bytes";
-    QMetaObject::invokeMethod(this, "slotReadyRead", Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &GETFileJob::slotReadyRead, Qt::QueuedConnection);
 }
 
 qint64 GETFileJob::currentDownloadPosition()
@@ -273,73 +350,58 @@ qint64 GETFileJob::currentDownloadPosition()
 
 void GETFileJob::slotReadyRead()
 {
-    if (!reply())
+    Q_ASSERT(reply());
+    if (!_httpOk) {
         return;
-    int bufferSize = qMin(1024 * 8ll, reply()->bytesAvailable());
+    }
+
+    const qint64 bufferSize = std::min<qint64>(1024 * 8, reply()->bytesAvailable());
     QByteArray buffer(bufferSize, Qt::Uninitialized);
 
-    while (reply()->bytesAvailable() > 0 && _saveBodyToFile) {
+    while (reply()->bytesAvailable() > 0) {
         if (_bandwidthChoked) {
             qCWarning(lcGetJob) << "Download choked";
             break;
         }
         qint64 toRead = bufferSize;
         if (_bandwidthLimited) {
-            toRead = qMin(qint64(bufferSize), _bandwidthQuota);
+            toRead = std::min<qint64>(bufferSize, _bandwidthQuota);
             if (toRead == 0) {
-                qCWarning(lcGetJob) << "Out of quota";
+                qCWarning(lcGetJob) << "Out of badnwidth quota";
                 break;
             }
             _bandwidthQuota -= toRead;
         }
 
-        qint64 r = reply()->read(buffer.data(), toRead);
-        if (r < 0) {
+        const qint64 read = reply()->read(buffer.data(), toRead);
+        if (read < 0) {
             _errorString = networkReplyErrorString(*reply());
             _errorStatus = SyncFileItem::NormalError;
             qCWarning(lcGetJob) << "Error while reading from device: " << _errorString;
-            reply()->abort();
+            abort();
             return;
         }
 
-        qint64 w = _device->write(buffer.constData(), r);
-        if (w != r) {
+        const qint64 written = _device->write(buffer.constData(), read);
+        if (written != read) {
             _errorString = _device->errorString();
             _errorStatus = SyncFileItem::NormalError;
-            qCWarning(lcGetJob) << "Error while writing to file" << w << r << _errorString;
-            reply()->abort();
+            qCWarning(lcGetJob) << "Error while writing to file" << written << read << _errorString;
+            abort();
             return;
         }
     }
-
-    if (reply()->isFinished() && (reply()->bytesAvailable() == 0 || !_saveBodyToFile)) {
-        qCDebug(lcGetJob) << "Actually finished!";
-        if (_bandwidthManager) {
-            _bandwidthManager->unregisterDownloadJob(this);
-        }
-        if (!_hasEmittedFinishedSignal) {
-            qCInfo(lcGetJob) << "GET of" << reply()->request().url().toString() << "FINISHED WITH STATUS"
-                             << replyStatusString()
-                             << reply()->rawHeader("Content-Range") << reply()->rawHeader("Content-Length");
-
-            emit finishedSignal();
-        }
-        _hasEmittedFinishedSignal = true;
-        deleteLater();
-    }
 }
 
-void GETJob::onTimedOut()
+
+GETFileJob::~GETFileJob()
 {
-    qCWarning(lcGetJob) << this << "timeout";
-    if (reply()) {
-        _errorString = tr("Connection Timeout");
-        _errorStatus = SyncFileItem::FatalError;
+    if (_bandwidthManager) {
+        _bandwidthManager->unregisterDownloadJob(this);
     }
-    AbstractNetworkJob::onTimedOut();
 }
 
-QString GETJob::errorString() const
+QString GETFileJob::errorString() const
 {
     if (!_errorString.isEmpty()) {
         return _errorString;
@@ -352,16 +414,16 @@ void PropagateDownloadFile::start()
     if (propagator()->_abortRequested)
         return;
 
-    qCDebug(lcPropagateDownload) << _item->_file << propagator()->_activeJobList.count();
     _stopwatch.start();
 
     auto &syncOptions = propagator()->syncOptions();
     auto &vfs = syncOptions._vfs;
 
+
+    const QString fsPath = propagator()->fullLocalPath(_item->_file);
     // For virtual files just dehydrate or create the file and be done
     if (_item->_type == ItemTypeVirtualFileDehydration) {
-        const QString fsPath = propagator()->fullLocalPath(_item->_file);
-        if (FileSystem::fileChanged(fsPath, _item->_previousSize, _item->_previousModtime)) {
+        if (FileSystem::fileChanged(QFileInfo{fsPath}, _item->_previousSize, _item->_previousModtime)) {
             propagator()->_anotherSyncNeeded = true;
             done(SyncFileItem::SoftError, tr("File has changed since discovery"));
             return;
@@ -379,29 +441,38 @@ void PropagateDownloadFile::start()
         qCWarning(lcPropagateDownload) << "ignored virtual file type of" << _item->_file;
         _item->_type = ItemTypeFile;
     }
+
+    if (_deleteExisting) {
+        deleteExistingFolder();
+
+        // check for error with deletion
+        if (state() == Finished) {
+            return;
+        }
+    }
+
     if (_item->_type == ItemTypeVirtualFile) {
-        qCDebug(lcPropagateDownload) << "creating virtual file" << _item->_file;
+        qCDebug(lcPropagateDownload) << "creating virtual file" << _item;
         // do a klaas' case clash check.
         if (auto clash = propagator()->localFileNameClash(_item->_file)) {
             done(SyncFileItem::NormalError, tr("File %1 can not be downloaded because of a local file name clash with %2!").arg(QDir::toNativeSeparators(_item->_file), QDir::toNativeSeparators(clash.get())));
             return;
+        }
+        const bool isConflict = _item->instruction() == CSYNC_INSTRUCTION_CONFLICT && QFileInfo(fsPath).isDir();
+        if (isConflict) {
+            QString error;
+            if (!propagator()->createConflict(_item, _associatedComposite, &error)) {
+                done(SyncFileItem::SoftError, error);
+                return;
+            }
         }
         auto r = vfs->createPlaceholder(*_item);
         if (!r) {
             done(SyncFileItem::NormalError, r.error());
             return;
         }
-        updateMetadata(false);
+        updateMetadata(isConflict);
         return;
-    }
-
-    if (_deleteExisting) {
-        deleteExistingFolder();
-
-        // check for error with deletion
-        if (_state == Finished) {
-            return;
-        }
     }
 
     // If we have a conflict where size of the file is unchanged,
@@ -410,19 +481,23 @@ void PropagateDownloadFile::start()
     // If the hashes are collision safe and identical, we assume the content is too.
     // For weak checksums, we only do that if the mtimes are also identical.
 
-    const auto csync_is_collision_safe_hash = [](const QByteArray &checksum_header)
-    {
-        return checksum_header.startsWith("SHA")
-            || checksum_header.startsWith("MD5:");
+    const auto csync_is_collision_safe_hash = [](const QByteArray &checksum_header) {
+        const bool safe = std::any_of(CheckSums::SafeAlgorithms.begin(), CheckSums::SafeAlgorithms.end(), [checksum_header = checksum_header.toUpper()](auto &it) {
+            return checksum_header.startsWith(it.second.data());
+        });
+        if (!safe) {
+            qWarning(lcPropagateDownload) << checksum_header << "is considered unsave";
+            return false;
+        }
+        return true;
     };
-    if (_item->_instruction == CSYNC_INSTRUCTION_CONFLICT
-        && _item->_size == _item->_previousSize
-        && !_item->_checksumHeader.isEmpty()
-        && (csync_is_collision_safe_hash(_item->_checksumHeader)
-            || _item->_modtime == _item->_previousModtime)) {
+
+    if (_item->instruction() == CSYNC_INSTRUCTION_CONFLICT && _item->_size == _item->_previousSize && !_item->_checksumHeader.isEmpty()
+        && (csync_is_collision_safe_hash(_item->_checksumHeader) || _item->_modtime == _item->_previousModtime)) {
         qCDebug(lcPropagateDownload) << _item->_file << "may not need download, computing checksum";
         auto computeChecksum = new ComputeChecksum(this);
-        computeChecksum->setChecksumType(parseChecksumHeaderType(_item->_checksumHeader));
+        const auto checksumHeader = ChecksumHeader::parseChecksumHeader(_item->_checksumHeader);
+        computeChecksum->setChecksumType(checksumHeader.type());
         connect(computeChecksum, &ComputeChecksum::done,
             this, &PropagateDownloadFile::conflictChecksumComputed);
         propagator()->_activeJobList.append(this);
@@ -433,10 +508,11 @@ void PropagateDownloadFile::start()
     startDownload();
 }
 
-void PropagateDownloadFile::conflictChecksumComputed(const QByteArray &checksumType, const QByteArray &checksum)
+void PropagateDownloadFile::conflictChecksumComputed(CheckSums::Algorithm checksumType, const QByteArray &checksum)
 {
     propagator()->_activeJobList.removeOne(this);
-    if (makeChecksumHeader(checksumType, checksum) == _item->_checksumHeader) {
+    const auto checksumHeader = ChecksumHeader::parseChecksumHeader(_item->_checksumHeader);
+    if (checksumHeader == ChecksumHeader(checksumType, checksum)) {
         // No download necessary, just update fs and journal metadata
         qCDebug(lcPropagateDownload) << _item->_file << "remote and local checksum match";
 
@@ -445,7 +521,6 @@ void PropagateDownloadFile::conflictChecksumComputed(const QByteArray &checksumT
         auto fn = propagator()->fullLocalPath(_item->_file);
         if (_item->_modtime != _item->_previousModtime) {
             FileSystem::setModTime(fn, _item->_modtime);
-            emit propagator()->touchedFile(fn);
         }
         _item->_modtime = FileSystem::getModTime(fn);
         updateMetadata(/*isConflict=*/false);
@@ -468,7 +543,7 @@ void PropagateDownloadFile::startDownload()
     // becomes available again
     const auto targetFile = propagator()->fullLocalPath(_item->_file);
     if (FileSystem::isFileLocked(targetFile, FileSystem::LockMode::Exclusive)) {
-        emit propagator()->seenLockedFile(targetFile, FileSystem::LockMode::Exclusive);
+        Q_EMIT propagator()->seenLockedFile(targetFile, FileSystem::LockMode::Exclusive);
         done(SyncFileItem::SoftError, tr("The file %1 is currently in use").arg(QDir::toNativeSeparators(_item->_file)));
         return;
     }
@@ -478,12 +553,12 @@ void PropagateDownloadFile::startDownload()
     const SyncJournalDb::DownloadInfo progressInfo = propagator()->_journal->getDownloadInfo(_item->_file);
     if (progressInfo._valid) {
         // if the etag has changed meanwhile, remove the already downloaded part.
-        if (progressInfo._etag != _item->_etag) {
+        if (progressInfo._etag != _item->_etag.toUtf8()) {
             FileSystem::remove(propagator()->fullLocalPath(progressInfo._tmpfile));
             propagator()->_journal->setDownloadInfo(_item->_file, SyncJournalDb::DownloadInfo());
         } else {
             tmpFileName = progressInfo._tmpfile;
-            _expectedEtagForResume = progressInfo._etag;
+            _expectedEtagForResume = QString::fromUtf8(progressInfo._etag);
         }
     }
 
@@ -520,7 +595,7 @@ void PropagateDownloadFile::startDownload()
             // these detail errors only in the error view.
             done(SyncFileItem::DetailError,
                 tr("The download would reduce free local disk space below the limit"));
-            emit propagator()->insufficientLocalStorage();
+            Q_EMIT propagator()->insufficientLocalStorage();
         } else if (diskSpaceResult == OwncloudPropagator::DiskSpaceCritical) {
             done(SyncFileItem::FatalError,
                 tr("Free space on disk is less than %1").arg(Utility::octetsToString(criticalFreeSpaceLimit())));
@@ -536,7 +611,7 @@ void PropagateDownloadFile::startDownload()
 
     {
         SyncJournalDb::DownloadInfo pi;
-        pi._etag = _item->_etag;
+        pi._etag = _item->_etag.toUtf8();
         pi._tmpfile = tmpFileName;
         pi._valid = true;
         propagator()->_journal->setDownloadInfo(_item->_file, pi);
@@ -552,7 +627,7 @@ void PropagateDownloadFile::startFullDownload()
 
     if (_item->_directDownloadUrl.isEmpty()) {
         // Normal job, download from oC instance
-        _job = new GETFileJob(propagator()->account(),
+        _job = new GETFileJob(propagator()->account(), propagator()->webDavUrl(),
             propagator()->fullRemotePath(_item->_file),
             &_tmpFile, headers, _expectedEtagForResume, _resumeStart, this);
     } else {
@@ -566,10 +641,13 @@ void PropagateDownloadFile::startFullDownload()
         QUrl url = QUrl::fromUserInput(_item->_directDownloadUrl);
         _job = new GETFileJob(propagator()->account(),
             url,
+            {},
             &_tmpFile, headers, _expectedEtagForResume, _resumeStart, this);
     }
-    _job->setBandwidthManager(&propagator()->_bandwidthManager);
-    connect(_job.data(), &GETJob::finishedSignal, this, &PropagateDownloadFile::slotGetFinished);
+    _job->setBandwidthManager(propagator()->_bandwidthManager);
+    _job->setExpectedContentLength(_item->_size - _resumeStart);
+
+    connect(_job.data(), &GETFileJob::finishedSignal, this, &PropagateDownloadFile::slotGetFinished);
     connect(qobject_cast<GETFileJob *>(_job.data()), &GETFileJob::downloadProgress,
         this, &PropagateDownloadFile::slotDownloadProgress);
     propagator()->_activeJobList.append(this);
@@ -578,7 +656,7 @@ void PropagateDownloadFile::startFullDownload()
 
 qint64 PropagateDownloadFile::committedDiskSpace() const
 {
-    if (_state == Running) {
+    if (state() == Running) {
         return qBound(0LL, _item->_size - _resumeStart - _downloadProgress, _item->_size);
     }
     return 0;
@@ -594,7 +672,7 @@ void PropagateDownloadFile::slotGetFinished()
 {
     propagator()->_activeJobList.removeOne(this);
 
-    GETJob *job = _job;
+    GETFileJob *job = _job;
     OC_ASSERT(job);
 
     _item->_httpErrorCode = job->reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -671,7 +749,8 @@ void PropagateDownloadFile::slotGetFinished()
     if (!job->etag().isEmpty()) {
         // The etag will be empty if we used a direct download URL.
         // (If it was really empty by the server, the GETFileJob will have errored
-        _item->_etag = parseEtag(job->etag());
+        Q_ASSERT(job->etag() == Utility::normalizeEtag(job->etag()));
+        _item->_etag = job->etag();
     }
     if (job->lastModified()) {
         // It is possible that the file was modified on the server since we did the discovery phase
@@ -687,16 +766,14 @@ void PropagateDownloadFile::slotGetFinished()
      * truncated, as described here: https://github.com/owncloud/mirall/issues/2528
      */
     const QByteArray sizeHeader("Content-Length");
-    qint64 bodySize = job->reply()->rawHeader(sizeHeader).toLongLong();
-    bool hasSizeHeader = !job->reply()->rawHeader(sizeHeader).isEmpty();
+    bool hasSizeHeader = true;
+    qint64 bodySize = job->reply()->rawHeader(sizeHeader).toLongLong(&hasSizeHeader);
 
     // Qt removes the content-length header for transparently decompressed HTTP1 replies
     // but not for HTTP2 or SPDY replies. For these it remains and contains the size
     // of the compressed data. See QTBUG-73364.
     const auto contentEncoding = job->reply()->rawHeader("content-encoding").toLower();
-    if ((contentEncoding == "gzip" || contentEncoding == "deflate")
-        && (job->reply()->attribute(QNetworkRequest::HTTP2WasUsedAttribute).toBool()
-            || job->reply()->attribute(QNetworkRequest::SpdyWasUsedAttribute).toBool())) {
+    if ((job->reply()->attribute(QNetworkRequest::Http2WasUsedAttribute).toBool()) && (contentEncoding == "gzip" || contentEncoding == "deflate")) {
         bodySize = 0;
         hasSizeHeader = false;
     }
@@ -710,8 +787,8 @@ void PropagateDownloadFile::slotGetFinished()
         return;
     }
 
-    if (bodySize > 0 && bodySize != _tmpFile.size() - job->resumeStart()) {
-        qCDebug(lcPropagateDownload) << bodySize << _tmpFile.size() << job->resumeStart();
+    if (bodySize > 0 && (bodySize != (_tmpFile.size() - job->resumeStart()))) {
+        qCDebug(lcPropagateDownload) << bodySize << "!=" << (_tmpFile.size() - job->resumeStart()) << _tmpFile.size() << job->resumeStart();
         propagator()->_anotherSyncNeeded = true;
         done(SyncFileItem::SoftError, tr("The file could not be downloaded completely."));
         return;
@@ -747,7 +824,7 @@ void PropagateDownloadFile::slotGetFinished()
     }
 
     // Do checksum validation for the download. If there is no checksum header, the validator
-    // will also emit the validated() signal to continue the flow in slot transmissionChecksumValidated()
+    // will also Q_EMIT the validated() signal to continue the flow in slot transmissionChecksumValidated()
     // as this is (still) also correct.
     ValidateChecksumHeader *validator = new ValidateChecksumHeader(this);
     connect(validator, &ValidateChecksumHeader::validated,
@@ -778,6 +855,7 @@ void PropagateDownloadFile::deleteExistingFolder()
     // Delete the directory if it is empty!
     QDir dir(existingDir);
     if (dir.entryList(QDir::NoDotAndDotDot | QDir::AllEntries).count() == 0) {
+        qCDebug(lcPropagateDownload) << "deleting existing dir" << existingDir << "to replace it with a file";
         if (dir.rmdir(existingDir)) {
             return;
         }
@@ -790,89 +868,15 @@ void PropagateDownloadFile::deleteExistingFolder()
     }
 }
 
-namespace { // Anonymous namespace for the recall feature
-    static QString makeRecallFileName(const QString &fn)
-    {
-        QString recallFileName(fn);
-        // Add _recall-XXXX  before the extension.
-        int dotLocation = recallFileName.lastIndexOf(QLatin1Char('.'));
-        // If no extension, add it at the end  (take care of cases like foo/.hidden or foo.bar/file)
-        if (dotLocation <= recallFileName.lastIndexOf(QLatin1Char('/')) + 1) {
-            dotLocation = recallFileName.size();
-        }
-
-        QString timeString = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-hhmmss"));
-        recallFileName.insert(dotLocation, QStringLiteral("_.sys.admin#recall#-") + timeString);
-
-        return recallFileName;
-    }
-
-    void handleRecallFile(const QString &filePath, const QString &folderPath, SyncJournalDb &journal)
-    {
-        qCDebug(lcPropagateDownload) << "handleRecallFile: " << filePath;
-
-        FileSystem::setFileHidden(filePath, true);
-
-        QFile file(filePath);
-        if (!file.open(QIODevice::ReadOnly)) {
-            qCWarning(lcPropagateDownload) << "Could not open recall file" << file.errorString();
-            return;
-        }
-        QFileInfo existingFile(filePath);
-        QDir baseDir = existingFile.dir();
-
-        while (!file.atEnd()) {
-            QByteArray line = file.readLine();
-            line.chop(1); // remove trailing \n
-
-            QString recalledFile = QDir::cleanPath(baseDir.filePath(QString::fromUtf8(line)));
-            if (!recalledFile.startsWith(folderPath) || !recalledFile.startsWith(baseDir.path())) {
-                qCWarning(lcPropagateDownload) << "Ignoring recall of " << recalledFile;
-                continue;
-            }
-
-            // Path of the recalled file in the local folder
-            QString localRecalledFile = recalledFile.mid(folderPath.size());
-
-            SyncJournalFileRecord record;
-            if (!journal.getFileRecord(localRecalledFile, &record) || !record.isValid()) {
-                qCWarning(lcPropagateDownload) << "No db entry for recall of" << localRecalledFile;
-                continue;
-            }
-
-            qCInfo(lcPropagateDownload) << "Recalling" << localRecalledFile << "Checksum:" << record._checksumHeader;
-
-            QString targetPath = makeRecallFileName(recalledFile);
-
-            qCDebug(lcPropagateDownload) << "Copy recall file: " << recalledFile << " -> " << targetPath;
-            // Remove the target first, QFile::copy will not overwrite it.
-            FileSystem::remove(targetPath);
-            QFile::copy(recalledFile, targetPath);
-        }
-    }
-
-    static void preserveGroupOwnership(const QString &fileName, const QFileInfo &fi)
-    {
-#ifdef Q_OS_UNIX
-        if (chown(fileName.toLocal8Bit().constData(), -1, fi.groupId()) != 0) {
-            qCWarning(lcPropagateDownload) << "Unable to chown" << fileName << "to previous group owner" << strerror(errno);
-        }
-#else
-        Q_UNUSED(fileName);
-        Q_UNUSED(fi);
-#endif
-    }
-} // end namespace
-
-void PropagateDownloadFile::transmissionChecksumValidated(const QByteArray &checksumType, const QByteArray &checksum)
+void PropagateDownloadFile::transmissionChecksumValidated(CheckSums::Algorithm checksumType, const QByteArray &checksum)
 {
-    const QByteArray theContentChecksumType = propagator()->account()->capabilities().preferredUploadChecksumType();
+    const CheckSums::Algorithm theContentChecksumType = propagator()->account()->capabilities().preferredUploadChecksumType();
 
     // Reuse transmission checksum as content checksum.
     //
     // We could do this more aggressively and accept both MD5 and SHA1
     // instead of insisting on the exactly correct checksum type.
-    if (theContentChecksumType == checksumType || theContentChecksumType.isEmpty()) {
+    if (theContentChecksumType == checksumType || theContentChecksumType != CheckSums::Algorithm::PARSE_ERROR) {
         return contentChecksumComputed(checksumType, checksum);
     }
 
@@ -885,9 +889,9 @@ void PropagateDownloadFile::transmissionChecksumValidated(const QByteArray &chec
     computeChecksum->start(_tmpFile.fileName());
 }
 
-void PropagateDownloadFile::contentChecksumComputed(const QByteArray &checksumType, const QByteArray &checksum)
+void PropagateDownloadFile::contentChecksumComputed(CheckSums::Algorithm checksumType, const QByteArray &checksum)
 {
-    _item->_checksumHeader = makeChecksumHeader(checksumType, checksum);
+    _item->_checksumHeader = ChecksumHeader(checksumType, checksum).makeChecksumHeader();
 
     downloadFinished();
 }
@@ -929,11 +933,7 @@ void PropagateDownloadFile::downloadFinished()
         }
     }
 
-    // Apply the remote permissions
-    FileSystem::setFileReadOnlyWeak(_tmpFile.fileName(), !_item->_remotePerm.isNull() && !_item->_remotePerm.hasPermission(RemotePermissions::CanWrite));
-
-    bool isConflict = _item->_instruction == CSYNC_INSTRUCTION_CONFLICT
-        && (QFileInfo(fn).isDir() || !FileSystem::fileEquals(fn, _tmpFile.fileName()));
+    bool isConflict = _item->instruction() == CSYNC_INSTRUCTION_CONFLICT && (QFileInfo(fn).isDir() || !FileSystem::fileEquals(fn, _tmpFile.fileName()));
     if (isConflict) {
         QString error;
         if (!propagator()->createConflict(_item, _associatedComposite, &error)) {
@@ -950,7 +950,7 @@ void PropagateDownloadFile::downloadFinished()
         // the discovery phase and now.
         const qint64 expectedSize = _item->_previousSize;
         const time_t expectedMtime = _item->_previousModtime;
-        if (FileSystem::fileChanged(fn, expectedSize, expectedMtime)) {
+        if (FileSystem::fileChanged(QFileInfo{fn}, expectedSize, expectedMtime)) {
             propagator()->_anotherSyncNeeded = true;
             done(SyncFileItem::SoftError, tr("File has changed since discovery"));
             return;
@@ -959,16 +959,15 @@ void PropagateDownloadFile::downloadFinished()
     // If the file is locked, we want to retry this sync when it
     // becomes available again
     if (FileSystem::isFileLocked(fn, FileSystem::LockMode::Exclusive)) {
-        emit propagator()->seenLockedFile(fn, FileSystem::LockMode::Exclusive);
+        Q_EMIT propagator()->seenLockedFile(fn, FileSystem::LockMode::Exclusive);
         done(SyncFileItem::SoftError, tr("The file %1 is currently in use").arg(fn));
         return;
     }
 
     QString error;
-    emit propagator()->touchedFile(fn);
     // The fileChanged() check is done above to generate better error messages.
     if (!FileSystem::uncheckedRenameReplace(_tmpFile.fileName(), fn, &error)) {
-        qCWarning(lcPropagateDownload) << "Rename failed:" << _tmpFile.fileName() << "=>" << fn;
+        qCWarning(lcPropagateDownload) << "Rename failed:" << _tmpFile.fileName() << "=>" << fn << "with error:" << error;
         propagator()->_anotherSyncNeeded = true;
         done(SyncFileItem::SoftError, error);
         return;
@@ -978,7 +977,7 @@ void PropagateDownloadFile::downloadFinished()
 
     // Maybe we downloaded a newer version of the file than we thought we would...
     // Get up to date information for the journal.
-    _item->_size = FileSystem::getSize(fn);
+    _item->_size = FileSystem::getSize(QFileInfo{fn});
 
     // Maybe what we downloaded was a conflict file? If so, set a conflict record.
     // (the data was prepared in slotGetFinished above)
@@ -1004,15 +1003,16 @@ void PropagateDownloadFile::downloadFinished()
             // Move the pin state to the new location
             auto pin = propagator()->_journal->internalPinStates().rawForPath(virtualFile.toUtf8());
             if (pin && *pin != PinState::Inherited) {
-                vfs->setPinState(_item->_file, *pin);
-                vfs->setPinState(virtualFile, PinState::Inherited);
+                std::ignore = vfs->setPinState(_item->_file, *pin);
+                std::ignore = vfs->setPinState(virtualFile, PinState::Inherited);
             }
         }
 
         // Ensure the pin state isn't contradictory
         auto pin = vfs->pinState(_item->_file);
-        if (pin && *pin == PinState::OnlineOnly)
-            vfs->setPinState(_item->_file, PinState::Unspecified);
+        if (pin && *pin == PinState::OnlineOnly) {
+            std::ignore = vfs->setPinState(_item->_file, PinState::Unspecified);
+        }
     }
 
     updateMetadata(isConflict);
@@ -1034,16 +1034,17 @@ void PropagateDownloadFile::updateMetadata(bool isConflict)
     done(isConflict ? SyncFileItem::Conflict : SyncFileItem::Success);
 
     // handle the special recall file
-    if (!_item->_remotePerm.hasPermission(RemotePermissions::IsShared)
-        && (_item->_file == QLatin1String(".sys.admin#recall#")
-               || _item->_file.endsWith(QLatin1String("/.sys.admin#recall#")))) {
-        const QString fn = propagator()->fullLocalPath(_item->destination());
-        handleRecallFile(fn, propagator()->localPath(), *propagator()->_journal);
+    if (Q_UNLIKELY(Theme::instance()->enableCernBranding())) {
+        if (!_item->_remotePerm.hasPermission(RemotePermissions::IsShared)
+            && (_item->_file == QLatin1String(".sys.admin#recall#") || _item->_file.endsWith(QLatin1String("/.sys.admin#recall#")))) {
+            const QString fn = propagator()->fullLocalPath(_item->destination());
+            CernRecallFeature::handleRecallFile(fn, propagator()->localPath(), *propagator()->_journal);
+        }
     }
 
-    qint64 duration = _stopwatch.elapsed();
-    if (isLikelyFinishedQuickly() && duration > 5 * 1000) {
-        qCWarning(lcPropagateDownload) << "WARNING: Unexpectedly slow connection, took" << duration << "msec for" << _item->_size - _resumeStart << "bytes for" << _item->_file;
+    const auto duration = std::chrono::milliseconds(_stopwatch.elapsed());
+    if (isLikelyFinishedQuickly() && duration > 5s) {
+        qCWarning(lcPropagateDownload) << "WARNING: Unexpectedly slow connection, took" << duration.count() << "ms for" << _item->_size - _resumeStart << "bytes for" << _item->_file;
     }
 }
 
@@ -1059,11 +1060,11 @@ void PropagateDownloadFile::slotDownloadProgress(qint64 received, qint64)
 
 void PropagateDownloadFile::abort(PropagatorJob::AbortType abortType)
 {
-    if (_job && _job->reply())
-        _job->reply()->abort();
-
+    if (_job) {
+        _job->abort();
+    }
     if (abortType == AbortType::Asynchronous) {
-        emit abortFinished();
+        Q_EMIT abortFinished();
     }
 }
 }

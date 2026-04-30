@@ -15,6 +15,8 @@
 #ifndef MIRALL_NETWORKSETTINGS_H
 #define MIRALL_NETWORKSETTINGS_H
 
+#include "libsync/creds/credentialmanager.h"
+
 #include <QWidget>
 
 
@@ -36,9 +38,10 @@ public:
     explicit NetworkSettings(QWidget *parent = nullptr);
     ~NetworkSettings() override;
 
-private slots:
+private Q_SLOTS:
     void saveProxySettings();
     void saveBWLimitSettings();
+    void saveMeteredSettings();
 
     /// Red marking of host field if empty and enabled
     void checkEmptyProxyHost();
@@ -51,6 +54,9 @@ protected:
 private:
     void loadProxySettings();
     void loadBWLimitSettings();
+    void loadMeteredSettings();
+    CredentialManager *_credentialManager;
+
 
     Ui::NetworkSettings *_ui;
 };

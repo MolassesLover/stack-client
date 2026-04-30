@@ -70,18 +70,31 @@ function(__write_qrc_file_footer QRC_PATH)
     file(APPEND ${QRC_PATH} "</RCC>\n")
 endfunction()
 
+# add the icons for url buttons to the theme
+function(__addUrlIcons QRC_PATH)
+    file(GLOB_RECURSE OWNCLOUD_URL_ICONS "${OEM_THEME_DIR}/theme/universal/urlIcons/*")
+    foreach(icon ${OWNCLOUD_URL_ICONS})
+        get_filename_component(iconName ${icon} NAME_WE)
+        __addIcon(${QRC_PATH} "universal" "urlIcons/${iconName}")
+    endforeach()
+endfunction()
+
 function(generate_theme TARGET OWNCLOUD_SIDEBAR_ICONS_OUT)
-    if(NOT "${OEM_THEME_DIR}" STREQUAL "${PROJECT_SOURCE_DIR}")
+    if(NOT "${OEM_THEME_DIR}" STREQUAL "${PROJECT_SOURCE_DIR}/src/resources/")
         set(QRC_PATH ${CMAKE_CURRENT_BINARY_DIR}/theme.qrc)
         __write_qrc_file_header(${QRC_PATH} theme)
 
+        # ownbrander
         __addIcon(${QRC_PATH} "universal" "${APPLICATION_ICON_NAME}-icon" SRC_PATH "colored")
         __addIcon(${QRC_PATH} "universal" "wizard_logo" SRC_PATH "colored")
+        # full theme
+        __addIcon(${QRC_PATH} "universal" "${APPLICATION_ICON_NAME}-icon")
+        __addIcon(${QRC_PATH} "universal" "wizard_logo")
 
-        set(STATES "ok;error;information;offline;pause;sync")
-        set(THEMES "colored;dark;black;white")
-        foreach(theme ${THEMES})
-            foreach(state ${STATES})
+        __addUrlIcons(${QRC_PATH})
+
+        foreach(theme IN ITEMS colored dark black white)
+            foreach(state IN ITEMS ok error information offline pause sync)
                 __addIcon(${QRC_PATH} ${theme} "state-${state}")
             endforeach()
         endforeach()
@@ -89,6 +102,7 @@ function(generate_theme TARGET OWNCLOUD_SIDEBAR_ICONS_OUT)
         __write_qrc_file_footer(${QRC_PATH})
 
         target_sources(${TARGET} PRIVATE ${QRC_PATH})
+        target_compile_definitions(${TARGET} PRIVATE BRANDING_AVAILABLE)
 
         # add executable icon on windows and osx
         file(GLOB_RECURSE OWNCLOUD_SIDEBAR_ICONS "${OEM_THEME_DIR}/theme/colored/*-${APPLICATION_ICON_NAME}-sidebar.png")
@@ -97,7 +111,7 @@ function(generate_theme TARGET OWNCLOUD_SIDEBAR_ICONS_OUT)
     endif()
     if (NOT OWNCLOUD_SIDEBAR_ICONS)
         message(WARNING "The branding does not provide sidebar icons falling back to vanilla icons")
-        file(GLOB_RECURSE OWNCLOUD_SIDEBAR_ICONS "${PROJECT_SOURCE_DIR}/theme/colored/*-owncloud-icon-sidebar.png")
+        file(GLOB_RECURSE OWNCLOUD_SIDEBAR_ICONS "${PROJECT_SOURCE_DIR}/src/resources/theme/colored/*-owncloud-icon-sidebar.png")
     endif()
     set(${OWNCLOUD_SIDEBAR_ICONS_OUT} ${OWNCLOUD_SIDEBAR_ICONS} PARENT_SCOPE)
 endfunction()

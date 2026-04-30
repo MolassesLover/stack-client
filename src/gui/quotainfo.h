@@ -21,8 +21,9 @@
 #include <QTimer>
 #include <QDateTime>
 
+#include "libsync/accountfwd.h"
+
 namespace OCC {
-class AccountState;
 class PropfindJob;
 
 /**
@@ -43,11 +44,13 @@ class PropfindJob;
  *
  * @ingroup gui
  */
+
+// OC10 quota
 class QuotaInfo : public QObject
 {
     Q_OBJECT
 public:
-    explicit QuotaInfo(OCC::AccountState *accountState, QObject *parent = nullptr);
+    explicit QuotaInfo(AccountState *parent);
 
     qint64 lastQuotaTotalBytes() const { return _lastQuotaTotalBytes; }
     qint64 lastQuotaUsedBytes() const { return _lastQuotaUsedBytes; }
@@ -63,7 +66,7 @@ public Q_SLOTS:
     void slotCheckQuota();
 
 private Q_SLOTS:
-    void slotUpdateLastQuota(const QMap<QString, QString> &);
+    void slotUpdateLastQuota(const QString &, const QMap<QString, QString> &);
     void slotAccountStateChanged();
     void slotRequestFailed();
 
@@ -76,7 +79,7 @@ private:
     /// Returns the folder that quota shall be retrieved for
     QString quotaBaseFolder() const;
 
-    QPointer<AccountState> _accountState;
+    AccountState *_accountState;
     qint64 _lastQuotaTotalBytes;
     qint64 _lastQuotaUsedBytes;
     QTimer _jobRestartTimer;

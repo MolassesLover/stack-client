@@ -12,24 +12,18 @@
  * for more details.
  */
 
-#ifndef APPLICATION_H
-#define APPLICATION_H
+#pragma once
 
-#include <QApplication>
+#include "gui/owncloudguilib.h"
+
+#include "clientproxy.h"
+#include "folderman.h"
+#include "owncloudgui.h"
+#include "platform.h"
+
 #include <QPointer>
 #include <QQueue>
 #include <QTimer>
-#include <QNetworkConfigurationManager>
-
-#include "3rdparty/qtsingleapplication/qtsingleapplication.h"
-
-#include "syncresult.h"
-#include "logbrowser.h"
-#include "owncloudgui.h"
-#include "connectionvalidator.h"
-#include "progressdispatcher.h"
-#include "clientproxy.h"
-#include "folderman.h"
 
 class QMessageBox;
 class QSystemTrayIcon;
@@ -45,104 +39,58 @@ Q_DECLARE_LOGGING_CATEGORY(lcApplication)
 
 class Theme;
 class Folder;
-class SslErrorDialog;
 
 /**
  * @brief The Application class
  * @ingroup gui
  */
-class Application : public SharedTools::QtSingleApplication
+class OWNCLOUDGUI_EXPORT Application : public QObject
 {
     Q_OBJECT
 public:
-    explicit Application(int &argc, char **argv);
-    ~Application() override;
+    static std::unique_ptr<Application> createInstance(Platform *platform, const QString &displayLanguage, bool debugMode);
+    ~Application();
 
     bool debugMode();
-
-    void showSettingsDialog();
 
     ownCloudGui *gui() const;
 
     QString displayLanguage() const;
 
-public slots:
-    // TODO: this should not be public
-    void slotownCloudWizardDone(int);
-    void slotCrash();
-    void slotCrashEnforce();
-    void slotCrashFatal();
-    void slotShowGuiMessage(const QString &title, const QString &message);
+    AccountStatePtr addNewAccount(AccountPtr newAccount);
+
+public Q_SLOTS:
     /**
      * Will download a virtual file, and open the result.
      * The argument is the filename of the virtual file (including the extension)
      */
     void openVirtualFile(const QString &filename);
 
-    /// Attempt to show() the tray icon again. Used if no systray was available initially.
-    void tryTrayAgain();
-
 protected:
-    void parseOptions(const QStringList &);
-    void setupTranslations();
-    void setupLogging();
-    bool event(QEvent *event) override;
+    bool eventFilter(QObject *obj, QEvent *event) override;
 
-signals:
-    void folderRemoved();
-    void folderStateChanged(Folder *);
-
-protected slots:
-    void slotParseMessage(const QString &, QObject *);
-    void slotCheckConnection();
+protected Q_SLOTS:
     void slotUseMonoIconsChanged(bool);
     void slotCleanup();
-    void slotAccountStateAdded(AccountState *accountState);
-    void slotAccountStateRemoved(const AccountStatePtr &accountState);
-    void slotSystemOnlineConfigurationChanged(QNetworkConfiguration);
+    void slotAccountStateAdded(AccountStatePtr accountState) const;
+    void slotAccountStateRemoved() const;
 
 private:
-    /**
-     * Maybe a newer version of the client was used with this config file:
-     * if so, backup, confirm with user and remove the config that can't be read.
-     */
-    bool configVersionMigration();
+    explicit Application(Platform *platform, const QString &displayLanguage, bool debugMode);
 
-    QPointer<ownCloudGui> _gui;
+    QPointer<ownCloudGui> _gui = {};
 
-    Theme *_theme;
-
-    // options from command line:
-    bool _showSettings = false;
-    bool _quitInstance = false;
-    QString _logFile;
-    QString _logDir;
-    std::chrono::hours _logExpire;
-    bool _logFlush;
-    bool _logDebug;
-    bool _userTriggeredConnect;
-    bool _debugMode;
-    QString _userEnforcedLanguage;
+    const bool _debugMode = false;
     QString _displayLanguage;
 
-    ClientProxy _proxy;
-
-    QNetworkConfigurationManager _networkConfigurationManager;
-    QTimer _checkConnectionTimer;
-
-#if defined(WITH_CRASHREPORTER)
-    QScopedPointer<CrashReporter::Handler> _crashHandler;
-#endif
-    QScopedPointer<FolderMan> _folderManager;
+    static Application *_instance;
+    friend Application *ocApp();
 };
 
 inline Application *ocApp()
 {
-    auto instance = qobject_cast<Application *>(qApp);
-    OC_ENFORCE(instance);
-    return instance;
+    OC_ENFORCE(Application::_instance);
+    return Application::_instance;
 }
 
 } // namespace OCC
-
-#endif // APPLICATION_H

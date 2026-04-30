@@ -13,30 +13,44 @@
  */
 
 #include "accountmanager.h"
+#include "account.h"
 #include "configfile.h"
 #include "creds/credentialmanager.h"
-#include "sslerrordialog.h"
-#include "proxyauthhandler.h"
-#include "common/asserts.h"
-#include <theme.h>
+#include "guiutility.h"
 #include <creds/httpcredentialsgui.h>
-#include <cookiejar.h>
-#include <QSettings>
+#include <theme.h>
+
+#ifdef Q_OS_WIN
+#include "common/utility_win.h"
+#endif
+
 #include <QDir>
-#include <QNetworkAccessManager>
+#include <QSettings>
 
 namespace {
-static const char urlC[] = "url";
-static const char userC[] = "user";
-static const char httpUserC[] = "http_user";
+auto urlC()
+{
+    return QStringLiteral("url");
+}
+
+auto userC()
+{
+    return QStringLiteral("user");
+}
+
+auto httpUserC()
+{
+    return QStringLiteral("http_user");
+}
+
+auto defaultSyncRootC()
+{
+    return QStringLiteral("default_sync_root");
+}
+
 const QString davUserC()
 {
     return QStringLiteral("dav_user");
-}
-
-const QString legacyNCUser()
-{
-    return QStringLiteral("webflow_user");
 }
 
 const QString davUserDisplyNameC()
@@ -49,14 +63,25 @@ const QString userUUIDC()
     return QStringLiteral("uuid");
 }
 
-static const char caCertsKeyC[] = "CaCertificates";
-static const char accountsC[] = "Accounts";
-static const char versionC[] = "version";
-static const char serverVersionC[] = "serverVersion";
+auto caCertsKeyC()
+{
+    return QStringLiteral("CaCertificates");
+}
 
-// The maximum versions that this client can read
-static const int maxAccountsVersion = 2;
-static const int maxAccountVersion = 1;
+auto accountsC()
+{
+    return QStringLiteral("Accounts");
+}
+
+auto versionC()
+{
+    return QStringLiteral("version");
+}
+
+auto capabilitesC()
+{
+    return QStringLiteral("capabilities");
+}
 }
 
 
@@ -70,72 +95,42 @@ AccountManager *AccountManager::instance()
     return &instance;
 }
 
+AccountManager *AccountManager::create(QQmlEngine *qmlEngine, QJSEngine *)
+{
+    Q_ASSERT(qmlEngine->thread() == AccountManager::instance()->thread());
+    QJSEngine::setObjectOwnership(AccountManager::instance(), QJSEngine::CppOwnership);
+    return instance();
+}
+
 bool AccountManager::restore()
 {
-    QStringList skipSettingsKeys;
-    backwardMigrationSettingsKeys(&skipSettingsKeys, &skipSettingsKeys);
-
-    auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
+    auto settings = ConfigFile::settingsWithGroup(accountsC());
     if (settings->status() != QSettings::NoError) {
         qCWarning(lcAccountManager) << "Could not read settings from" << settings->fileName()
                                     << settings->status();
         return false;
     }
 
-    if (skipSettingsKeys.contains(settings->group())) {
-        // Should not happen: bad container keys should have been deleted
-        qCWarning(lcAccountManager) << "Accounts structure is too new, ignoring";
-        return true;
-    }
-
     // If there are no accounts, check the old format.
     const auto &childGroups = settings->childGroups();
     if (childGroups.isEmpty()
-        && !settings->contains(QLatin1String(versionC))) {
+        && !settings->contains(versionC())) {
         restoreFromLegacySettings();
         return true;
     }
 
     for (const auto &accountId : childGroups) {
         settings->beginGroup(accountId);
-        if (!skipSettingsKeys.contains(settings->group())) {
-            if (auto acc = loadAccountHelper(*settings)) {
-                acc->_id = accountId;
-                if (auto accState = AccountState::loadFromSettings(acc, *settings)) {
-                    auto jar = qobject_cast<CookieJar*>(acc->_am->cookieJar());
-                    OC_ASSERT(jar);
-                    if (jar)
-                        jar->restore(acc->cookieJarPath());
-                    addAccountState(accState);
-                }
+        if (auto acc = loadAccountHelper(*settings)) {
+            acc->_id = accountId;
+            if (auto accState = AccountState::loadFromSettings(acc, *settings)) {
+                addAccountState(std::move(accState));
             }
-        } else {
-            qCInfo(lcAccountManager) << "Account" << accountId << "is too new, ignoring";
-            _additionalBlockedAccountIds.insert(accountId);
         }
         settings->endGroup();
     }
 
     return true;
-}
-
-void AccountManager::backwardMigrationSettingsKeys(QStringList *deleteKeys, QStringList *ignoreKeys)
-{
-    auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
-    const int accountsVersion = settings->value(QLatin1String(versionC)).toInt();
-    if (accountsVersion <= maxAccountsVersion) {
-        const auto &childGroups = settings->childGroups();
-        for (const auto &accountId : childGroups) {
-            settings->beginGroup(accountId);
-            const int accountVersion = settings->value(QLatin1String(versionC), 1).toInt();
-            if (accountVersion > maxAccountVersion) {
-                ignoreKeys->append(settings->group());
-            }
-            settings->endGroup();
-        }
-    } else {
-        deleteKeys->append(settings->group());
-    }
 }
 
 bool AccountManager::restoreFromLegacySettings()
@@ -155,8 +150,8 @@ bool AccountManager::restoreFromLegacySettings()
         // Now try to open the original ownCloud settings to see if they exist.
         QString oCCfgFile = QDir::fromNativeSeparators(settings->fileName());
         // replace the last two segments with ownCloud/owncloud.cfg
-        oCCfgFile = oCCfgFile.left(oCCfgFile.lastIndexOf('/'));
-        oCCfgFile = oCCfgFile.left(oCCfgFile.lastIndexOf('/'));
+        oCCfgFile = oCCfgFile.left(oCCfgFile.lastIndexOf(QLatin1Char('/')));
+        oCCfgFile = oCCfgFile.left(oCCfgFile.lastIndexOf(QLatin1Char('/')));
         oCCfgFile += QLatin1String("/ownCloud/owncloud.cfg");
 
         qCInfo(lcAccountManager) << logPrefix
@@ -167,17 +162,17 @@ bool AccountManager::restoreFromLegacySettings()
 #endif
         QFileInfo fi(oCCfgFile);
         if (fi.isReadable()) {
-            std::unique_ptr<QSettings> oCSettings(new QSettings(oCCfgFile, QSettings::IniFormat));
-            oCSettings->beginGroup(QLatin1String("ownCloud"));
+            auto oCSettings = std::make_unique<QSettings>(oCCfgFile, QSettings::IniFormat);
+            oCSettings->beginGroup(QStringLiteral("ownCloud"));
 
-            // Check the theme url to see if it is the same url that the oC config was for
+            // Check the theme URL to see if it is the same URL that the oC config was for
             QString overrideUrl = Theme::instance()->overrideServerUrlV2();
             if (!overrideUrl.isEmpty()) {
-                if (overrideUrl.endsWith('/')) {
+                if (overrideUrl.endsWith(QLatin1Char('/'))) {
                     overrideUrl.chop(1);
                 }
-                QString oCUrl = oCSettings->value(QLatin1String(urlC)).toString();
-                if (oCUrl.endsWith('/')) {
+                QString oCUrl = oCSettings->value(urlC()).toString();
+                if (oCUrl.endsWith(QLatin1Char('/'))) {
                     oCUrl.chop(1);
                 }
 
@@ -205,139 +200,109 @@ bool AccountManager::restoreFromLegacySettings()
 
 void AccountManager::save(bool saveCredentials)
 {
-    auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
-    settings->setValue(QLatin1String(versionC), maxAccountsVersion);
-    for (const auto &acc : qAsConst(_accounts)) {
-        settings->beginGroup(acc->account()->id());
-        saveAccountHelper(acc->account().data(), *settings, saveCredentials);
-        acc->writeToSettings(*settings);
-        settings->endGroup();
+    for (const auto &acc : std::as_const(_accounts)) {
+        saveAccount(acc->account().data(), saveCredentials);
     }
 
-    settings->sync();
-    qCInfo(lcAccountManager) << "Saved all account settings, status:" << settings->status();
+    qCInfo(lcAccountManager) << "Saved all account settings";
 }
 
-void AccountManager::saveAccount(Account *a)
+void AccountManager::saveAccount(Account *account, bool saveCredentials)
 {
-    qCDebug(lcAccountManager) << "Saving account" << a->url().toString();
-    auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
-    settings->beginGroup(a->id());
-    saveAccountHelper(a, *settings, false); // don't save credentials they might not have been loaded yet
+    qCDebug(lcAccountManager) << "Saving account" << account->url().toString();
+    auto settings = ConfigFile::settingsWithGroup(accountsC());
+    settings->setValue(versionC(), ConfigFile::UnusedLegacySettingsVersionNumber);
+    settings->beginGroup(account->id());
+
+    settings->setValue(versionC(), ConfigFile::UnusedLegacySettingsVersionNumber);
+    settings->setValue(urlC(), account->_url.toString());
+    settings->setValue(davUserC(), account->_davUser);
+    settings->setValue(davUserDisplyNameC(), account->_displayName);
+    settings->setValue(userUUIDC(), account->uuid());
+    if (account->hasCapabilities()) {
+        settings->setValue(capabilitesC(), account->capabilities().raw());
+    }
+    if (account->hasDefaultSyncRoot()) {
+        settings->setValue(defaultSyncRootC(), account->defaultSyncRoot());
+    }
+    if (account->_credentials) {
+        if (saveCredentials) {
+            // Only persist the credentials if the parameter is set, on migration from 1.8.x
+            // we want to save the accounts but not overwrite the credentials
+            // (This is easier than asynchronously fetching the credentials from keychain and then
+            // re-persisting them)
+            account->_credentials->persist();
+        }
+
+        for (auto it = account->_settingsMap.constBegin(); it != account->_settingsMap.constEnd(); ++it) {
+            settings->setValue(it.key(), it.value());
+        }
+
+        // HACK: Save http_user also as user
+        if (account->_settingsMap.contains(httpUserC()))
+            settings->setValue(userC(), account->_settingsMap.value(httpUserC()));
+    }
+
+    // Save accepted certificates.
+    settings->beginGroup(QStringLiteral("General"));
+    qCInfo(lcAccountManager) << "Saving " << account->approvedCerts().count() << " unknown certs.";
+    const auto approvedCerts = account->approvedCerts();
+    QByteArray certs;
+    for (const auto &cert : approvedCerts) {
+        certs += cert.toPem() + '\n';
+    }
+    if (!certs.isEmpty()) {
+        settings->setValue(caCertsKeyC(), certs);
+    }
+    settings->endGroup();
+
+    // save the account state but only if it actually exists!!!
+    AccountStatePtr state = accountState(account->uuid());
+    if (state) {
+        state->writeToSettings(*settings);
+    }
     settings->endGroup();
 
     settings->sync();
     qCDebug(lcAccountManager) << "Saved account settings, status:" << settings->status();
 }
 
-void AccountManager::saveAccountState(AccountState *a)
-{
-    qCDebug(lcAccountManager) << "Saving account state" << a->account()->url().toString();
-    auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
-    settings->beginGroup(a->account()->id());
-    a->writeToSettings(*settings);
-    settings->endGroup();
-
-    settings->sync();
-    qCDebug(lcAccountManager) << "Saved account state settings, status:" << settings->status();
-}
-
 QStringList AccountManager::accountNames() const
 {
-    QStringList accounts;
-    accounts.reserve(AccountManager::instance()->accounts().size());
-    for (const auto &a : AccountManager::instance()->accounts()) {
-        accounts << a->account()->displayName();
+    QStringList accountNames;
+    accountNames.reserve(_accounts.count());
+    for (const auto &a : _accounts) {
+        accountNames << a->account()->displayNameWithHost();
     }
-    std::sort(accounts.begin(), accounts.end());
-    return accounts;
+    accountNames.sort();
+    return accountNames;
 }
 
-void AccountManager::saveAccountHelper(Account *acc, QSettings &settings, bool saveCredentials)
+QList<AccountState *> AccountManager::accountsRaw() const
 {
-    settings.setValue(QLatin1String(versionC), maxAccountVersion);
-    settings.setValue(QLatin1String(urlC), acc->_url.toString());
-    settings.setValue(davUserC(), acc->_davUser);
-    settings.setValue(davUserDisplyNameC(), acc->_displayName);
-    settings.setValue(userUUIDC(), acc->uuid());
-    settings.setValue(QLatin1String(serverVersionC), acc->_serverVersion);
-    if (acc->_credentials) {
-        if (saveCredentials) {
-            // Only persist the credentials if the parameter is set, on migration from 1.8.x
-            // we want to save the accounts but not overwrite the credentials
-            // (This is easier than asynchronously fetching the credentials from keychain and then
-            // re-persisting them)
-            acc->_credentials->persist();
-        }
-
-        for (auto it = acc->_settingsMap.constBegin(); it != acc->_settingsMap.constEnd(); ++it) {
-            settings.setValue(it.key(), it.value());
-        }
-
-        // HACK: Save http_user also as user
-        if (acc->_settingsMap.contains(httpUserC))
-            settings.setValue(userC, acc->_settingsMap.value(httpUserC));
-    }
-
-    // Save accepted certificates.
-    settings.beginGroup(QLatin1String("General"));
-    qCInfo(lcAccountManager) << "Saving " << acc->approvedCerts().count() << " unknown certs.";
-    const auto approvedCerts = acc->approvedCerts();
-    QByteArray certs;
-    for (const auto &cert : approvedCerts) {
-        certs += cert.toPem() + '\n';
-    }
-    if (!certs.isEmpty()) {
-        settings.setValue(QLatin1String(caCertsKeyC), certs);
-    }
-    settings.endGroup();
-
-    // Save cookies.
-    if (acc->_am) {
-        CookieJar *jar = qobject_cast<CookieJar *>(acc->_am->cookieJar());
-        if (jar) {
-            qCInfo(lcAccountManager) << "Saving cookies." << acc->cookieJarPath();
-            if (!jar->save(acc->cookieJarPath()))
-            {
-                qCWarning(lcAccountManager) << "Failed to save cookies to" << acc->cookieJarPath();
-            }
-        }
-    }
+    return _accounts.values();
 }
 
 AccountPtr AccountManager::loadAccountHelper(QSettings &settings)
 {
-    auto urlConfig = settings.value(QLatin1String(urlC));
+    auto urlConfig = settings.value(urlC());
     if (!urlConfig.isValid()) {
         // No URL probably means a corrupted entry in the account settings
         qCWarning(lcAccountManager) << "No URL for account " << settings.group();
         return AccountPtr();
     }
 
-    auto acc = createAccount();
+    auto acc = createAccount(settings.value(userUUIDC(), QVariant::fromValue(QUuid::createUuid())).toUuid());
 
-    QString overrideUrl = Theme::instance()->overrideServerUrlV2();
-    QString forceAuth = Theme::instance()->forceConfigAuthType();
-    if (!forceAuth.isEmpty() && !overrideUrl.isEmpty()) {
-        // If forceAuth is set, this might also mean the overrideURL has changed.
-        // See enterprise issues #1126
-        acc->setUrl(overrideUrl);
-    } else {
-        acc->setUrl(urlConfig.toUrl());
-    }
+    acc->setUrl(urlConfig.toUrl());
 
-    acc->_serverVersion = settings.value(QLatin1String(serverVersionC)).toString();
     acc->_davUser = settings.value(davUserC()).toString();
     acc->_displayName = settings.value(davUserDisplyNameC()).toString();
-    acc->_uuid = settings.value(userUUIDC(), acc->_uuid).toUuid();
-
-    // If we have a legacy NextCloud webflow_user key, use that as username if it wasnt found.
-    if (acc->_davUser.isEmpty()) {
-        acc->_davUser = settings.value(legacyNCUser()).toString();
-    }
+    acc->setCapabilities({acc->url(), settings.value(capabilitesC()).value<QVariantMap>()});
+    acc->setDefaultSyncRoot(settings.value(defaultSyncRootC()).toString());
 
     // We want to only restore settings for that auth type and the user value
-    acc->_settingsMap.insert(QLatin1String(userC), settings.value(userC));
+    acc->_settingsMap.insert(userC(), settings.value(userC()));
     const QString authTypePrefix = QStringLiteral("http_");
     const auto childKeys = settings.childKeys();
     for (const auto &key : childKeys) {
@@ -348,8 +313,8 @@ AccountPtr AccountManager::loadAccountHelper(QSettings &settings)
     acc->setCredentials(new HttpCredentialsGui);
 
     // now the server cert, it is in the general group
-    settings.beginGroup(QLatin1String("General"));
-    const auto certs = QSslCertificate::fromData(settings.value(caCertsKeyC).toByteArray());
+    settings.beginGroup(QStringLiteral("General"));
+    const auto certs = QSslCertificate::fromData(settings.value(caCertsKeyC()).toByteArray());
     qCInfo(lcAccountManager) << "Restored: " << certs.count() << " unknown certs.";
     acc->setApprovedCerts(certs);
     settings.endGroup();
@@ -359,19 +324,20 @@ AccountPtr AccountManager::loadAccountHelper(QSettings &settings)
 
 AccountStatePtr AccountManager::account(const QString &name)
 {
-    for (const auto &acc : qAsConst(_accounts)) {
-        if (acc->account()->displayName() == name) {
+    for (const auto &acc : std::as_const(_accounts)) {
+        if (acc->account()->displayNameWithHost() == name) {
             return acc;
         }
     }
     return AccountStatePtr();
 }
 
-AccountStatePtr AccountManager::account(const QUuid uuid) {
+AccountStatePtr AccountManager::accountState(const QUuid uuid)
+{
     return _accounts.value(uuid);
 }
 
-AccountState *AccountManager::addAccount(const AccountPtr &newAccount)
+AccountStatePtr AccountManager::addAccount(const AccountPtr &newAccount)
 {
     auto id = newAccount->id();
     if (id.isEmpty() || !isAccountIdAvailable(id)) {
@@ -379,46 +345,61 @@ AccountState *AccountManager::addAccount(const AccountPtr &newAccount)
     }
     newAccount->_id = id;
 
-    auto newAccountState = new AccountState(newAccount);
-    addAccountState(newAccountState);
-    return newAccountState;
+    return addAccountState(AccountState::fromNewAccount(newAccount));
 }
 
-void AccountManager::deleteAccount(AccountState *account)
+void AccountManager::deleteAccount(AccountStatePtr account)
 {
     auto it = std::find(_accounts.begin(), _accounts.end(), account);
     if (it == _accounts.end()) {
         return;
     }
-    auto copy = *it; // keep a reference to the shared pointer so it does not delete it just yet
+    // The argument keeps a strong reference to the AccountState, so we can safely remove other
+    // AccountStatePtr occurrences:
     _accounts.erase(it);
+
+    if (account->account()->hasDefaultSyncRoot()) {
+        Utility::unmarkDirectoryAsSyncRoot(account->account()->defaultSyncRoot());
+    }
 
     // Forget account credentials, cookies
     account->account()->credentials()->forgetSensitiveData();
     account->account()->credentialManager()->clear();
-    QFile::remove(account->account()->cookieJarPath());
 
-    auto settings = ConfigFile::settingsWithGroup(QLatin1String(accountsC));
+    auto settings = ConfigFile::settingsWithGroup(accountsC());
     settings->remove(account->account()->id());
 
-    emit accountRemoved(copy);
+    Q_EMIT accountRemoved(account);
+    Q_EMIT accountsChanged();
+
+    account->account()->cleanupForRemoval();
+
+    account->deleteLater();
 }
 
-AccountPtr AccountManager::createAccount()
+AccountPtr AccountManager::createAccount(const QUuid &uuid)
 {
-    AccountPtr acc = Account::create();
-    acc->setSslErrorHandler(new SslDialogErrorHandler);
-    connect(acc.data(), &Account::proxyAuthenticationRequired,
-        ProxyAuthHandler::instance(), &ProxyAuthHandler::handleProxyAuthenticationRequired);
+    AccountPtr acc = Account::create(uuid);
     return acc;
 }
 
 void AccountManager::shutdown()
 {
     const auto accounts = std::move(_accounts);
-    for (const auto &acc : accounts) {
-        emit accountRemoved(acc);
+    for (AccountState *acc : accounts) {
+        Q_EMIT accountRemoved(acc);
+        delete acc;
     }
+}
+
+const QList<AccountStatePtr> AccountManager::accounts() const
+{
+    QList<AccountStatePtr> ptrs;
+    ptrs.reserve(_accounts.size());
+    for (AccountState *acc : _accounts) {
+        ptrs.append(acc);
+    }
+    return ptrs;
 }
 
 bool AccountManager::isAccountIdAvailable(const QString &id) const
@@ -436,7 +417,7 @@ bool AccountManager::isAccountIdAvailable(const QString &id) const
 QString AccountManager::generateFreeAccountId() const
 {
     int i = 0;
-    forever {
+    while (true) {
         QString id = QString::number(i);
         if (isAccountIdAvailable(id)) {
             return id;
@@ -445,13 +426,24 @@ QString AccountManager::generateFreeAccountId() const
     }
 }
 
-void AccountManager::addAccountState(AccountState *accountState)
+AccountStatePtr AccountManager::addAccountState(std::unique_ptr<AccountState> &&accountState)
 {
-    QObject::connect(accountState->account().data(),
-        &Account::wantsAccountSaved,
-        this, &AccountManager::saveAccount);
+    AccountStatePtr statePtr = accountState.release();
+    if (!statePtr) // just bail. I have no idea why this is happening but fine. it's null and not usable
+        return statePtr;
 
-    _accounts.insert(accountState->account()->uuid(), AccountStatePtr{accountState});
-    emit accountAdded(accountState);
+    _accounts.insert(statePtr->account()->uuid(), statePtr);
+
+    auto *rawAccount = statePtr->account().get();
+    // this slot can't be connected until the account state exists because saveAccount uses the state
+    connect(rawAccount, &Account::wantsAccountSaved, this, [rawAccount, this] {
+        // persis the account, not the credentials, we don't know whether they are ready yet
+        // Refactor todo: how about we make those two completely different saves? then we can ditch this lambda
+        saveAccount(rawAccount, false);
+    });
+
+    Q_EMIT accountAdded(statePtr);
+    Q_EMIT accountsChanged();
+    return statePtr;
 }
 }

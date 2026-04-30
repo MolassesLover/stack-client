@@ -19,7 +19,7 @@
 namespace OCC {
 
 /**
- * @brief The PropagateRemoteMkdir class
+ * @brief Propagate a local mkdir to the server
  * @ingroup libsync
  */
 class PropagateRemoteMkdir : public PropagateItemJob
@@ -48,7 +48,7 @@ public:
      */
     void setDeleteExisting(bool enabled);
 
-private slots:
+private Q_SLOTS:
     void slotStartMkcolJob();
     void slotMkcolJobFinished();
     void success();

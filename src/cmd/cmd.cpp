@@ -14,43 +14,31 @@
  * for more details.
  */
 
-#include <iostream>
-#include <random>
-#include <qcoreapplication.h>
-#include <QStringList>
-#include <QUrl>
+#include "account.h"
+#include "common/syncjournaldb.h"
+#include "common/version.h"
+#include "configfile.h" // ONLY ACCESS THE STATIC FUNCTIONS!
+#include "httpcredentialstext.h"
+#include "libsync/logger.h"
+#include "libsync/theme.h"
+#include "networkjobs/checkserverjobfactory.h"
+#include "networkjobs/jsonjob.h"
+#include "platform.h"
+#include "syncengine.h"
+
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkProxy>
-#include <qdebug.h>
+#include <QUrl>
 
-#include "account.h"
-#include "configfile.h" // ONLY ACCESS THE STATIC FUNCTIONS!
-#ifdef TOKEN_AUTH_ONLY
-# include "creds/tokencredentials.h"
-#else
-# include "creds/httpcredentials.h"
-#endif
-#include "simplesslerrorhandler.h"
-#include "syncengine.h"
-#include "common/syncjournaldb.h"
-#include "config.h"
-#include "csync_exclude.h"
+#include <iostream>
+#include <memory>
+#include <random>
 
-#include "theme.h"
-#include "netrcparser.h"
-#include "libsync/logger.h"
-
-#include "config.h"
-
-#ifdef Q_OS_WIN32
-#include <windows.h>
-#else
-#include <termios.h>
-#include <unistd.h>
-#endif
 
 using namespace OCC;
 
@@ -59,44 +47,42 @@ namespace {
 struct CmdOptions
 {
     QString source_dir;
-    QString target_url;
+    QUrl target_url;
+    QUrl server_url;
+
+    QString remoteFolder;
     QString config_directory;
     QString user;
     QString password;
     QString proxy;
     bool silent = false;
     bool trustSSL = false;
-    bool useNetrc = false;
     bool interactive = true;
     bool ignoreHiddenFiles = true;
     QString exclude;
     QString unsyncedfolders;
-    QString davPath;
     int restartTimes = 3;
     int downlimit = 0;
     int uplimit = 0;
-    bool deltasync;
-    qint64 deltasyncminfilesize;
 };
 
 struct SyncCTX
 {
     explicit SyncCTX(const CmdOptions &cmdOptions)
-        : options { cmdOptions }
+        : options{cmdOptions}
+        , promptRemoveAllFiles(cmdOptions.interactive)
     {
     }
     CmdOptions options;
-    QUrl credentialFreeUrl;
-    QString folder;
+    bool promptRemoveAllFiles;
     AccountPtr account;
     QString user;
 };
 
-
 /* If the selective sync list is different from before, we need to disable the read from db
   (The normal client does it in SelectiveSyncDialog::accept*)
  */
-void selectiveSyncFixup(OCC::SyncJournalDb *journal, const QStringList &newList)
+void selectiveSyncFixup(OCC::SyncJournalDb *journal, const QSet<QString> &newListSet)
 {
     SqlDatabase db;
     if (!db.openOrCreateReadWrite(journal->databaseFilePath())) {
@@ -105,37 +91,42 @@ void selectiveSyncFixup(OCC::SyncJournalDb *journal, const QStringList &newList)
 
     bool ok;
 
-    auto oldBlackListSet = journal->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok).toSet();
+    const auto oldBlackListSet = journal->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);
     if (ok) {
-        auto blackListSet = newList.toSet();
-        const auto changes = (oldBlackListSet - blackListSet) + (blackListSet - oldBlackListSet);
+        const auto changes = (oldBlackListSet - newListSet) + (newListSet - oldBlackListSet);
         for (const auto &it : changes) {
             journal->schedulePathForRemoteDiscovery(it);
         }
 
-        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, newList);
+        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, newListSet);
     }
 }
 
 
 void sync(const SyncCTX &ctx)
 {
-    QStringList selectiveSyncList;
-    if (!ctx.options.unsyncedfolders.isEmpty()) {
-        QFile f(ctx.options.unsyncedfolders);
-        if (!f.open(QFile::ReadOnly)) {
-            qCritical() << "Could not open file containing the list of unsynced folders: " << ctx.options.unsyncedfolders;
-        } else {
-            // filter out empty lines and comments
-            selectiveSyncList = QString::fromUtf8(f.readAll()).split('\n').filter(QRegExp("\\S+")).filter(QRegExp("^[^#]"));
+    const auto selectiveSyncList = [&]() -> QSet<QString> {
+        if (!ctx.options.unsyncedfolders.isEmpty()) {
+            QFile f(ctx.options.unsyncedfolders);
+            if (!f.open(QFile::ReadOnly)) {
+                qCritical() << "Could not open file containing the list of unsynced folders: " << ctx.options.unsyncedfolders;
+            } else {
+                // filter out empty lines and comments
+                auto selectiveSyncList = QString::fromUtf8(f.readAll())
+                                             .split(QLatin1Char('\n'))
+                                             .filter(QRegularExpression(QStringLiteral("\\S+")))
+                                             .filter(QRegularExpression(QStringLiteral("^[^#]")));
 
-            for (int i = 0; i < selectiveSyncList.count(); ++i) {
-                if (!selectiveSyncList.at(i).endsWith(QLatin1Char('/'))) {
-                    selectiveSyncList[i].append(QLatin1Char('/'));
+                for (int i = 0; i < selectiveSyncList.count(); ++i) {
+                    if (!selectiveSyncList.at(i).endsWith(QLatin1Char('/'))) {
+                        selectiveSyncList[i].append(QLatin1Char('/'));
+                    }
                 }
+                return {selectiveSyncList.cbegin(), selectiveSyncList.cend()};
             }
         }
-    }
+        return {};
+    }();
 
     const QString dbPath = ctx.options.source_dir + SyncJournalDb::makeDbName(ctx.options.source_dir);
     auto db = new SyncJournalDb(dbPath, qApp);
@@ -143,18 +134,20 @@ void sync(const SyncCTX &ctx)
         selectiveSyncFixup(db, selectiveSyncList);
     }
 
-    SyncOptions opt;
+    SyncOptions opt { QSharedPointer<Vfs>(VfsPluginManager::instance().createVfsFromPlugin(Vfs::Off).release()) };
     opt.fillFromEnvironmentVariables();
     opt.verifyChunkSizes();
-    auto engine = new SyncEngine(ctx.account, ctx.options.source_dir, ctx.folder, db);
+    auto engine = new SyncEngine(
+        ctx.account, ctx.options.target_url, ctx.options.source_dir, ctx.options.remoteFolder, db);
+    engine->setSyncOptions(opt);
     engine->setParent(db);
 
     QObject::connect(engine, &SyncEngine::finished, engine, [engine, ctx, restartCount = std::make_shared<int>(0)](bool result) {
         if (!result) {
             qWarning() << "Failed to sync";
-            qApp->exit(EXIT_FAILURE);
+            exit(EXIT_FAILURE);
         } else {
-            if (engine->isAnotherSyncNeeded() != NoFollowUpSync) {
+            if (engine->isAnotherSyncNeeded()) {
                 if (*restartCount < ctx.options.restartTimes) {
                     (*restartCount)++;
                     qDebug() << "Restarting Sync, because another sync is needed" << *restartCount;
@@ -167,38 +160,8 @@ void sync(const SyncCTX &ctx)
             }
         }
     });
-    QObject::connect(engine, &SyncEngine::aboutToRemoveAllFiles, engine, [ctx](OCC::SyncFileItem::Direction dir, std::function<void(bool)> abort) {
-        if (!ctx.options.interactive) {
-            abort(false);
-        } else {
-            std::cout << (dir == SyncFileItem::Down ? "All files in the sync folder '%1' folder were deleted on the server.\n"
-                                                      "These deletes will be synchronized to your local sync folder, making such files "
-                                                      "unavailable unless you have a right to restore. \n"
-                                                      "If you decide to keep the files, they will be re-synced with the server if you have rights to do so.\n"
-                                                      "If you decide to delete the files, they will be unavailable to you, unless you are the owner."
-                                                    : "All the files in your local sync folder '%1' were deleted. These deletes will be "
-                                                      "synchronized with your server, making such files unavailable unless restored.\n"
-                                                      "Are you sure you want to sync those actions with the server?\n"
-                                                      "If this was an accident and you decide to keep your files, they will be re-synced from the server.")
-                      << std::endl;
-            std::string s;
-            while (true) {
-                std::cout << "Remove all files?[y,n]";
-                std::getline(std::cin, s);
-                if (s == "y") {
-                    abort(false);
-                } else if (s == "n") {
-                    abort(true);
-                } else {
-                    continue;
-                }
-                return;
-            }
-        }
-    });
     QObject::connect(engine, &SyncEngine::syncError, engine,
         [](const QString &error) { qWarning() << "Sync error:" << error; });
-    engine->setSyncOptions(opt);
     engine->setIgnoreHiddenFiles(ctx.options.ignoreHiddenFiles);
     engine->setNetworkLimits(ctx.options.uplimit, ctx.options.downlimit);
 
@@ -210,275 +173,28 @@ void sync(const SyncCTX &ctx)
 
     // Always try to load the user-provided exclude list if one is specified
     if (hasUserExcludeFile) {
-        engine->excludedFiles().addExcludeFilePath(ctx.options.exclude);
+        engine->addExcludeList(ctx.options.exclude);
     }
     // Load the system list if available, or if there's no user-provided list
     if (!hasUserExcludeFile || QFile::exists(systemExcludeFile)) {
-        engine->excludedFiles().addExcludeFilePath(systemExcludeFile);
+        engine->addExcludeList(systemExcludeFile);
     }
 
-    if (!engine->excludedFiles().reloadExcludeFiles()) {
-        qFatal("Cannot load system exclude list or list supplied via --exclude");
+    if (!engine->reloadExcludes()) {
+        qCritical() << "Cannot load system exclude list or list supplied via --exclude";
+        exit(EXIT_FAILURE);
     }
     engine->startSync();
 }
 
-}
-
-class EchoDisabler
+void setupCredentials(SyncCTX &ctx)
 {
-public:
-    EchoDisabler()
-    {
-#ifdef Q_OS_WIN
-        hStdin = GetStdHandle(STD_INPUT_HANDLE);
-        GetConsoleMode(hStdin, &mode);
-        SetConsoleMode(hStdin, mode & (~ENABLE_ECHO_INPUT));
-#else
-        tcgetattr(STDIN_FILENO, &tios);
-        termios tios_new = tios;
-        tios_new.c_lflag &= ~static_cast<tcflag_t>(ECHO);
-        tcsetattr(STDIN_FILENO, TCSANOW, &tios_new);
-#endif
-    }
-
-    ~EchoDisabler()
-    {
-#ifdef Q_OS_WIN
-        SetConsoleMode(hStdin, mode);
-#else
-        tcsetattr(STDIN_FILENO, TCSANOW, &tios);
-#endif
-    }
-
-private:
-#ifdef Q_OS_WIN
-    DWORD mode = 0;
-    HANDLE hStdin;
-#else
-    termios tios;
-#endif
-};
-
-QString queryPassword(const QString &user)
-{
-    EchoDisabler disabler;
-    std::cout << "Password for user " << qPrintable(user) << ": ";
-    std::string s;
-    std::getline(std::cin, s);
-    return QString::fromStdString(s);
-}
-
-#ifndef TOKEN_AUTH_ONLY
-class HttpCredentialsText : public HttpCredentials
-{
-public:
-    HttpCredentialsText(const QString &user, const QString &password)
-        : HttpCredentials(DetermineAuthTypeJob::AuthType::Basic, user, password)
-        , _sslTrusted(false)
-    {
-    }
-
-    void askFromUser() override
-    {
-        _password = ::queryPassword(user());
-        _ready = true;
-        persist();
-        emit asked();
-    }
-
-    void setSSLTrusted(bool isTrusted)
-    {
-        _sslTrusted = isTrusted;
-    }
-
-    bool sslIsTrusted() override
-    {
-        return _sslTrusted;
-    }
-
-private:
-    bool _sslTrusted;
-};
-#endif /* TOKEN_AUTH_ONLY */
-
-[[noreturn]] void help()
-{
-    const char *binaryName = APPLICATION_EXECUTABLE "cmd";
-
-    std::cout << binaryName << " - command line " APPLICATION_NAME " client tool" << std::endl;
-    std::cout << "" << std::endl;
-    std::cout << "Usage: " << binaryName << " [OPTION] <source_dir> <server_url>" << std::endl;
-    std::cout << "" << std::endl;
-    std::cout << "A proxy can either be set manually using --httpproxy." << std::endl;
-    std::cout << "Otherwise, the setting from a configured sync client will be used." << std::endl;
-    std::cout << std::endl;
-    std::cout << "Options:" << std::endl;
-    std::cout << "  --silent, -s           Don't be so verbose" << std::endl;
-    std::cout << "  --httpproxy [proxy]    Specify a http proxy to use." << std::endl;
-    std::cout << "                         Proxy is http://server:port" << std::endl;
-    std::cout << "  --trust                Trust the SSL certification." << std::endl;
-    std::cout << "  --exclude [file]       Exclude list file" << std::endl;
-    std::cout << "  --unsyncedfolders [file]    File containing the list of unsynced remote folders (selective sync)" << std::endl;
-    std::cout << "  --user, -u [name]      Use [name] as the login name" << std::endl;
-    std::cout << "  --password, -p [pass]  Use [pass] as password" << std::endl;
-    std::cout << "  -n                     Use netrc (5) for login" << std::endl;
-    std::cout << "  --non-interactive      Do not block execution with interaction" << std::endl;
-    std::cout << "  --davpath [path]       Custom themed dav path" << std::endl;
-    std::cout << "  --max-sync-retries [n] Retries maximum n times (default to 3)" << std::endl;
-    std::cout << "  --uplimit [n]          Limit the upload speed of files to n KB/s" << std::endl;
-    std::cout << "  --downlimit [n]        Limit the download speed of files to n KB/s" << std::endl;
-    std::cout << "  -h                     Sync hidden files,do not ignore them" << std::endl;
-    std::cout << "  --version, -v          Display version and exit" << std::endl;
-    std::cout << "  --logdebug             More verbose logging" << std::endl;
-    std::cout << "" << std::endl;
-    exit(0);
-}
-
-[[noreturn]] void showVersion()
-{
-    std::cout << qPrintable(Theme::instance()->versionSwitchOutput());
-    exit(0);
-}
-
-CmdOptions parseOptions(const QStringList &app_args)
-{
-    CmdOptions options;
-    QStringList args(app_args);
-
-    int argCount = args.count();
-
-    if (argCount < 3) {
-        if (argCount >= 2) {
-            const QString option = args.at(1);
-            if (option == "-v" || option == "--version") {
-                showVersion();
-            }
-        }
-        help();
-    }
-
-    options.target_url = args.takeLast();
-    // check if the webDAV path was added to the url and append if not.
-    if (!options.target_url.endsWith("/")) {
-        options.target_url.append("/");
-    }
-
-    options.source_dir = args.takeLast();
-    if (!options.source_dir.endsWith('/')) {
-        options.source_dir.append('/');
-    }
-    QFileInfo fi(options.source_dir);
-    if (!fi.exists()) {
-        std::cerr << "Source dir '" << qPrintable(options.source_dir) << "' does not exist." << std::endl;
-        exit(1);
-    }
-    options.source_dir = fi.absoluteFilePath();
-
-    QStringListIterator it(args);
-    // skip file name;
-    if (it.hasNext())
-        it.next();
-
-    while (it.hasNext()) {
-        const QString option = it.next();
-
-        if (option == "--httpproxy" && !it.peekNext().startsWith("-")) {
-            options.proxy = it.next();
-        } else if (option == "-s" || option == "--silent") {
-            options.silent = true;
-        } else if (option == "--trust") {
-            options.trustSSL = true;
-        } else if (option == "-n") {
-            options.useNetrc = true;
-        } else if (option == "-h") {
-            options.ignoreHiddenFiles = false;
-        } else if (option == "--non-interactive") {
-            options.interactive = false;
-        } else if ((option == "-u" || option == "--user") && !it.peekNext().startsWith("-")) {
-            options.user = it.next();
-        } else if ((option == "-p" || option == "--password") && !it.peekNext().startsWith("-")) {
-            options.password = it.next();
-        } else if (option == "--exclude" && !it.peekNext().startsWith("-")) {
-            options.exclude = it.next();
-        } else if (option == "--unsyncedfolders" && !it.peekNext().startsWith("-")) {
-            options.unsyncedfolders = it.next();
-        } else if (option == "--davpath" && !it.peekNext().startsWith("-")) {
-            options.davPath = it.next();
-        } else if (option == "--max-sync-retries" && !it.peekNext().startsWith("-")) {
-            options.restartTimes = it.next().toInt();
-        } else if (option == "--uplimit" && !it.peekNext().startsWith("-")) {
-            options.uplimit = it.next().toInt() * 1000;
-        } else if (option == "--downlimit" && !it.peekNext().startsWith("-")) {
-            options.downlimit = it.next().toInt() * 1000;
-        } else if (option == "--logdebug") {
-            Logger::instance()->setLogFile("-");
-            Logger::instance()->setLogDebug(true);
-        } else {
-            help();
-        }
-    }
-
-    if (options.target_url.isEmpty() || options.source_dir.isEmpty()) {
-        help();
-    }
-    return options;
-}
-
-int main(int argc, char **argv)
-{
-    QCoreApplication app(argc, argv);
-
-#ifdef Q_OS_WIN
-    // Ensure OpenSSL config file is only loaded from app directory
-    QString opensslConf = QCoreApplication::applicationDirPath() + QString("/openssl.cnf");
-    qputenv("OPENSSL_CONF", opensslConf.toLocal8Bit());
-#endif
-    qsrand(std::random_device()());
-    SyncCTX ctx { parseOptions(app.arguments()) };
-
-    if (ctx.options.silent) {
-        qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) {});
-    } else {
-        qSetMessagePattern(Logger::loggerPattern());
-    }
-
-    ctx.account = Account::create();
-
-    if (!ctx.account) {
-        qFatal("Could not initialize account!");
-    }
-
-    if (!ctx.options.davPath.isEmpty()) {
-        ctx.account->setDavPath(ctx.options.davPath);
-    }
-
-    if (!ctx.options.target_url.contains(ctx.account->davPath())) {
-        ctx.options.target_url.append(ctx.account->davPath());
-    }
-
-    const QUrl url = [&ctx] {
-        auto tmp = QUrl::fromUserInput(ctx.options.target_url);
-        // Find the folder and the original owncloud url
-        QStringList splitted = tmp.path().split("/" + ctx.account->davPath());
-        tmp.setPath(splitted.value(0));
-        tmp.setScheme(tmp.scheme().replace("owncloud", "http"));
-
-        // Remote folders typically start with a / and don't end with one
-        ctx.folder = "/" + splitted.value(1);
-        if (ctx.folder.endsWith("/") && ctx.folder != "/") {
-            ctx.folder.chop(1);
-        }
-        return tmp;
-    }();
-    ctx.credentialFreeUrl = url.adjusted(QUrl::RemoveUserInfo);
-
     // Order of retrieval attempt (later attempts override earlier ones):
     // 1. From URL
     // 2. From options
-    // 3. From netrc (if enabled)
-    // 4. From prompt (if interactive)
+    // 3. From prompt (if interactive)
 
+    const auto &url = ctx.options.target_url;
     ctx.user = url.userName();
     QString password = url.password();
 
@@ -490,49 +206,30 @@ int main(int argc, char **argv)
         password = ctx.options.password;
     }
 
-    if (ctx.options.useNetrc) {
-        NetrcParser parser;
-        if (parser.parse()) {
-            NetrcParser::LoginPair pair = parser.find(url.host());
-            ctx.user = pair.first;
-            password = pair.second;
-        }
-    }
-
-    if (ctx.options.interactive) {
-        if (ctx.user.isEmpty()) {
-            std::cout << "Please enter user name: ";
-            std::string s;
-            std::getline(std::cin, s);
-            ctx.user = QString::fromStdString(s);
-        }
-        if (password.isEmpty()) {
-            password = queryPassword(ctx.user);
-        }
-    }
-
     if (!ctx.options.proxy.isNull()) {
         QString host;
         uint32_t port = 0;
         bool ok;
 
-        QStringList pList = ctx.options.proxy.split(':');
+        QStringList pList = ctx.options.proxy.split(QLatin1Char(':'));
         if (pList.count() == 3) {
             // http: //192.168.178.23 : 8080
             //  0            1            2
             host = pList.at(1);
-            if (host.startsWith("//"))
+            if (host.startsWith(QLatin1String("//")))
                 host.remove(0, 2);
 
             port = pList.at(2).toUInt(&ok);
             if (!ok || port > std::numeric_limits<uint16_t>::max()) {
-                qFatal("Invalid port number");
+                qCritical() << "Invalid port number";
+                exit(EXIT_FAILURE);
             }
 
             QNetworkProxyFactory::setUseSystemConfiguration(false);
             QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, host, static_cast<uint16_t>(port)));
         } else {
-            qFatal("Could not read httpproxy. The proxy should have the format \"http://hostname:port\".");
+            qCritical() << "Could not read httpproxy. The proxy should have the format \"http://hostname:port\".";
+            exit(EXIT_FAILURE);
         }
     }
 
@@ -542,53 +239,262 @@ int main(int argc, char **argv)
         // also fail
         QFile f(ctx.options.unsyncedfolders);
         if (!f.open(QFile::ReadOnly)) {
-            qFatal("Cannot read unsyncedfolders file '%s': %s",
-                qPrintable(ctx.options.unsyncedfolders),
-                qPrintable(f.errorString()));
+            qCritical() << "Cannot read unsyncedfolders file '" << ctx.options.unsyncedfolders << "': " << f.errorString();
+            exit(EXIT_FAILURE);
         }
         f.close();
     }
 
-    SimpleSslErrorHandler *sslErrorHandler = new SimpleSslErrorHandler;
-
-#ifdef TOKEN_AUTH_ONLY
-    TokenCredentials *cred = new TokenCredentials(ctx.user, password, "");
-    account->setCredentials(cred);
-#else
-    HttpCredentialsText *cred = new HttpCredentialsText(ctx.user, password);
-    ctx.account->setCredentials(cred);
+    ctx.account->setCredentials(HttpCredentialsText::create(ctx.options.interactive, ctx.user, password));
     if (ctx.options.trustSSL) {
-        cred->setSSLTrusted(true);
+        QObject::connect(ctx.account->accessManager(), &QNetworkAccessManager::sslErrors, [](QNetworkReply *reply, const QList<QSslError> &errors) {
+            reply->ignoreSslErrors(errors);
+        });
+    } else {
+        QObject::connect(ctx.account->accessManager(), &QNetworkAccessManager::sslErrors, [](QNetworkReply *reply, const QList<QSslError> &errors) {
+            Q_UNUSED(reply)
+
+            qCritical() << "SSL error encountered";
+            for (const auto &e : errors) {
+                qCritical() << e.errorString();
+            }
+            qCritical() << "If you trust the certificate and want to ignore the errors, use the --trust option.";
+            exit(EXIT_FAILURE);
+        });
     }
-#endif
+}
+}
 
-    ctx.account->setUrl(ctx.credentialFreeUrl);
-    ctx.account->setSslErrorHandler(sslErrorHandler);
+CmdOptions parseOptions(const QStringList &app_args)
+{
+    CmdOptions options;
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("%1 version %2 - command line client tool").arg(QCoreApplication::instance()->applicationName(), OCC::Version::displayString()));
 
-    // Perform a call to get the capabilities.
-    auto capabilitiesJob = new JsonApiJob(ctx.account, QLatin1String("ocs/v1.php/cloud/capabilities"));
-    QObject::connect(capabilitiesJob, &JsonApiJob::jsonReceived, qApp, [capabilitiesJob, ctx](const QJsonDocument &json) {
-        auto caps = json.object().value("ocs").toObject().value("data").toObject().value("capabilities").toObject();
-        qDebug() << "Server capabilities" << caps;
-        ctx.account->setCapabilities(caps.toVariantMap());
-        ctx.account->setServerVersion(caps["core"].toObject()["status"].toObject()["version"].toString());
+    // this little snippet saves a few lines below
+    auto addOption = [&parser](QCommandLineOption &&option, std::optional<QCommandLineOption::Flag> &&flags = {}) {
+        if (flags.has_value()) {
+            option.setFlags(flags.value());
+        }
+        parser.addOption(option);
+        return option;
+    };
 
-        if (capabilitiesJob->reply()->error() != QNetworkReply::NoError) {
-            qFatal("Error connecting to server");
+    auto silentOption = addOption({ { QStringLiteral("s"), QStringLiteral("silent") }, QStringLiteral("Don't be so verbose.") });
+    auto httpproxyOption = addOption({ { QStringLiteral("httpproxy") }, QStringLiteral("Specify a http proxy to use."), QStringLiteral("http://server:port") });
+    auto trustOption = addOption({ { QStringLiteral("trust") }, QStringLiteral("Trust the SSL certification") });
+    auto excludeOption = addOption({ { QStringLiteral("exclude") }, QStringLiteral("Path to an exclude list [file]"), QStringLiteral("file") });
+    auto unsyncedfoldersOption = addOption({ { QStringLiteral("unsyncedfolders") }, QStringLiteral("File containing the list of unsynced remote folders (selective sync)"), QStringLiteral("file") });
+
+    auto serverOption = addOption({{QStringLiteral("server")},
+        QStringLiteral("Use [url] as the location of the server. OCIS only (server location and spaces URL can differ)"), QStringLiteral("url")});
+    auto userOption = addOption({ { QStringLiteral("u"), QStringLiteral("user") }, QStringLiteral("Use [name] as the login name"), QStringLiteral("name") });
+    auto passwordOption = addOption({{QStringLiteral("p"), QStringLiteral("password")}, QStringLiteral("Use [pass] as password"), QStringLiteral("password")});
+
+    auto nonInterActiveOption = addOption({ { QStringLiteral("non-interactive") }, QStringLiteral("Do not block execution with interaction") });
+    auto maxRetriesOption = addOption({ { QStringLiteral("max-sync-retries") }, QStringLiteral("Retries maximum n times (default to 3)"), QStringLiteral("n") });
+    auto uploadLimitOption = addOption({ { QStringLiteral("uplimit") }, QStringLiteral("Limit the upload speed of files to n KB/s"), QStringLiteral("n") });
+    auto downloadLimitption = addOption({ { QStringLiteral("downlimit") }, QStringLiteral("Limit the download speed of files to n KB/s"), QStringLiteral("n") });
+    auto syncHiddenFilesOption = addOption({ { QStringLiteral("sync-hidden-files") }, QStringLiteral("Enables synchronization of hidden files") });
+
+    auto logdebugOption = addOption({ { QStringLiteral("logdebug") }, QStringLiteral("More verbose logging") });
+
+    const auto testCrashReporter =
+        addOption({{QStringLiteral("crash")}, QStringLiteral("Crash the client to test the crash reporter")}, QCommandLineOption::HiddenFromHelp);
+
+    parser.addHelpOption();
+    parser.addVersionOption();
+
+    parser.addPositionalArgument(QStringLiteral("source_dir"), QStringLiteral("The source dir"));
+    parser.addPositionalArgument(QStringLiteral("server_url"), QStringLiteral("The URL to the server"));
+    parser.addPositionalArgument(QStringLiteral("remote_folder"), QStringLiteral("A remote folder"));
+
+    parser.process(app_args);
+
+
+    const QStringList args = parser.positionalArguments();
+    if (args.size() < 2 || args.size() > 3) {
+        parser.showHelp(EXIT_FAILURE);
+    }
+
+    options.source_dir = [arg = args[0]] {
+        const QFileInfo fi(arg);
+        if (!fi.exists()) {
+            qCritical() << "Source dir" << arg << "does not exist.";
+            exit(EXIT_FAILURE);
+        }
+        QString sourceDir = fi.absoluteFilePath();
+        if (!sourceDir.endsWith(QLatin1Char('/'))) {
+            sourceDir.append(QLatin1Char('/'));
+        }
+        return sourceDir;
+    }();
+    options.target_url = QUrl::fromUserInput(args[1]);
+    if (args.size() == 3) {
+        options.remoteFolder = args[2];
+    }
+
+    if (parser.isSet(httpproxyOption)) {
+        options.proxy = parser.value(httpproxyOption);
+    }
+    if (parser.isSet(silentOption)) {
+        options.silent = true;
+    }
+    if (parser.isSet(trustOption)) {
+        options.trustSSL = true;
+    }
+    if (parser.isSet(nonInterActiveOption)) {
+        options.interactive = false;
+    }
+    if (parser.isSet(serverOption)) {
+        options.server_url = QUrl::fromUserInput(parser.value(serverOption));
+    } else {
+        options.server_url = options.target_url;
+    }
+    if (parser.isSet(userOption)) {
+        options.user = parser.value(userOption);
+    }
+    if (parser.isSet(passwordOption)) {
+        options.password = parser.value(passwordOption);
+    }
+    if (parser.isSet(excludeOption)) {
+        options.exclude = parser.value(excludeOption);
+    }
+    if (parser.isSet(unsyncedfoldersOption)) {
+        options.unsyncedfolders = parser.value(unsyncedfoldersOption);
+    }
+    if (parser.isSet(maxRetriesOption)) {
+        options.restartTimes = parser.value(maxRetriesOption).toInt();
+    }
+    if (parser.isSet(uploadLimitOption)) {
+        options.uplimit = parser.value(maxRetriesOption).toInt() * 1000;
+    }
+    if (parser.isSet(downloadLimitption)) {
+        options.downlimit = parser.value(downloadLimitption).toInt() * 1000;
+    }
+    if (parser.isSet(syncHiddenFilesOption)) {
+        options.ignoreHiddenFiles = false;
+    }
+    if (parser.isSet(logdebugOption)) {
+        Logger::instance()->setLogFile(QStringLiteral("-"));
+        Logger::instance()->setLogDebug(true);
+    }
+    if (parser.isSet(testCrashReporter)) {
+        // crash onc ethe main loop was started
+        qCritical() << "We'll soon crash on purpose";
+        QTimer::singleShot(0, qApp, &Utility::crash);
+    }
+    return options;
+}
+
+int main(int argc, char **argv)
+{
+    auto platform = OCC::Platform::create();
+
+    QCoreApplication app(argc, argv);
+
+    platform->migrate();
+    platform->setApplication(&app);
+
+    app.setApplicationVersion(Theme::instance()->versionSwitchOutput());
+
+    SyncCTX ctx { parseOptions(app.arguments()) };
+
+    // start the main loop before we ask for the username etc
+    QTimer::singleShot(0, &app, [&] {
+        if (ctx.options.silent) {
+            qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) {});
+        } else {
+            qSetMessagePattern(Logger::loggerPattern());
         }
 
-        auto userJob = new JsonApiJob(ctx.account, QLatin1String("ocs/v1.php/cloud/user"));
-        QObject::connect(userJob, &JsonApiJob::jsonReceived, qApp, [ctx](const QJsonDocument &json) {
-            const QJsonObject data = json.object().value("ocs").toObject().value("data").toObject();
-            ctx.account->setDavUser(data.value("id").toString());
-            ctx.account->setDavDisplayName(data.value("display-name").toString());
+        ctx.account = Account::create(QUuid::createUuid());
 
-            // much lower age than the default since this utility is usually made to be run right after a change in the tests
-            SyncEngine::minimumFileAgeForUpload = std::chrono::milliseconds(0);
-            sync(ctx);
+        if (!ctx.account) {
+            qCritical() << "Could not initialize account!";
+            exit(EXIT_FAILURE);
+        }
+
+        setupCredentials(ctx);
+
+        // don't leak credentials more than needed
+        ctx.options.server_url = ctx.options.server_url.adjusted(QUrl::RemoveUserInfo);
+        ctx.options.target_url = ctx.options.target_url.adjusted(QUrl::RemoveUserInfo);
+
+        const QUrl baseUrl = [&ctx] {
+            auto tmp = ctx.options.server_url;
+            // Find the folder and the original owncloud URL
+            QStringList splitted = tmp.path().split(ctx.account->davPath());
+            tmp.setPath(splitted.value(0));
+            tmp.setScheme(tmp.scheme().replace(QLatin1String("owncloud"), QLatin1String("http")));
+            return tmp;
+        }();
+
+
+        ctx.account->setUrl(baseUrl);
+
+        auto *checkServerJob = CheckServerJobFactory(ctx.account->accessManager()).startJob(ctx.account->url(), qApp);
+
+        QObject::connect(checkServerJob, &CoreJob::finished, [ctx, checkServerJob] {
+            if (checkServerJob->success()) {
+                // Perform a call to get the capabilities.
+                auto *capabilitiesJob = new JsonApiJob(ctx.account, QStringLiteral("ocs/v1.php/cloud/capabilities"), {}, {}, nullptr);
+                QObject::connect(capabilitiesJob, &JsonApiJob::finishedSignal, qApp, [capabilitiesJob, ctx] {
+                    if (capabilitiesJob->reply()->error() != QNetworkReply::NoError || capabilitiesJob->httpStatusCode() != 200) {
+                        qCritical() << "Error connecting to server";
+                        exit(EXIT_FAILURE);
+                    }
+                    auto caps = capabilitiesJob->data()
+                                    .value(QStringLiteral("ocs"))
+                                    .toObject()
+                                    .value(QStringLiteral("data"))
+                                    .toObject()
+                                    .value(QStringLiteral("capabilities"))
+                                    .toObject();
+                    qDebug() << "Server capabilities" << caps;
+                    ctx.account->setCapabilities({ctx.account->url(), caps.toVariantMap()});
+
+                    switch (ctx.account->serverSupportLevel()) {
+                    case Account::ServerSupportLevel::Supported:
+                        break;
+                    case Account::ServerSupportLevel::Unknown:
+                        qWarning() << "Failed to detect server version";
+                        break;
+                    case Account::ServerSupportLevel::Unsupported:
+                        qCritical() << "Error unsupported server";
+                        exit(EXIT_FAILURE);
+                    }
+
+                    auto userJob = new JsonApiJob(ctx.account, QStringLiteral("ocs/v1.php/cloud/user"), {}, {}, nullptr);
+                    QObject::connect(userJob, &JsonApiJob::finishedSignal, qApp, [userJob, ctx = ctx]() mutable {
+                        const QJsonObject data = userJob->data().value(QStringLiteral("ocs")).toObject().value(QStringLiteral("data")).toObject();
+                        ctx.account->setDavUser(data.value(QStringLiteral("id")).toString());
+                        ctx.account->setDavDisplayName(data.value(QStringLiteral("display-name")).toString());
+
+                        if (ctx.options.server_url == ctx.options.target_url) {
+                            // guess dav path
+                            if (!ctx.options.target_url.path().contains(ctx.account->davPath())) {
+                                ctx.options.target_url = OCC::Utility::concatUrlPath(ctx.options.target_url, ctx.account->davPath());
+                            }
+                        }
+
+                        // much lower age than the default since this utility is usually made to be run right after a change in the tests
+                        SyncEngine::minimumFileAgeForUpload = std::chrono::seconds(0);
+                        sync(ctx);
+                    });
+                    userJob->start();
+                });
+                capabilitiesJob->start();
+            } else {
+                if (checkServerJob->reply()->error() == QNetworkReply::OperationCanceledError) {
+                    qCritical() << "Looking up " << ctx.account->url().toString() << " timed out.";
+                } else {
+                    qCritical() << "Failed to resolve " << ctx.account->url().toString() << " Error: " << checkServerJob->reply()->errorString();
+                }
+                exit(EXIT_FAILURE);
+            }
         });
-        userJob->start();
     });
-    capabilitiesJob->start();
+
     return app.exec();
 }

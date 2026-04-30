@@ -15,23 +15,22 @@
 #include "servernotificationhandler.h"
 #include "accountstate.h"
 #include "capabilities.h"
-#include "networkjobs.h"
+#include "networkjobs/jsonjob.h"
 
-#include <QJsonDocument>
 #include <QJsonObject>
 
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcServerNotification, "gui.servernotification", QtInfoMsg)
 
-const QString notificationsPath = QLatin1String("ocs/v2.php/apps/notifications/api/v1/notifications");
+const QString notificationsPath = QStringLiteral("ocs/v2.php/apps/notifications/api/v1/notifications");
 
 ServerNotificationHandler::ServerNotificationHandler(QObject *parent)
     : QObject(parent)
 {
 }
 
-void ServerNotificationHandler::slotFetchNotifications(AccountState *ptr)
+void ServerNotificationHandler::slotFetchNotifications(AccountStatePtr ptr)
 {
     // check connectivity and credentials
     if (!(ptr && ptr->isConnected() && ptr->account() && ptr->account()->credentials() && ptr->account()->credentials()->ready())) {
@@ -40,41 +39,44 @@ void ServerNotificationHandler::slotFetchNotifications(AccountState *ptr)
     }
     // check if the account has notifications enabled. If the capabilities are
     // not yet valid, its assumed that notifications are available.
-    if (ptr->account()->capabilities().isValid()) {
+    if (ptr->account()->hasCapabilities()) {
         if (!ptr->account()->capabilities().notificationsAvailable()) {
-            qCInfo(lcServerNotification) << "Account" << ptr->account()->displayName() << "does not have notifications enabled.";
+            qCInfo(lcServerNotification) << "Account" << ptr->account()->displayNameWithHost() << "does not have notifications enabled.";
             deleteLater();
             return;
         }
-    }
-
-    // if the previous notification job has finished, start next.
-    _notificationJob = new JsonApiJob(ptr->account(), notificationsPath, this);
-    QObject::connect(_notificationJob.data(), &JsonApiJob::jsonReceived,
-        this, &ServerNotificationHandler::slotNotificationsReceived);
-    _notificationJob->setProperty("AccountStatePtr", QVariant::fromValue<AccountState *>(ptr));
-
-    _notificationJob->start();
-}
-
-void ServerNotificationHandler::slotNotificationsReceived(const QJsonDocument &json, int statusCode)
-{
-    if (statusCode != 200) {
-        qCWarning(lcServerNotification) << "Notifications failed with status code " << statusCode;
+    } else {
         deleteLater();
         return;
     }
 
-    const auto &notifies = json.object().value(QLatin1String("ocs")).toObject().value(QLatin1String("data")).toArray();
-    AccountState *ai = qvariant_cast<AccountState *>(sender()->property("AccountStatePtr"));
+    // if the previous notification job has finished, start next.
+    auto *job = new JsonApiJob(ptr->account(), notificationsPath, {}, {}, this);
+    QObject::connect(job, &JsonApiJob::finishedSignal,
+        this, [job, ptr, this] {
+            slotNotificationsReceived(job, ptr);
+            deleteLater();
+        });
+
+    job->start();
+}
+
+void ServerNotificationHandler::slotNotificationsReceived(JsonApiJob *job, const AccountStatePtr &accountState)
+{
+    if (job->reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+        qCWarning(lcServerNotification) << "Notifications failed with status code " << job->ocsStatus();
+        return;
+    }
+
+    const auto &notifies = job->data().value(QLatin1String("ocs")).toObject().value(QLatin1String("data")).toArray();
 
     ActivityList list;
     list.reserve(notifies.size());
     for (const auto &element : notifies) {
         const auto json = element.toObject();
-        const auto id = json.value(QStringLiteral("notification_id")).toVariant().value<Activity::Identifier>();
+        const QString id = json.value(QStringLiteral("notification_id")).toVariant().toString();
 
-        const auto actions = json.value("actions").toArray();
+        const auto actions = json.value(QStringLiteral("actions")).toArray();
         QVector<ActivityLink> linkList;
         linkList.reserve(actions.size() + 1);
         for (const auto &action : actions) {
@@ -91,7 +93,7 @@ void ServerNotificationHandler::slotNotificationsReceived(const QJsonDocument &j
         // https://github.com/owncloud/notifications/blob/master/docs/ocs-endpoint-v1.md#deleting-a-notification-for-a-user
         ActivityLink al;
         al._label = tr("Dismiss");
-        al._link = Utility::concatUrlPath(ai->account()->url(), notificationsPath + "/" + QString::number(id)).toString();
+        al._link = Utility::concatUrlPath(Utility::concatUrlPath(accountState->account()->url(), notificationsPath), id).toString();
         al._verb  = "DELETE";
         al._isPrimary = false;
         linkList.append(al);
@@ -99,7 +101,7 @@ void ServerNotificationHandler::slotNotificationsReceived(const QJsonDocument &j
         list.append(Activity {
             Activity::NotificationType,
             id,
-            ai->account(),
+            accountState->account(),
             json.value(QStringLiteral("subject")).toString(),
             json.value(QStringLiteral("message")).toString(),
             QString(),
@@ -107,8 +109,6 @@ void ServerNotificationHandler::slotNotificationsReceived(const QJsonDocument &j
             QDateTime::fromString(json.value(QStringLiteral("datetime")).toString(), Qt::ISODate),
             std::move(linkList) });
     }
-    emit newNotificationList(list);
-
-    deleteLater();
+    Q_EMIT newNotificationList(list);
 }
 }

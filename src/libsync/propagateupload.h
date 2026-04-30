@@ -20,6 +20,8 @@
 #include <QFile>
 #include <QElapsedTimer>
 
+#include <unordered_set>
+
 namespace OCC {
 
 Q_DECLARE_LOGGING_CATEGORY(lcPutJob)
@@ -57,7 +59,7 @@ public:
     bool isChoked() { return _choked; }
     void giveBandwidthQuota(qint64 bwq);
 
-signals:
+Q_SIGNALS:
 
 private:
     /// The local file to read data from
@@ -77,7 +79,7 @@ private:
     bool _bandwidthLimited; // if _bandwidthQuota will be used
     bool _choked; // if upload is paused (readData() will return 0)
     friend class BandwidthManager;
-public slots:
+public Q_SLOTS:
     void slotJobUploadProgress(qint64 sent, qint64 t);
 };
 
@@ -93,21 +95,18 @@ private:
     QIODevice *_device;
     QMap<QByteArray, QByteArray> _headers;
     QString _errorString;
-    QUrl _url;
     QElapsedTimer _requestTimer;
 
 public:
-    explicit PUTFileJob(AccountPtr account, const QString &path, std::unique_ptr<QIODevice> device,
-        const QMap<QByteArray, QByteArray> &headers, int chunk, QObject *parent = nullptr);
-    explicit PUTFileJob(AccountPtr account, const QUrl &url, std::unique_ptr<QIODevice> device,
-        const QMap<QByteArray, QByteArray> &headers, int chunk, QObject *parent = nullptr);
+    explicit PUTFileJob(AccountPtr account, const QUrl &url, const QString &path, std::unique_ptr<QIODevice> &&device,
+        const HeaderMap &headers, int chunk, QObject *parent = nullptr);
     ~PUTFileJob() override;
 
     int _chunk;
 
     void start() override;
 
-    bool finished() override;
+    void finished() override;
 
     QIODevice *device()
     {
@@ -127,8 +126,7 @@ public:
 protected:
     void newReplyHook(QNetworkReply *reply) override;
 
-signals:
-    void finishedSignal();
+Q_SIGNALS:
     void uploadProgress(qint64, qint64);
 
 };
@@ -158,16 +156,18 @@ class PropagateUploadFileCommon : public PropagateItemJob
     Q_OBJECT
 
 protected:
+    static const QString fileChangedMessage();
+
     QVector<AbstractNetworkJob *> _jobs; /// network jobs that are currently in transit
-    bool _finished BITFIELD(1); /// Tells that all the jobs have been finished
-    bool _deleteExisting BITFIELD(1);
+    bool _finished; /// Tells that all the jobs have been finished
+    bool _deleteExisting;
 
     /** Whether an abort is currently ongoing.
      *
      * Important to avoid duplicate aborts since each finishing PUTFileJob might
      * trigger an abort on error.
      */
-    bool _aborting BITFIELD(1);
+    bool _aborting;
 
     QByteArray _transmissionChecksumHeader;
 
@@ -192,12 +192,12 @@ public:
 
     bool isLikelyFinishedQuickly() override { return _item->_size < propagator()->smallFileSize(); }
 
-private slots:
+private Q_SLOTS:
     void slotComputeContentChecksum();
     // Content checksum computed, compute the transmission checksum
-    void slotComputeTransmissionChecksum(const QByteArray &contentChecksumType, const QByteArray &contentChecksum);
+    void slotComputeTransmissionChecksum(CheckSums::Algorithm contentChecksumType, const QByteArray &contentChecksum);
     // transmission checksum computed, prepare the upload
-    void slotStartUpload(const QByteArray &transmissionChecksumType, const QByteArray &transmissionChecksum);
+    void slotStartUpload(CheckSums::Algorithm transmissionChecksumType, const QByteArray &transmissionChecksum);
 
 public:
     virtual void doStartUpload() = 0;
@@ -205,8 +205,18 @@ public:
     void finalize();
     void abortWithError(SyncFileItem::Status status, const QString &error);
 
-public slots:
-    void slotJobDestroyed(QObject *job);
+    /***
+     * Add job to the list of children
+     * The job is automatically removed from the children once its done.
+     * It is important that this function is called before any connects.
+     */
+    void addChildJob(AbstractNetworkJob *job);
+
+    const auto &childJobs() const
+    {
+        return _childJobs;
+    }
+
 
 protected:
     void done(SyncFileItem::Status status, const QString &errorString = QString()) override;
@@ -245,9 +255,10 @@ protected:
     /** Bases headers that need to be sent on the PUT, or in the MOVE for chunking-ng */
     QMap<QByteArray, QByteArray> headers();
 
-#ifdef Q_OS_WIN
-    Utility::Handle m_fileLock;
-#endif
+private:
+    bool _quotaUpdated = false;
+
+    std::unordered_set<AbstractNetworkJob *> _childJobs; /// network jobs that are currently in transit
 };
 
 /**
@@ -289,9 +300,9 @@ public:
     }
 
     void doStartUpload() override;
-public slots:
+public Q_SLOTS:
     void abort(PropagatorJob::AbortType abortType) override;
-private slots:
+private Q_SLOTS:
     void startNextChunk();
     void slotPutFinished();
     void slotUploadProgress(qint64, qint64);
@@ -330,7 +341,7 @@ private:
     bool _removeJobError = false; /// if not null, there was an error removing the job
 
     // Map chunk number with its size  from the PROPFIND on resume.
-    // (Only used from slotPropfindIterate/slotPropfindFinished because the LsColJob use signals to report data.)
+    // (Only used from slotPropfindIterate/slotPropfindFinished because the PropfindJob use signals to report data.)
     struct ServerChunkInfo
     {
         qint64 size;
@@ -348,10 +359,10 @@ private:
     QVector<UploadRangeInfo> _rangesToUpload;
 
     /**
-     * Return the URL of a chunk.
+     * Return the path of a chunk.
      * If chunkOffset == -1, returns the URL of the parent folder containing the chunks
      */
-    QUrl chunkUrl(qint64 chunkOffset = -1);
+    QString chunkPath(qint64 chunkOffset = -1);
 
     /**
      * Finds the range starting at 'start' in _rangesToUpload and removes the first
@@ -362,12 +373,7 @@ private:
     bool markRangeAsDone(qint64 start, qint64 size);
 
 public:
-    PropagateUploadFileNG(OwncloudPropagator *propagator, const SyncFileItemPtr &item)
-        : PropagateUploadFileCommon(propagator, item)
-        , _bytesToUpload(item->_size)
-    {
-    }
-
+    PropagateUploadFileNG(OwncloudPropagator *propagator, const SyncFileItemPtr &item);
     void doStartUpload() override;
 
 private:
@@ -375,9 +381,9 @@ private:
     void startNewUpload();
     void startNextChunk();
     void doFinalMove();
-public slots:
+public Q_SLOTS:
     void abort(AbortType abortType) override;
-private slots:
+private Q_SLOTS:
     void slotPropfindFinished();
     void slotPropfindFinishedWithError();
     void slotPropfindIterate(const QString &name, const QMap<QString, QString> &properties);

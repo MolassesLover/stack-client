@@ -28,10 +28,10 @@
 
 #include "models/models.h"
 
-#include "ui_activitywidget.h"
-
 class QPushButton;
 class QProgressIndicator;
+class QTabWidget;
+class QVBoxLayout;
 
 namespace OCC {
 
@@ -72,25 +72,23 @@ public:
      */
     void checkActivityTabVisibility();
 
-public slots:
-    void slotRefreshActivities(AccountState *ptr);
-    void slotRefreshNotifications(AccountState *ptr);
+public Q_SLOTS:
+    void slotRefreshActivities(const AccountStatePtr &ptr);
+    void slotRefreshNotifications(const AccountStatePtr &ptr);
     void slotRemoveAccount(const AccountStatePtr &ptr);
-    void slotAccountActivityStatus(AccountState *ast, int statusCode);
+    void slotAccountActivityStatus(AccountStatePtr ast, int statusCode);
     void slotRequestCleanupAndBlacklist(const Activity &blacklistActivity);
 
-signals:
+Q_SIGNALS:
     void guiLog(const QString &, const QString &);
     void dataChanged();
     void hideActivityTab(bool);
     void newNotification();
 
-private slots:
+private Q_SLOTS:
     void slotBuildNotificationDisplay(const ActivityList &list);
     void slotSendNotificationRequest(const QString &accountName, const QString &link, const QByteArray &verb);
-    void slotNotifyNetworkError(QNetworkReply *);
-    void slotNotifyServerFinished(const QString &reply, int replyCode);
-    void endNotificationRequest(NotificationWidget *widget, int replyCode);
+    void endNotificationRequest(NotificationWidget *widget, bool success);
     void scheduleWidgetToRemove(NotificationWidget *widget, int milliseconds = 100);
     void slotCheckToCleanWidgets();
 
@@ -102,9 +100,9 @@ private:
     QPushButton *_copyBtn;
 
     QSet<QString> _accountsWithoutActivities;
-    QMap<Activity::Identifier, NotificationWidget *> _widgetForNotifId;
+    QMap<QString, NotificationWidget *> _widgetForNotifId;
     QElapsedTimer _guiLogTimer;
-    QSet<Activity::Identifier> _guiLoggedNotifications;
+    QSet<QString> _guiLoggedNotifications;
     ActivityList _blacklistedNotifications;
 
     QHash<NotificationWidget *, QDateTime> _widgetsToRemove;
@@ -115,7 +113,7 @@ private:
     int _notificationRequestsRunning;
 
     ActivityListModel *_model;
-    SignalledQSortFilterProxyModel *_sortModel;
+    Models::SignalledQSortFilterProxyModel *_sortModel;
     QVBoxLayout *_notificationsLayout;
 };
 
@@ -134,21 +132,21 @@ public:
     explicit ActivitySettings(QWidget *parent = nullptr);
     ~ActivitySettings() override;
 
-public slots:
-    void slotRefresh(AccountState *ptr);
+public Q_SLOTS:
+    void slotRefresh(AccountStatePtr ptr);
     void slotRemoveAccount(const AccountStatePtr &ptr);
 
     void setNotificationRefreshInterval(std::chrono::milliseconds interval);
 
     void slotShowIssuesTab();
 
-private slots:
+private Q_SLOTS:
     void setActivityTabHidden(bool hidden);
     void slotRegularNotificationCheck();
     void slotShowIssueItemCount(int cnt);
     void slotShowActivityTab();
 
-signals:
+Q_SIGNALS:
     void guiLog(const QString &, const QString &);
 
 private:

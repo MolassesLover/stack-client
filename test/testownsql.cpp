@@ -4,22 +4,23 @@
  *          any purpose.
  *          */
 
+#include "common/ownsql.h"
+#include "testutils.h"
+
 #include <QtTest>
 
 #include <sqlite3.h>
-
-#include "common/ownsql.h"
 
 using namespace OCC;
 
 class TestOwnSql : public QObject
 {
     Q_OBJECT
-    QTemporaryDir _tempDir;
+    const QTemporaryDir _tempDir = TestUtils::createTempDir();
 
-private slots:
+private Q_SLOTS:
     void testOpenDb() {
-        QFileInfo fi( _tempDir.path() + "/testdb.sqlite" );
+        QFileInfo fi(_tempDir.path() + QStringLiteral("/testdb.sqlite"));
         QVERIFY( !fi.exists() ); // must not exist
         _db.openOrCreateReadWrite(fi.filePath());
         fi.refresh();
@@ -58,8 +59,8 @@ private slots:
         SqlQuery q(_db);
         q.prepare(sql);
         q.bindValue(1, 2);
-        q.bindValue(2, "Brucely Lafayette");
-        q.bindValue(3, "Nurderway5, New York");
+        q.bindValue(2, QStringLiteral("Brucely Lafayette"));
+        q.bindValue(3, QStringLiteral("Nurderway5, New York"));
         q.bindValue(4, 1403101224);
         QVERIFY(q.exec());
     }
@@ -107,8 +108,8 @@ private slots:
         SqlQuery q(_db);
         q.prepare(sql);
         q.bindValue(1, 3);
-        q.bindValue(2, QString::fromUtf8("пятницы"));
-        q.bindValue(3, QString::fromUtf8("проспект"));
+        q.bindValue(2, QStringLiteral("пятницы"));
+        q.bindValue(3, QStringLiteral("проспект"));
         q.bindValue(4, 1403002224);
         QVERIFY(q.exec());
     }

@@ -12,12 +12,11 @@
  * for more details.
  */
 
-#ifndef OWNCLOUDGUI_H
-#define OWNCLOUDGUI_H
-
-#include "systray.h"
-#include "connectionvalidator.h"
+#pragma once
+#include "account.h"
+#include "gui/owncloudguilib.h"
 #include "progressdispatcher.h"
+#include "systray.h"
 
 #include <QObject>
 #include <QPointer>
@@ -28,6 +27,9 @@
 
 namespace OCC {
 
+namespace Wizard {
+    class SetupWizardController;
+}
 class Folder;
 
 class AboutDialog;
@@ -35,8 +37,6 @@ class SettingsDialog;
 class ShareDialog;
 class Application;
 class LogBrowser;
-class AccountState;
-class OwncloudSetupWizard;
 
 enum class ShareDialogStartPage {
     UsersAndGroups,
@@ -47,7 +47,7 @@ enum class ShareDialogStartPage {
  * @brief The ownCloudGui class
  * @ingroup gui
  */
-class ownCloudGui : public QObject
+class OWNCLOUDGUI_EXPORT ownCloudGui : public QObject
 {
     Q_OBJECT
 public:
@@ -56,8 +56,12 @@ public:
 
     bool checkAccountExists(bool openSettings);
 
-    static void raiseDialog(QWidget *raiseWidget);
-    void setupOverlayIcons();
+    /**
+     * Raises our main Window to the front with the raiseWidget in focus.
+     * If raiseWidget is a dialog and not visible yet, ->open will be called.
+     * For normal widgets we call showNormal.
+     */
+    static void raise();
 
     /// Whether the tray menu is visible
     bool contextMenuVisible() const;
@@ -68,10 +72,10 @@ public:
 
     void runNewAccountWizard();
 
-signals:
+Q_SIGNALS:
     void setupProxy();
 
-public slots:
+public Q_SLOTS:
     void setupContextMenu();
     void updateContextMenu();
     void updateContextMenuNeeded();
@@ -80,10 +84,9 @@ public slots:
     void slotComputeOverallSyncStatus();
     void slotShowTrayMessage(const QString &title, const QString &msg, const QIcon &icon = {});
     void slotShowOptionalTrayMessage(const QString &title, const QString &msg, const QIcon &icon = {});
-    void slotFolderOpenAction(const QString &alias);
+    void slotFolderOpenAction(Folder *f);
     void slotRebuildRecentMenus();
-    void slotUpdateProgress(const QString &folder, const ProgressInfo &progress);
-    void slotShowGuiMessage(const QString &title, const QString &message);
+    void slotUpdateProgress(Folder *folder, const ProgressInfo &progress);
     void slotFoldersChanged();
     void slotShowSettings();
     void slotShowSyncProtocol();
@@ -91,7 +94,6 @@ public slots:
     void slotSyncStateChange(Folder *);
     void slotTrayClicked(QSystemTrayIcon::ActivationReason reason);
     void slotToggleLogBrowser();
-    void slotOpenOwnCloud();
     void slotOpenSettingsDialog();
     void slotHelp();
     void slotAbout();
@@ -108,18 +110,10 @@ public slots:
      */
     void slotShowShareDialog(const QString &sharePath, const QString &localPath, ShareDialogStartPage startPage);
 
-    void slotRemoveDestroyedShareDialogs();
-
-private slots:
-    void slotLogin();
-    void slotLogout();
-    void slotUnpauseAllFolders();
-    void slotPauseAllFolders();
-
 private:
-    void setPauseOnAllFoldersHelper(bool pause);
+    void setPauseOnAllFoldersHelper(const QList<AccountStatePtr> &accounts, bool pause);
     void setupActions();
-    void addAccountContextMenu(AccountStatePtr accountState, QMenu *menu, bool separateMenu);
+    void addAccountContextMenu(AccountStatePtr accountState, QMenu *menu);
 
     Systray *_tray;
     SettingsDialog *_settingsDialog;
@@ -139,30 +133,16 @@ private:
     bool _workaroundFakeDoubleClick = false;
     bool _workaroundManualVisibility = false;
     QTimer _delayedTrayUpdateTimer;
-    QMap<QString, QPointer<ShareDialog>> _shareDialogs;
+    QPointer<ShareDialog> _shareDialog;
 
-    QAction *_actionLogin;
-    QAction *_actionLogout;
-
-    QAction *_actionNewAccountWizard;
-    QAction *_actionSettings;
     QAction *_actionStatus;
-    QAction *_actionEstimate;
-    QAction *_actionRecent;
-    QAction *_actionHelp;
-    QAction *_actionAbout;
-    QAction *_actionQuit;
-    QAction *_actionCrash;
-    QAction *_actionCrashEnforce;
-    QAction *_actionCrashFatal;
-
 
     QList<QAction *> _recentItemsActions;
     Application *_app;
-    QPointer<OwncloudSetupWizard> _wizard;
+
+    // keeping a pointer on those dialogs allows us to make sure they will be shown only once
+    QPointer<Wizard::SetupWizardController> _wizardController;
     QPointer<AboutDialog> _aboutDialog;
 };
 
 } // namespace OCC
-
-#endif // OWNCLOUDGUI_H

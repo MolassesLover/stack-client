@@ -23,18 +23,13 @@
 
 namespace OCC {
 
-inline QByteArray getEtagFromReply(QNetworkReply *reply)
+inline QString getEtagFromReply(QNetworkReply *reply)
 {
-    QByteArray ocEtag = parseEtag(reply->rawHeader("OC-ETag"));
-    QByteArray etag = parseEtag(reply->rawHeader("ETag"));
-    QByteArray ret = ocEtag;
-    if (ret.isEmpty()) {
-        ret = etag;
+    QByteArray rawEtag = reply->rawHeader("OC-ETag");
+    if (rawEtag.isEmpty()) {
+        rawEtag = reply->rawHeader("ETag");
     }
-    if (ocEtag.length() > 0 && ocEtag != etag) {
-        qCDebug(lcPropagator) << "Quite peculiar, we have an etag != OC-Etag [no problem!]" << etag << ocEtag;
-    }
-    return ret;
+    return Utility::normalizeEtag(QString::fromUtf8(rawEtag));
 }
 
 /**
@@ -69,7 +64,15 @@ inline SyncFileItem::Status classifyError(QNetworkReply::NetworkError nerror,
     case 423:
         // "Locked"
         // Should be temporary.
-        Q_FALLTHROUGH();
+        if (anotherSyncNeeded != nullptr) {
+            *anotherSyncNeeded = true;
+        }
+        return SyncFileItem::Message;
+    case 425:
+        // "Too Early"
+        // The file is currently post processed after an upload
+        // once the post processing finished we get a new etag and retry
+        return SyncFileItem::Message;
     case 502:
         // "Bad Gateway"
         // Should be temporary.

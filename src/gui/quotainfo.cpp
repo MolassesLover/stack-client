@@ -14,7 +14,6 @@
 
 #include "quotainfo.h"
 #include "account.h"
-#include "accountstate.h"
 #include "networkjobs.h"
 #include "folderman.h"
 #include "creds/abstractcredentials.h"
@@ -22,22 +21,23 @@
 
 #include <QTimer>
 
+using namespace std::chrono_literals;
+
 namespace OCC {
 
 namespace {
-    static const int defaultIntervalT = 30 * 1000;
-    static const int failIntervalT = 5 * 1000;
+    const auto defaultIntervalT = 30s;
+    const auto failIntervalT = 5s;
 }
 
-QuotaInfo::QuotaInfo(AccountState *accountState, QObject *parent)
+QuotaInfo::QuotaInfo(AccountState *parent)
     : QObject(parent)
-    , _accountState(accountState)
+    , _accountState(parent)
     , _lastQuotaTotalBytes(0)
     , _lastQuotaUsedBytes(0)
     , _active(false)
 {
-    connect(accountState, &AccountState::stateChanged,
-        this, &QuotaInfo::slotAccountStateChanged);
+    connect(parent, &AccountState::stateChanged, this, &QuotaInfo::slotAccountStateChanged);
     connect(&_jobRestartTimer, &QTimer::timeout, this, &QuotaInfo::slotCheckQuota);
     _jobRestartTimer.setSingleShot(true);
 }
@@ -52,7 +52,7 @@ void QuotaInfo::setActive(bool active)
 void QuotaInfo::slotAccountStateChanged()
 {
     if (canGetQuota()) {
-        auto elapsed = _lastQuotaRecieved.msecsTo(QDateTime::currentDateTime());
+        const auto elapsed = std::chrono::seconds(_lastQuotaRecieved.secsTo(QDateTime::currentDateTime()));
         if (_lastQuotaRecieved.isNull() || elapsed >= defaultIntervalT) {
             slotCheckQuota();
         } else {
@@ -72,7 +72,7 @@ void QuotaInfo::slotRequestFailed()
 
 bool QuotaInfo::canGetQuota() const
 {
-    if (!_accountState || !_active) {
+    if (!_accountState || !_active || _accountState->supportsSpaces()) {
         return false;
     }
     AccountPtr account = _accountState->account();
@@ -97,24 +97,23 @@ void QuotaInfo::slotCheckQuota()
         _job->deleteLater();
     }
 
-    AccountPtr account = _accountState->account();
-    _job = new PropfindJob(account, quotaBaseFolder(), this);
-    _job->setProperties(QList<QByteArray>() << "quota-available-bytes"
-                                            << "quota-used-bytes");
-    connect(_job.data(), &PropfindJob::result, this, &QuotaInfo::slotUpdateLastQuota);
+    const AccountPtr &account = _accountState->account();
+    _job = new PropfindJob(account, account->davUrl(), quotaBaseFolder(), PropfindJob::Depth::Zero, this);
+    _job->setProperties({ QByteArrayLiteral("quota-available-bytes"), QByteArrayLiteral("quota-used-bytes") });
+    connect(_job.data(), &PropfindJob::directoryListingIterated, this, &QuotaInfo::slotUpdateLastQuota);
     connect(_job.data(), &AbstractNetworkJob::networkError, this, &QuotaInfo::slotRequestFailed);
     _job->start();
 }
 
-void QuotaInfo::slotUpdateLastQuota(const QMap<QString, QString> &result)
+void QuotaInfo::slotUpdateLastQuota(const QString &, const QMap<QString, QString> &result)
 {
     // The server can return fractional bytes (#1374)
     // <d:quota-available-bytes>1374532061.2</d:quota-available-bytes>
-    qint64 avail = result["quota-available-bytes"].toDouble();
-    _lastQuotaUsedBytes = result["quota-used-bytes"].toDouble();
+    qint64 avail = result[QStringLiteral("quota-available-bytes")].toDouble();
+    _lastQuotaUsedBytes = result[QStringLiteral("quota-used-bytes")].toDouble();
     // negative value of the available quota have special meaning (#3940)
     _lastQuotaTotalBytes = avail >= 0 ? _lastQuotaUsedBytes + avail : avail;
-    emit quotaUpdated(_lastQuotaTotalBytes, _lastQuotaUsedBytes);
+    Q_EMIT quotaUpdated(_lastQuotaTotalBytes, _lastQuotaUsedBytes);
     _jobRestartTimer.start(defaultIntervalT);
     _lastQuotaRecieved = QDateTime::currentDateTime();
 }

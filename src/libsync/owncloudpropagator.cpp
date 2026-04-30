@@ -30,8 +30,7 @@
 #include "propagatorjobs.h"
 
 #ifdef Q_OS_WIN
-#include <winbase.h>
-#include <windef.h>
+#include "common/utility_win.h"
 #endif
 
 #include <QApplication>
@@ -41,8 +40,9 @@
 #include <QObject>
 #include <QStack>
 #include <QTimer>
-#include <QTimerEvent>
 #include <qmath.h>
+
+using namespace std::chrono_literals;
 
 namespace OCC {
 
@@ -82,9 +82,7 @@ OwncloudPropagator::~OwncloudPropagator()
 
 int OwncloudPropagator::maximumActiveTransferJob()
 {
-    if (_downloadLimit != 0
-        || _uploadLimit != 0
-        || !_syncOptions._parallelNetworkJobs) {
+    if (_bandwidthManager || !_syncOptions._parallelNetworkJobs) {
         // disable parallelism when there is a network limit.
         return 1;
     }
@@ -111,12 +109,12 @@ PropagateItemJob::~PropagateItemJob()
 
 bool PropagateItemJob::scheduleSelfOrChild()
 {
-    if (_state != NotYetStarted) {
+    if (state() != NotYetStarted) {
         return false;
     }
-    qCInfo(lcPropagator) << "Starting" << _item->_instruction << "propagation of" << _item->destination() << "by" << this;
+    qCInfo(lcPropagator) << "Starting propagation of" << _item << "by" << this;
 
-    _state = Running;
+    setState(Running);
     if (thread() != QApplication::instance()->thread()) {
         QMetaObject::invokeMethod(this, &PropagateItemJob::start); // We could be in a different thread (neon jobs)
     } else {
@@ -150,7 +148,7 @@ static SyncJournalErrorBlacklistRecord createBlacklistEntry(
     entry._file = item._file;
     entry._errorString = item._errorString;
     entry._lastTryModtime = item._modtime;
-    entry._lastTryEtag = item._etag;
+    entry._lastTryEtag = item._etag.toUtf8();
     entry._lastTryTime = Utility::qDateTimeToTime_t(QDateTime::currentDateTimeUtc());
     entry._renameTarget = item._renameTarget;
     entry._retryCount = old._retryCount + 1;
@@ -228,8 +226,8 @@ static void blacklistUpdate(SyncJournalDb *journal, SyncFileItem &item)
 void PropagateItemJob::done(SyncFileItem::Status statusArg, const QString &errorString)
 {
     // Duplicate calls to done() are a logic error
-    OC_ENFORCE(_state != Finished);
-    _state = Finished;
+    OC_ENFORCE(state() != Finished);
+    setState(Finished);
 
     _item->_status = statusArg;
 
@@ -255,14 +253,19 @@ void PropagateItemJob::done(SyncFileItem::Status statusArg, const QString &error
     // Blacklist handling
     switch (_item->_status) {
     case SyncFileItem::SoftError:
+        [[fallthrough]];
     case SyncFileItem::FatalError:
+        [[fallthrough]];
     case SyncFileItem::NormalError:
+        [[fallthrough]];
     case SyncFileItem::DetailError:
+        [[fallthrough]];
     case SyncFileItem::Message:
         // Check the blacklist, possibly adjusting the item (including its status)
         blacklistUpdate(propagator()->_journal, *_item);
         break;
     case SyncFileItem::Success:
+        [[fallthrough]];
     case SyncFileItem::Restoration:
         if (_item->_hasBlacklistEntry) {
             // wipe blacklist entry.
@@ -274,10 +277,16 @@ void PropagateItemJob::done(SyncFileItem::Status statusArg, const QString &error
         }
         break;
     case SyncFileItem::Conflict:
+        [[fallthrough]];
     case SyncFileItem::FileIgnored:
+        [[fallthrough]];
     case SyncFileItem::NoStatus:
+        [[fallthrough]];
     case SyncFileItem::BlacklistedError:
+        [[fallthrough]];
     case SyncFileItem::Excluded:
+        [[fallthrough]];
+    case SyncFileItem::FilenameReserved:
         // nothing
         break;
     case SyncFileItem::StatusCount:
@@ -294,13 +303,13 @@ void PropagateItemJob::done(SyncFileItem::Status statusArg, const QString &error
         // we are either not a directory or we are a PropagateDirectory job
         // and an actual instruction was performed for this directory.
         Q_ASSERT(!_item->_relevantDirectoyInstruction || qobject_cast<PropagateDirectory *>(this));
-        emit propagator()->itemCompleted(_item);
+        Q_EMIT propagator()->itemCompleted(_item);
     } else {
         // the directoy needs to call done() in PropagateDirectory::slotSubJobsFinished
         // we don't notify itemCompleted yet as the directory is only complete once its child items are complete.
         _item->_relevantDirectoyInstruction = true;
     }
-    emit finished(_item->_status);
+    Q_EMIT finished(_item->_status);
     if (_item->_status == SyncFileItem::FatalError) {
         // Abort all remaining jobs.
         propagator()->abort();
@@ -311,13 +320,15 @@ void PropagateItemJob::done(SyncFileItem::Status statusArg, const QString &error
 
 PropagateItemJob *OwncloudPropagator::createJob(const SyncFileItemPtr &item)
 {
-    bool deleteExisting = item->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE;
-    switch (item->_instruction) {
+    qCDebug(lcPropagator) << "Propagating:" << item;
+    const bool deleteExisting = item->instruction() == CSYNC_INSTRUCTION_TYPE_CHANGE;
+    switch (item->instruction()) {
     case CSYNC_INSTRUCTION_REMOVE:
-        if (item->_direction == SyncFileItem::Down)
+        if (item->_direction == SyncFileItem::Down) {
             return new PropagateLocalRemove(this, item);
-        else
+        } else {
             return new PropagateRemoteDelete(this, item);
+        }
     case CSYNC_INSTRUCTION_NEW:
     case CSYNC_INSTRUCTION_TYPE_CHANGE:
     case CSYNC_INSTRUCTION_CONFLICT:
@@ -370,9 +381,6 @@ PropagateItemJob *OwncloudPropagator::createJob(const SyncFileItemPtr &item)
     case CSYNC_INSTRUCTION_ERROR:
         return new PropagateIgnoreJob(this, item);
     case CSYNC_INSTRUCTION_NONE:
-    case CSYNC_INSTRUCTION_STAT_ERROR:
-    case CSYNC_INSTRUCTION_EVAL_RENAME:
-    case CSYNC_INSTRUCTION_EVAL:
         return nullptr;
     }
     Q_UNREACHABLE();
@@ -384,126 +392,166 @@ qint64 OwncloudPropagator::smallFileSize()
     return smallFileSize;
 }
 
+/**
+ * This builds all the jobs needed for the propagation.
+ * Each directory is a PropagateDirectory job, which contains the files in it.
+ */
 void OwncloudPropagator::start(SyncFileItemSet &&items)
 {
-    /* This builds all the jobs needed for the propagation.
-     * Each directory is a PropagateDirectory job, which contains the files in it.
-     * In order to do that we loop over the items. (which are sorted by destination)
-     * When we enter a directory, we can create the directory job and push it on the stack. */
+    // The items list is sorted in such a way that an item for a directory come before any items
+    // inside that directory. For example:
+    //  - A       <--- directory
+    //  - A/B     <--- directory
+    //  - A/B/1   <--- file
+    //  - A/2     <--- file
+    // This is important, because we rely on the fact that all actions for items inside a directory
+    // are grouped together, and that an action on the directory itself preceeds the actions for
+    // its child items.
 
     _rootJob.reset(new PropagateRootDirectory(this));
-    QStack<QPair<QString /* directory name */, PropagateDirectory * /* job */>> directories;
-    directories.push(qMakePair(QString(), _rootJob.data()));
-    QVector<PropagatorJob *> directoriesToRemove;
-    QString removedDirectory;
-    QString maybeConflictDirectory;
-    for (const auto &item : qAsConst(items)) {
-        if (!removedDirectory.isEmpty() && item->_file.startsWith(removedDirectory)) {
-            // this is an item in a directory which is going to be removed.
-            PropagateDirectory *delDirJob = qobject_cast<PropagateDirectory *>(directoriesToRemove.first());
 
-            if (item->_instruction == CSYNC_INSTRUCTION_REMOVE) {
+    // The algorithm could be done recursively, but the implementation is done iteratively in order
+    // to prevent us running out of stack space. So the next 3 variables are used to maintain the
+    // state.
+
+    // The directories stack below has the current directory on top of the stack. So if we're
+    // processing directory `/A/B/C`, then the stack looks like this:
+    //  - PropagateDirectory job for A/B/C  <--- top-of-stack
+    //  - PropagateDirectory job for A/B
+    //  - PropagateDirectory job for A
+    //  - PropagateDirectory job for /      <--- bottom-of-stack
+    //
+    // IMPORTANT: this parent stack is also used when a directory is removed
+    // (`CSYNC_INSTRUCTION_REMOVE` in the last step below), in order to suppress updating the etag
+    // of the parents of the to-be-removed directory. See the comment in the code for more information.
+    QStack<QPair<QString /* directory name */, PropagateDirectory * /* job */>> directories;
+    directories.push({QString(), _rootJob.data()});
+
+    // Due to the ordering of the items, it can happen that we have the following list:
+    //  - remove directory A
+    //  - remove file A/a
+    //  - etc
+    // So when we find a have a sync instruction to remove a directory, we remember it in the
+    // `currentRemoveDirectoryJob` variable, so we know/see it when processing the next item
+    // in the list.
+    PropagatorJob *currentRemoveDirectoryJob = nullptr;
+
+    // We skip items inside conflict directories. So, when we see an item that's marked as such,
+    // remember its name to see if in the next iteration, we will hit an item for that directory.
+    // See the `else` statment in the second step.
+    QString maybeConflictDirectory;
+
+    for (const auto &item : std::as_const(items)) {
+        // First check if this is an item in a directory which is going to be removed.
+        if (currentRemoveDirectoryJob && FileSystem::isChildPathOf(item->_file, currentRemoveDirectoryJob->path())) {
+            // Check the sync instruction for the item:
+            if (item->instruction() == CSYNC_INSTRUCTION_REMOVE) {
                 // already taken care of. (by the removal of the parent directory)
 
-                // increase the number of subjobs that would be there.
-                if (delDirJob) {
+                if (auto delDirJob = qobject_cast<PropagateDirectory *>(currentRemoveDirectoryJob)) {
+                    // increase the number of subjobs that would be there.
                     delDirJob->increaseAffectedCount();
                 }
                 continue;
-            } else if (item->isDirectory()
-                && (item->_instruction == CSYNC_INSTRUCTION_NEW
-                       || item->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE)) {
-                // create a new directory within a deleted directory? That can happen if the directory
+            } else if (item->isDirectory() && (item->instruction() & (CSYNC_INSTRUCTION_NEW | CSYNC_INSTRUCTION_TYPE_CHANGE))) {
+                // Create a new directory within a deleted directory? That can happen if the directory
                 // etag was not fetched properly on the previous sync because the sync was aborted
                 // while uploading this directory (which is now removed).  We can ignore it.
-                if (delDirJob) {
+                if (auto delDirJob = qobject_cast<PropagateDirectory *>(currentRemoveDirectoryJob)) {
+                    // increase the number of subjobs that would be there.
                     delDirJob->increaseAffectedCount();
                 }
                 continue;
-            } else if (item->_instruction == CSYNC_INSTRUCTION_IGNORE) {
+            } else if (item->instruction() & (CSYNC_INSTRUCTION_IGNORE | CSYNC_INSTRUCTION_NONE)) {
                 continue;
-            } else if (item->_instruction == CSYNC_INSTRUCTION_RENAME) {
+            } else if (item->instruction() != CSYNC_INSTRUCTION_RENAME) {
                 // all is good, the rename will be executed before the directory deletion
-            } else {
-                qCWarning(lcPropagator) << "WARNING:  Job within a removed directory?  This should not happen!"
-                                        << item->_file << item->_instruction;
+                qCWarning(lcPropagator) << "WARNING:  Job within a removed directory?  This should not happen!" << item->_file << item->instruction();
+                Q_ASSERT(false); // we shouldn't land here, but assert for debug purposes
             }
         }
 
-        // If a CONFLICT item contains files these can't be processed because
+        // Second step: if a CONFLICT item contains files, these files can't be processed because
         // the conflict handling is likely to rename the directory. This can happen
         // when there's a new local directory at the same time as a remote file.
         if (!maybeConflictDirectory.isEmpty()) {
-            if (item->destination().startsWith(maybeConflictDirectory)) {
-                qCInfo(lcPropagator) << "Skipping job inside CONFLICT directory"
-                                     << item->_file << item->_instruction;
-                item->_instruction = CSYNC_INSTRUCTION_NONE;
+            if (FileSystem::isChildPathOf(item->destination(), maybeConflictDirectory)) {
+                // We're processing an item in a CONFLICT directory.
+                qCInfo(lcPropagator) << "Skipping job inside CONFLICT directory" << item->_file << item->instruction();
+                item->setInstruction(CSYNC_INSTRUCTION_NONE);
                 continue;
             } else {
+                // This is not an item inside the conflict directory, which means we're done
+                // processing the conflict directory in the previous iteration, so clear the string.
                 maybeConflictDirectory.clear();
             }
         }
 
-        while (!item->destination().startsWith(directories.top().first)) {
+        // Thirth step: pop the directory stack when we're finished there.
+        // For example, we were processing directory `A/B`, which means that the
+        // `PropagateDirectory` job for `B` is on top of the stack. If we now have
+        // an item `A/c`, then we're back to processing directory `A`, so we have
+        // to pop the `B` job off of the stack.
+        while (!FileSystem::isChildPathOf(item->destination(), directories.top().first)) {
             directories.pop();
         }
 
+        // The last step is to add a subtask for the item. There are 4 cases covered here:
+        // a type change vs. a removal, and a file vs. a directory.
         if (item->isDirectory()) {
             PropagateDirectory *dir = new PropagateDirectory(this, item);
 
-            if (item->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE
-                && item->_direction == SyncFileItem::Up) {
+            if (item->instruction() == CSYNC_INSTRUCTION_TYPE_CHANGE && item->_direction == SyncFileItem::Up) {
                 // Skip all potential uploads to the new folder.
                 // Processing them now leads to problems with permissions:
                 // checkForPermissions() has already run and used the permissions
                 // of the file we're about to delete to decide whether uploading
                 // to the new dir is ok...
-                for (const auto &item2 : qAsConst(items)) {
-                    if (item2->destination().startsWith(item->destination() + QLatin1Char('/'))) {
-                        item2->_instruction = CSYNC_INSTRUCTION_NONE;
+                for (const auto &item2 : std::as_const(items)) {
+                    if (item2 != item && FileSystem::isChildPathOf(item2->destination(), item->destination())) {
+                        item2->setInstruction(CSYNC_INSTRUCTION_NONE);
                         _anotherSyncNeeded = true;
                     }
                 }
             }
 
-            if (item->_instruction == CSYNC_INSTRUCTION_REMOVE) {
+            if (item->instruction() == CSYNC_INSTRUCTION_REMOVE) {
                 // We do the removal of directories at the end, because there might be moves from
                 // these directories that will happen later.
-                directoriesToRemove.prepend(dir);
-                removedDirectory = item->_file + QLatin1Char('/');
+                currentRemoveDirectoryJob = dir;
+                _rootJob->addDeleteJob(currentRemoveDirectoryJob);
 
                 // We should not update the etag of parent directories of the removed directory
                 // since it would be done before the actual remove (issue #1845)
                 // NOTE: Currently this means that we don't update those etag at all in this sync,
                 //       but it should not be a problem, they will be updated in the next sync.
-                for (int i = 0; i < directories.size(); ++i) {
-                    if (directories[i].second->item()->_instruction == CSYNC_INSTRUCTION_UPDATE_METADATA)
-                        directories[i].second->item()->_instruction = CSYNC_INSTRUCTION_NONE;
+                for (auto &dir : directories) {
+                    if (dir.second->item()->instruction() == CSYNC_INSTRUCTION_UPDATE_METADATA) {
+                        dir.second->item()->setInstruction(CSYNC_INSTRUCTION_NONE);
+                        _anotherSyncNeeded = true;
+                    }
                 }
             } else {
-                PropagateDirectory *currentDirJob = directories.top().second;
-                currentDirJob->appendJob(dir);
+                directories.top().second->appendJob(dir);
             }
-            directories.push(qMakePair(item->destination() + QLatin1Char('/'), dir));
+
+            directories.push(qMakePair(item->destination(), dir));
         } else {
-            if (item->_instruction == CSYNC_INSTRUCTION_TYPE_CHANGE) {
+            // The item is not a directory, but a file.
+            if (item->instruction() == CSYNC_INSTRUCTION_TYPE_CHANGE) {
                 // will delete directories, so defer execution
-                directoriesToRemove.prepend(createJob(item));
-                removedDirectory = item->_file + QLatin1Char('/');
+                currentRemoveDirectoryJob = createJob(item);
+                _rootJob->addDeleteJob(currentRemoveDirectoryJob);
             } else {
                 directories.top().second->appendTask(item);
             }
 
-            if (item->_instruction == CSYNC_INSTRUCTION_CONFLICT) {
+            if (item->instruction() == CSYNC_INSTRUCTION_CONFLICT) {
                 // This might be a file or a directory on the local side. If it's a
                 // directory we want to skip processing items inside it.
-                maybeConflictDirectory = item->_file + QLatin1Char('/');
+                maybeConflictDirectory = item->_file;
             }
         }
-    }
-
-    for (auto *it : qAsConst(directoriesToRemove)) {
-        _rootJob->_dirDeletionJobs.appendJob(it);
     }
 
     connect(_rootJob.data(), &PropagatorJob::finished, this, &OwncloudPropagator::emitFinished);
@@ -517,18 +565,11 @@ const SyncOptions &OwncloudPropagator::syncOptions() const
     return _syncOptions;
 }
 
-void OwncloudPropagator::setSyncOptions(const SyncOptions &syncOptions)
-{
-    _syncOptions = syncOptions;
-    _chunkSize = syncOptions._initialChunkSize;
-}
-
 Result<QString, bool> OwncloudPropagator::localFileNameClash(const QString &relFile)
 {
     OC_ASSERT(!relFile.isEmpty());
     if (!relFile.isEmpty() && Utility::fsCasePreserving()) {
         const QFileInfo fileInfo(_localDir + relFile);
-        qCDebug(lcPropagator) << "CaseClashCheck for " << fileInfo.filePath();
 #ifdef Q_OS_MAC
         if (!fileInfo.exists()) {
             return false;
@@ -542,12 +583,10 @@ Result<QString, bool> OwncloudPropagator::localFileNameClash(const QString &relF
         }
 #elif defined(Q_OS_WIN)
         WIN32_FIND_DATA FindFileData;
-        HANDLE hFind;
-
-        hFind = FindFirstFileW(reinterpret_cast<const wchar_t *>(FileSystem::longWinPath(fileInfo.filePath()).utf16()), &FindFileData);
+        const Utility::Handle hFind(FindFirstFileW(reinterpret_cast<const wchar_t *>(FileSystem::longWinPath(fileInfo.filePath()).utf16()), &FindFileData),
+            [](HANDLE h) { FindClose(h); });
         if (hFind != INVALID_HANDLE_VALUE) {
             const QString realFileName = QString::fromWCharArray(FindFileData.cFileName);
-            FindClose(hFind);
 
             if (!fileInfo.filePath().endsWith(realFileName, Qt::CaseSensitive)) {
                 const QString clashName = fileInfo.path() + QLatin1Char('/') + realFileName;
@@ -612,7 +651,7 @@ void OwncloudPropagator::scheduleNextJob()
 {
     if (_jobScheduled) return; // don't schedule more than 1
     _jobScheduled = true;
-    QTimer::singleShot(3, this, &OwncloudPropagator::scheduleNextJobImpl);
+    QTimer::singleShot(0, this, &OwncloudPropagator::scheduleNextJobImpl);
 }
 
 void OwncloudPropagator::scheduleNextJobImpl()
@@ -650,12 +689,35 @@ void OwncloudPropagator::scheduleNextJobImpl()
 
 void OwncloudPropagator::reportFileTotal(const SyncFileItem &item, qint64 newSize)
 {
-    emit updateFileTotal(item, newSize);
+    Q_EMIT updateFileTotal(item, newSize);
+}
+
+void OwncloudPropagator::abort()
+{
+    if (_abortRequested)
+        return;
+    if (_rootJob) {
+        // Connect to abortFinished  which signals that abort has been asynchronously finished
+        connect(_rootJob.data(), &PropagateDirectory::abortFinished, this, &OwncloudPropagator::emitFinished);
+
+        // Use Queued Connection because we're possibly already in an item's finished stack
+        QMetaObject::invokeMethod(
+            _rootJob.data(), [this] {
+                _rootJob->abort(PropagatorJob::AbortType::Asynchronous);
+            },
+            Qt::QueuedConnection);
+
+        // Give asynchronous abort 5 sec to finish on its own
+        QTimer::singleShot(5s, this, &OwncloudPropagator::abortTimeout);
+    } else {
+        // No root job, call emitFinished
+        emitFinished(SyncFileItem::NormalError);
+    }
 }
 
 void OwncloudPropagator::reportProgress(const SyncFileItem &item, qint64 bytes)
 {
-    emit progress(item, bytes);
+    Q_EMIT progress(item, bytes);
 }
 
 AccountPtr OwncloudPropagator::account() const
@@ -698,14 +760,12 @@ bool OwncloudPropagator::createConflict(const SyncFileItemPtr &item,
     // If the file is locked, we want to retry this sync when it
     // becomes available again.
     if (FileSystem::isFileLocked(fn, FileSystem::LockMode::Exclusive)) {
-        emit seenLockedFile(fn, FileSystem::LockMode::Exclusive);
+        Q_EMIT seenLockedFile(fn, FileSystem::LockMode::Exclusive);
         if (error)
             *error = tr("File %1 is currently in use").arg(fn);
         return false;
     }
 
-    emit touchedFile(fn);
-    emit touchedFile(conflictFilePath);
     if (!FileSystem::rename(fn, conflictFilePath, &renameError)) {
         // If the rename fails, don't replace it.
         if (error)
@@ -737,10 +797,10 @@ bool OwncloudPropagator::createConflict(const SyncFileItemPtr &item,
             conflictItem->_file = conflictFileName;
             conflictItem->_type = ItemTypeFile;
             conflictItem->_direction = SyncFileItem::Up;
-            conflictItem->_instruction = CSYNC_INSTRUCTION_NEW;
+            conflictItem->setInstruction(CSYNC_INSTRUCTION_NEW);
             conflictItem->_modtime = conflictModTime;
             conflictItem->_size = item->_previousSize;
-            emit newItem(conflictItem);
+            Q_EMIT newItem(conflictItem);
             composite->appendTask(conflictItem);
         } else {
             // Directories we can't process in one go. The next sync run
@@ -765,7 +825,6 @@ Result<Vfs::ConvertToPlaceholderResult, QString> OwncloudPropagator::updatePlace
             // don't use destinatio() with suffix placeholder
             const auto pin = syncOptions()._vfs->pinState(item._file);
             if (pin && pin.get() == PinState::AlwaysLocal) {
-                qDebug() << fileName << item.destination() << item._file;
                 return false;
             }
         }
@@ -778,10 +837,14 @@ Result<Vfs::ConvertToPlaceholderResult, QString> OwncloudPropagator::updateMetad
 {
     const QString fsPath = fullLocalPath(item.destination());
     const auto result = updatePlaceholder(item, fsPath, {});
-    if (!result || result.get() != Vfs::ConvertToPlaceholderResult::Ok) {
+    if (!result) {
         return result;
     }
-    const auto record = item.toSyncJournalFileRecordWithInode(fsPath);
+    auto record = item.toSyncJournalFileRecordWithInode(fsPath);
+    if (result.get() == Vfs::ConvertToPlaceholderResult::Locked) {
+        record._hasDirtyPlaceholder = true;
+        Q_EMIT seenLockedFile(fullLocalPath(item._file), FileSystem::LockMode::Exclusive);
+    }
     const auto dBresult = _journal->setFileRecord(record);
     if (!dBresult) {
         return dBresult.error();
@@ -791,10 +854,16 @@ Result<Vfs::ConvertToPlaceholderResult, QString> OwncloudPropagator::updateMetad
 
 // ================================================================================
 
-PropagatorJob::PropagatorJob(OwncloudPropagator *propagator)
+PropagatorJob::PropagatorJob(OwncloudPropagator *propagator, const QString &path)
     : QObject(propagator)
-    , _state(NotYetStarted)
+    , _path(path)
+    , _jobState(NotYetStarted)
 {
+}
+
+void PropagatorJob::setState(JobState state)
+{
+    _jobState = state;
 }
 
 OwncloudPropagator *PropagatorJob::propagator() const
@@ -822,7 +891,7 @@ void PropagatorCompositeJob::slotSubJobAbortFinished()
 
     // Emit abort if last job has been aborted
     if (_abortsCount == 0) {
-        emit abortFinished();
+        Q_EMIT abortFinished();
     }
 }
 
@@ -834,18 +903,18 @@ void PropagatorCompositeJob::appendJob(PropagatorJob *job)
 
 bool PropagatorCompositeJob::scheduleSelfOrChild()
 {
-    if (_state == Finished) {
+    if (state() == Finished) {
         return false;
     }
 
     // Start the composite job
-    if (_state == NotYetStarted) {
-        _state = Running;
+    if (state() == NotYetStarted) {
+        setState(Running);
     }
 
     // Ask all the running composite jobs if they have something new to schedule.
     for (int i = 0; i < _runningJobs.size(); ++i) {
-        OC_ASSERT(_runningJobs.at(i)->_state == Running);
+        OC_ASSERT(_runningJobs.at(i)->state() == Running);
 
         if (possiblyRunNextJob(_runningJobs.at(i))) {
             return true;
@@ -866,7 +935,7 @@ bool PropagatorCompositeJob::scheduleSelfOrChild()
         _tasksToDo.erase(_tasksToDo.begin());
         PropagatorJob *job = propagator()->createJob(nextTask);
         if (!job) {
-            qCWarning(lcDirectory) << "Useless task found for file" << nextTask->destination() << "instruction" << nextTask->_instruction;
+            qCWarning(lcDirectory) << "Useless task found for file" << nextTask->destination() << "instruction" << nextTask->instruction();
             continue;
         }
         appendJob(job);
@@ -897,18 +966,24 @@ void PropagatorCompositeJob::slotSubJobFinished(SyncFileItem::Status status)
 
     // Delete the job and remove it from our list of jobs.
     subJob->deleteLater();
-    int i = _runningJobs.indexOf(subJob);
-    OC_ENFORCE(i >= 0); // should only happen if this function is called more than once
-    _runningJobs.remove(i);
+    OC_ENFORCE(_runningJobs.removeAll(subJob) == 1); // we removed exactly one item
 
     // Any sub job error will cause the whole composite to fail. This is important
     // for knowing whether to update the etag in PropagateDirectory, for example.
-    if (status == SyncFileItem::FatalError
-        || status == SyncFileItem::NormalError
-        || status == SyncFileItem::SoftError
-        || status == SyncFileItem::DetailError
-        || status == SyncFileItem::BlacklistedError) {
-        _hasError = status;
+    switch (status) {
+    case SyncFileItem::FatalError:
+        [[fallthrough]];
+    case SyncFileItem::NormalError:
+        [[fallthrough]];
+    case SyncFileItem::SoftError:
+        [[fallthrough]];
+    case SyncFileItem::DetailError:
+        [[fallthrough]];
+    case SyncFileItem::BlacklistedError:
+        _errorPaths.insert(subJob->path(), status);
+        break;
+    default:
+        break;
     }
 
     if (_jobsToDo.isEmpty() && _tasksToDo.empty() && _runningJobs.isEmpty()) {
@@ -922,11 +997,11 @@ void PropagatorCompositeJob::finalize()
 {
     // The propagator will do parallel scheduling and this could be posted
     // multiple times on the event loop, ignore the duplicate calls.
-    if (_state == Finished)
+    if (state() == Finished)
         return;
 
-    _state = Finished;
-    emit finished(_hasError == SyncFileItem::NoStatus ? SyncFileItem::Success : _hasError);
+    setState(Finished);
+    Q_EMIT finished(_errorPaths.empty() ? SyncFileItem::Success : _errorPaths.last());
 }
 
 qint64 PropagatorCompositeJob::committedDiskSpace() const
@@ -938,15 +1013,20 @@ qint64 PropagatorCompositeJob::committedDiskSpace() const
     return needed;
 }
 
+PropagatorCompositeJob::PropagatorCompositeJob(OwncloudPropagator *propagator, const QString &path)
+    : PropagatorJob(propagator, path)
+{
+}
+
 // ================================================================================
 
 PropagateDirectory::PropagateDirectory(OwncloudPropagator *propagator, const SyncFileItemPtr &item)
     : PropagateItemJob(propagator, item)
     , _firstJob(propagator->createJob(item))
-    , _subJobs(propagator)
+    , _subJobs(propagator, path())
 {
     if (_firstJob) {
-        connect(_firstJob.data(), &PropagatorJob::finished, this, &PropagateDirectory::slotFirstJobFinished);
+        connect(_firstJob.get(), &PropagatorJob::finished, this, &PropagateDirectory::slotFirstJobFinished);
         _firstJob->setAssociatedComposite(&_subJobs);
     }
     connect(&_subJobs, &PropagatorJob::finished, this, &PropagateDirectory::slotSubJobsFinished);
@@ -967,19 +1047,19 @@ PropagatorJob::JobParallelism PropagateDirectory::parallelism()
 
 bool PropagateDirectory::scheduleSelfOrChild()
 {
-    if (_state == Finished) {
+    if (state() == Finished) {
         return false;
     }
 
-    if (_state == NotYetStarted) {
-        _state = Running;
+    if (state() == NotYetStarted) {
+        setState(Running);
     }
 
-    if (_firstJob && _firstJob->_state == NotYetStarted) {
+    if (_firstJob && _firstJob->state() == NotYetStarted) {
         return _firstJob->scheduleSelfOrChild();
     }
 
-    if (_firstJob && _firstJob->_state == Running) {
+    if (_firstJob && _firstJob->state() == Running) {
         // Don't schedule any more job until this is done.
         return false;
     }
@@ -989,12 +1069,19 @@ bool PropagateDirectory::scheduleSelfOrChild()
 
 void PropagateDirectory::slotFirstJobFinished(SyncFileItem::Status status)
 {
-    _firstJob.take()->deleteLater();
+    _firstJob.release()->deleteLater();
 
-    if (status != SyncFileItem::Success
-        && status != SyncFileItem::Restoration
-        && status != SyncFileItem::Conflict) {
-        if (_state != Finished) {
+    switch (status) {
+    // non critical states
+    case SyncFileItem::Success:
+        [[fallthrough]];
+    case SyncFileItem::Restoration:
+        [[fallthrough]];
+    case SyncFileItem::Conflict:
+        break;
+    // handle all other cases as errors
+    default:
+        if (state() != Finished) {
             // Synchronously abort
             abort(AbortType::Synchronous);
             done(status);
@@ -1019,13 +1106,12 @@ void PropagateDirectory::slotSubJobsFinished(const SyncFileItem::Status status)
         if (status == SyncFileItem::Success) {
             // If a directory is renamed, recursively delete any stale items
             // that may still exist below the old path.
-            if (_item->_instruction == CSYNC_INSTRUCTION_RENAME
-                && _item->_originalFile != _item->_renameTarget) {
+            if (_item->instruction() == CSYNC_INSTRUCTION_RENAME && _item->_originalFile != _item->_renameTarget) {
                 // TODO: check result but it breaks TestDatabaseError
                 propagator()->_journal->deleteFileRecord(_item->_originalFile, true);
             }
 
-            if (_item->_instruction == CSYNC_INSTRUCTION_NEW && _item->_direction == SyncFileItem::Down) {
+            if (_item->instruction() == CSYNC_INSTRUCTION_NEW && _item->_direction == SyncFileItem::Down) {
                 // special case for local MKDIR, set local directory mtime
                 // (it's not synced later at all, but can be nice to have it set initially)
                 OC_ASSERT(FileSystem::setModTime(propagator()->fullLocalPath(_item->destination()), _item->_modtime));
@@ -1034,7 +1120,7 @@ void PropagateDirectory::slotSubJobsFinished(const SyncFileItem::Status status)
             // the directory has been propagated. Otherwise the directory
             // could appear locally without being added to the database.
             // Additionally we need to convert those folders to placeholders with cfapi vfs.
-            if (_item->_instruction & (CSYNC_INSTRUCTION_RENAME | CSYNC_INSTRUCTION_NEW | CSYNC_INSTRUCTION_UPDATE_METADATA)) {
+            if (_item->instruction() & (CSYNC_INSTRUCTION_RENAME | CSYNC_INSTRUCTION_NEW | CSYNC_INSTRUCTION_UPDATE_METADATA)) {
                 // metatdata changes are relevant
                 _item->_relevantDirectoyInstruction = true;
                 _item->_status = SyncFileItem::Success;
@@ -1057,17 +1143,21 @@ void PropagateDirectory::slotSubJobsFinished(const SyncFileItem::Status status)
 
     // don't call done, we only propagate the state of the child items
     // and we don't want error handling for this folder for an error that happend on a child
-    Q_ASSERT(_state != Finished);
-    _state = Finished;
-    emit finished(status);
+    Q_ASSERT(state() != Finished);
+    setState(Finished);
+    Q_EMIT finished(status);
     if (_item->_relevantDirectoyInstruction) {
-        emit propagator()->itemCompleted(_item);
+        Q_EMIT propagator()->itemCompleted(_item);
     }
 }
 
 PropagateRootDirectory::PropagateRootDirectory(OwncloudPropagator *propagator)
-    : PropagateDirectory(propagator, SyncFileItemPtr(new SyncFileItem))
-    , _dirDeletionJobs(propagator)
+    : PropagateDirectory(propagator, SyncFileItemPtr([] {
+        auto f = new SyncFileItem;
+        f->_file = QLatin1Char('/');
+        return f;
+    }()))
+    , _dirDeletionJobs(propagator, path())
 {
     connect(&_dirDeletionJobs, &PropagatorJob::finished, this, &PropagateRootDirectory::slotDirDeletionJobsFinished);
 }
@@ -1080,10 +1170,11 @@ PropagatorJob::JobParallelism PropagateRootDirectory::parallelism()
 
 void PropagateRootDirectory::abort(PropagatorJob::AbortType abortType)
 {
-    if (_firstJob)
+    if (_firstJob) {
         // Force first job to abort synchronously
         // even if caller allows async abort (asyncAbort)
         _firstJob->abort(AbortType::Synchronous);
+    }
 
     if (abortType == AbortType::Asynchronous) {
         struct AbortsFinished {
@@ -1095,12 +1186,12 @@ void PropagateRootDirectory::abort(PropagatorJob::AbortType abortType)
         connect(&_subJobs, &PropagatorCompositeJob::abortFinished, this, [this, abortStatus]() {
             abortStatus->subJobsFinished = true;
             if (abortStatus->subJobsFinished && abortStatus->dirDeletionFinished)
-                emit abortFinished();
+                Q_EMIT abortFinished();
         });
         connect(&_dirDeletionJobs, &PropagatorCompositeJob::abortFinished, this, [this, abortStatus]() {
             abortStatus->dirDeletionFinished = true;
             if (abortStatus->subJobsFinished && abortStatus->dirDeletionFinished)
-                emit abortFinished();
+                Q_EMIT abortFinished();
         });
     }
     _subJobs.abort(abortType);
@@ -1114,40 +1205,67 @@ qint64 PropagateRootDirectory::committedDiskSpace() const
 
 bool PropagateRootDirectory::scheduleSelfOrChild()
 {
-    if (_state == Finished)
+    if (state() == Finished) {
         return false;
+    }
 
-    if (PropagateDirectory::scheduleSelfOrChild())
+    if (PropagateDirectory::scheduleSelfOrChild()) {
         return true;
+    }
 
     // Important: Finish _subJobs before scheduling any deletes.
-    if (_subJobs._state != Finished)
+    if (_subJobs.state() != Finished) {
         return false;
+    }
 
     return _dirDeletionJobs.scheduleSelfOrChild();
 }
 
 void PropagateRootDirectory::slotSubJobsFinished(SyncFileItem::Status status)
 {
-    if (status != SyncFileItem::Success
-        && status != SyncFileItem::Restoration
-        && status != SyncFileItem::Conflict) {
-        if (_state != Finished) {
-            // Synchronously abort
-            abort(AbortType::Synchronous);
-            _state = Finished;
-            emit finished(status);
+    switch (status) {
+    // non critical states
+    case SyncFileItem::Success:
+        [[fallthrough]];
+    case SyncFileItem::Restoration:
+        [[fallthrough]];
+    case SyncFileItem::Conflict:
+        break;
+    // handle all other cases as errors
+    default:
+        _status = status;
+        if (state() != Finished) {
+            auto subJob = qobject_cast<PropagatorCompositeJob *>(sender());
+            if (OC_ENSURE(subJob)) {
+                const QMap<QString, SyncFileItem::Status> errorPaths = subJob->errorPaths();
+                auto deleteJobs = _dirDeletionJobs.jobsToDo();
+                deleteJobs.erase(std::remove_if(deleteJobs.begin(), deleteJobs.end(),
+                                     [&](auto *p) {
+                                         for (const auto &[path, error] : Utility::asKeyValueRange(errorPaths)) {
+                                             const QFileInfo info(path);
+                                             if (FileSystem::isChildPathOf(p->path(), info.isDir() ? info.filePath() : info.path())) {
+                                                 return true;
+                                             }
+                                         }
+                                         return false;
+                                     }),
+                    deleteJobs.end());
+                _dirDeletionJobs.setJobsToDo(deleteJobs);
+            }
         }
-        return;
     }
-
     propagator()->scheduleNextJob();
 }
 
 void PropagateRootDirectory::slotDirDeletionJobsFinished(SyncFileItem::Status status)
 {
-    _state = Finished;
-    emit finished(status);
+    setState(Finished);
+    Q_EMIT finished(_status != SyncFileItem::NoStatus ? _status : status);
+}
+
+void PropagateRootDirectory::addDeleteJob(PropagatorJob *job)
+{
+    _dirDeletionJobs.appendJob(job);
 }
 
 // ================================================================================
@@ -1182,13 +1300,9 @@ void OCC::PropagateUpdateMetaDataJob::start()
 
     const QString filePath = propagator()->fullLocalPath(_item->destination());
     if (_item->_direction == SyncFileItem::Down) {
-        // If the 'W' remote permission changed, update the local filesystem
         SyncJournalFileRecord prev;
         if (propagator()->_journal->getFileRecord(_item->_file, &prev)
-            && prev.isValid()
-            && prev._remotePerm.hasPermission(RemotePermissions::CanWrite) != _item->_remotePerm.hasPermission(RemotePermissions::CanWrite)) {
-            const bool isReadOnly = !_item->_remotePerm.isNull() && !_item->_remotePerm.hasPermission(RemotePermissions::CanWrite);
-            FileSystem::setFileReadOnlyWeak(filePath, isReadOnly);
+            && prev.isValid()) {
             if (_item->_checksumHeader.isEmpty()) {
                 _item->_checksumHeader = prev._checksumHeader;
             }

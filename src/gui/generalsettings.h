@@ -39,20 +39,20 @@ public:
     explicit GeneralSettings(QWidget *parent = nullptr);
     ~GeneralSettings() override;
 
-signals:
+Q_SIGNALS:
     void showAbout();
+    void syncOptionsChanged();
 
-private slots:
+private Q_SLOTS:
     void saveMiscSettings();
     void slotToggleLaunchOnStartup(bool);
     void slotToggleOptionalDesktopNotifications(bool);
+    void slotIgnoreFilesEditor();
+    void loadMiscSettings();
+
 #ifdef Q_OS_WIN
     void slotShowInExplorerNavigationPane(bool);
 #endif
-    void slotUpdateInfo();
-    void slotUpdateChannelChanged(int index);
-    void slotIgnoreFilesEditor();
-    void loadMiscSettings();
 
 protected:
     void showEvent(QShowEvent *event) override;

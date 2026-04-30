@@ -28,7 +28,7 @@
 #include "syncoptions.h"
 #include "syncfileitem.h"
 
-#include "csync/csync_exclude.h"
+class ExcludedFiles;
 
 namespace OCC {
 
@@ -49,7 +49,7 @@ struct RemoteInfo
 {
     /** FileName of the entry (this does not contains any directory or path, just the plain name */
     QString name;
-    QByteArray etag;
+    QString etag;
     QByteArray fileId;
     QByteArray checksumHeader;
     OCC::RemotePermissions remotePerm;
@@ -89,14 +89,14 @@ public:
     explicit DiscoverySingleLocalDirectoryJob(const AccountPtr &account, const QString &localPath, OCC::Vfs *vfs, QObject *parent = nullptr);
 
     void run() override;
-signals:
+Q_SIGNALS:
     void finished(QVector<LocalInfo> result);
     void finishedFatalError(QString errorString);
     void finishedNonFatalError(QString errorString);
 
     void itemDiscovered(SyncFileItemPtr item);
     void childIgnored(bool b);
-private slots:
+private Q_SLOTS:
 private:
     QString _localPath;
     AccountPtr _account;
@@ -114,28 +114,29 @@ class DiscoverySingleDirectoryJob : public QObject
 {
     Q_OBJECT
 public:
-    explicit DiscoverySingleDirectoryJob(const AccountPtr &account, const QString &path, QObject *parent = nullptr);
+    explicit DiscoverySingleDirectoryJob(const AccountPtr &account, const QUrl &baseUrl, const QString &path, QObject *parent = nullptr);
     // Specify that this is the root and we need to check the data-fingerprint
     void setIsRootPath() { _isRootPath = true; }
+    bool isRootPath() const { return _isRootPath; }
     void start();
     void abort();
 
     // This is not actually a network job, it is just a job
-signals:
+Q_SIGNALS:
     void firstDirectoryPermissions(RemotePermissions);
-    void etag(const QByteArray &, const QDateTime &time);
+    void etag(const QString &, const QDateTime &time);
     void finished(const HttpResult<QVector<RemoteInfo>> &result);
 
-private slots:
+private Q_SLOTS:
     void directoryListingIteratedSlot(const QString &, const QMap<QString, QString> &);
     void lsJobFinishedWithoutErrorSlot();
-    void lsJobFinishedWithErrorSlot(QNetworkReply *);
 
 private:
     QVector<RemoteInfo> _results;
     QString _subPath;
-    QByteArray _firstEtag;
+    QString _firstEtag;
     AccountPtr _account;
+    const QUrl _baseUrl;
     // The first result is for the directory itself and need to be ignored.
     // This flag is true if it was already ignored.
     bool _ignoredFirst;
@@ -145,7 +146,7 @@ private:
     bool _isExternalStorage;
     // If set, the discovery will finish with an error
     QString _error;
-    QPointer<LsColJob> _lsColJob;
+    QPointer<PropfindJob> _proFindJob;
 
 public:
     QByteArray _dataFingerprint;
@@ -165,7 +166,7 @@ class DiscoveryPhase : public QObject
      * can be changed. See findAndCancelDeletedJob(). Note that
      * itemDiscovered() will already have been emitted for the item.
      */
-    QMap<QString, SyncFileItemPtr> _deletedItem;
+    QHash<QString, SyncFileItemPtr> _deletedItem;
 
     /** Maps the db-path of a deleted folder to its queued job.
      *
@@ -177,11 +178,12 @@ class DiscoveryPhase : public QObject
      *
      * See findAndCancelDeletedJob().
      */
+    // needs to be ordered
     QMap<QString, ProcessDirectoryJob *> _queuedDeletedDirectories;
 
     // map source (original path) -> destinations (current server or local path)
-    QMap<QString, QString> _renamedItemsRemote;
-    QMap<QString, QString> _renamedItemsLocal;
+    QHash<QString, QString> _renamedItemsRemote;
+    QHash<QString, QString> _renamedItemsLocal;
 
     // set of paths that should not be removed even though they are removed locally:
     // there was a move to an invalid destination and now the source should be restored
@@ -190,8 +192,8 @@ class DiscoveryPhase : public QObject
     // All entries should have a trailing slash (even files), so lookup with
     // lowerBound() is reliable.
     //
-    // The value of this map doesn't matter.
-    QMap<QString, bool> _forbiddenDeletes;
+    // needs to be sorted
+    std::set<QString> _forbiddenDeletes;
 
     /** Returns whether the db-path has been renamed locally or on the remote.
      *
@@ -203,17 +205,12 @@ class DiscoveryPhase : public QObject
     int _currentlyActiveJobs = 0;
 
     // both must contain a sorted list
-    QStringList _selectiveSyncBlackList;
-    QStringList _selectiveSyncWhiteList;
+    std::set<QString> _selectiveSyncBlackList;
+    std::set<QString> _selectiveSyncWhiteList;
 
     void scheduleMoreJobs();
 
     bool isInSelectiveSyncBlackList(const QString &path) const;
-
-    // Check if the new folder should be deselected or not.
-    // May be async. "Return" via the callback, true if the item is blacklisted
-    void checkSelectiveSyncNewFolder(const QString &path, RemotePermissions rp,
-        std::function<void(bool)> callback);
 
     /** Given an original path, return the target path obtained when renaming is done.
      *
@@ -233,46 +230,56 @@ class DiscoveryPhase : public QObject
      *
      * See _deletedItem and _queuedDeletedDirectories.
      */
-    QPair<bool, QByteArray> findAndCancelDeletedJob(const QString &originalPath);
+    QPair<bool, QString> findAndCancelDeletedJob(const QString &originalPath);
 
 public:
     // input
+    DiscoveryPhase(const AccountPtr &account, const SyncOptions &options, const QUrl &baseUrl, QObject *parent = nullptr)
+        : QObject(parent)
+        , _account(account)
+        , _syncOptions(options)
+        , _baseUrl(baseUrl)
+    {
+    }
+    AccountPtr _account;
+    const SyncOptions _syncOptions;
+    const QUrl _baseUrl;
     QString _localDir; // absolute path to the local directory. ends with '/'
     QString _remoteFolder; // remote folder, ends with '/'
     SyncJournalDb *_statedb;
-    AccountPtr _account;
-    SyncOptions _syncOptions;
     ExcludedFiles *_excludes;
-    QRegExp _invalidFilenameRx; // FIXME: maybe move in ExcludedFiles
+    QRegularExpression _invalidFilenameRx; // FIXME: maybe move in ExcludedFiles
     QStringList _serverBlacklistedFiles; // The blacklist from the capabilities
     bool _ignoreHiddenFiles = false;
     std::function<bool(const QString &)> _shouldDiscoverLocaly;
 
     void startJob(ProcessDirectoryJob *);
 
-    void setSelectiveSyncBlackList(const QStringList &list);
-    void setSelectiveSyncWhiteList(const QStringList &list);
+    void setSelectiveSyncBlackList(const QSet<QString> &list);
+    void setSelectiveSyncWhiteList(const QSet<QString> &list);
 
     // output
     QByteArray _dataFingerprint;
     bool _anotherSyncNeeded = false;
 
-signals:
+    /**
+     * @return whether we are syncing to a ocis space or not
+     */
+    bool isSpace() const;
+
+Q_SIGNALS:
     void fatalError(const QString &errorString);
     void itemDiscovered(const SyncFileItemPtr &item);
     void finished();
-
-    // A new folder was discovered and was not synced because of the confirmation feature
-    void newBigFolder(const QString &folder, bool isExternal);
 
     /** For excluded items that don't show up in itemDiscovered()
       *
       * The path is relative to the sync folder, similar to item->_file
       */
     void silentlyExcluded(const QString &folderPath);
-    void excluded(const QString &folderPath, CSYNC_EXCLUDE_TYPE reason);
+    void excluded(const QString &folderPath);
 };
 
 /// Implementation of DiscoveryPhase::adjustRenamedPath
-QString adjustRenamedPath(const QMap<QString, QString> &renamedItems, const QString &original);
+QString adjustRenamedPath(const QHash<QString, QString> &renamedItems, const QString &original);
 }

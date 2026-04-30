@@ -23,6 +23,8 @@
 
 namespace OCC {
 
+class FolderWatcher;
+
 /**
  * @brief Mac OS X API implementation of FolderWatcher
  * @ingroup gui
@@ -34,10 +36,10 @@ public:
     ~FolderWatcherPrivate();
 
     void startWatching();
-    void doNotifyParent(const QStringList &);
+    void doNotifyParent(const QSet<QString> &);
 
     /// On OSX the watcher is ready when the ctor finished.
-    bool _ready = 1;
+    constexpr bool isReady() const { return true; }
 
 private:
     FolderWatcher *_parent;
@@ -46,6 +48,7 @@ private:
 
     FSEventStreamRef _stream;
 };
-}
+
+} // namespace OCC
 
 #endif

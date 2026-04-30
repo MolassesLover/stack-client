@@ -17,19 +17,23 @@
  */
 
 #include "vfs.h"
+#include "common/filesystembase.h"
+#include "common/version.h"
 #include "plugin.h"
-#include "version.h"
 #include "syncjournaldb.h"
 
-#include "common/filesystembase.h"
-
+#include <QCoreApplication>
 #include <QDir>
-#include <QPluginLoader>
 #include <QLoggingCategory>
+#include <QPluginLoader>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 using namespace OCC;
 
-Q_LOGGING_CATEGORY(lcPlugin, "plugins", QtInfoMsg)
+Q_LOGGING_CATEGORY(lcVfs, "sync.vfs", QtInfoMsg)
+
 
 Vfs::Vfs(QObject* parent)
     : QObject(parent)
@@ -43,23 +47,10 @@ QString Vfs::underlyingFileName(const QString &fileName) const
 
 Vfs::~Vfs() = default;
 
-QString Vfs::modeToString(Mode mode)
-{
-    // Note: Strings are used for config and must be stable
-    switch (mode) {
-    case Off:
-        return QStringLiteral("off");
-    case WithSuffix:
-        return QStringLiteral("suffix");
-    case WindowsCfApi:
-        return QStringLiteral("wincfapi");
-    }
-    return QStringLiteral("off");
-}
-
 Optional<Vfs::Mode> Vfs::modeFromString(const QString &str)
 {
     // Note: Strings are used for config and must be stable
+    // keep in sync with: QString Utility::enumToString(Vfs::Mode mode)
     if (str == QLatin1String("off")) {
         return Off;
     } else if (str == QLatin1String("suffix")) {
@@ -67,8 +58,23 @@ Optional<Vfs::Mode> Vfs::modeFromString(const QString &str)
     } else if (str == QLatin1String("wincfapi")) {
         return WindowsCfApi;
     }
-    qCWarning(lcPlugin) << "Unknown VFS mode string: " << str;
     return Off;
+}
+
+template <>
+QString Utility::enumToString(Vfs::Mode mode)
+{
+    // Note: Strings are used for config and must be stable
+    // keep in sync with: Optional<Vfs::Mode> Vfs::modeFromString(const QString &str)
+    switch (mode) {
+    case Vfs::Mode::WithSuffix:
+        return QStringLiteral("suffix");
+    case Vfs::Mode::WindowsCfApi:
+        return QStringLiteral("wincfapi");
+    case Vfs::Mode::Off:
+        return QStringLiteral("off");
+    }
+    Q_UNREACHABLE();
 }
 
 Result<void, QString> Vfs::checkAvailability(const QString &path, Vfs::Mode mode)
@@ -97,31 +103,31 @@ Result<void, QString> Vfs::checkAvailability(const QString &path, Vfs::Mode mode
 
 void Vfs::start(const VfsSetupParams &params)
 {
-    _setupParams = params;
-    startImpl(params);
+    _setupParams = std::make_unique<VfsSetupParams>(params);
+    startImpl(this->params());
 }
 
 bool Vfs::setPinStateInDb(const QString &folderPath, PinState state)
 {
     auto path = folderPath.toUtf8();
-    _setupParams.journal->internalPinStates().wipeForPathAndBelow(path);
+    params().journal->internalPinStates().wipeForPathAndBelow(path);
     if (state != PinState::Inherited)
-        _setupParams.journal->internalPinStates().setForPath(path, state);
+        params().journal->internalPinStates().setForPath(path, state);
     return true;
 }
 
 Optional<PinState> Vfs::pinStateInDb(const QString &folderPath)
 {
-    auto pin = _setupParams.journal->internalPinStates().effectiveForPath(folderPath.toUtf8());
+    auto pin = params().journal->internalPinStates().effectiveForPath(folderPath.toUtf8());
     return pin;
 }
 
 Vfs::AvailabilityResult Vfs::availabilityInDb(const QString &folderPath)
 {
     auto path = folderPath.toUtf8();
-    auto pin = _setupParams.journal->internalPinStates().effectiveForPathRecursive(path);
+    auto pin = params().journal->internalPinStates().effectiveForPathRecursive(path);
     // not being able to retrieve the pin state isn't too bad
-    auto hydrationStatus = _setupParams.journal->hasHydratedOrDehydratedFiles(path);
+    auto hydrationStatus = params().journal->hasHydratedOrDehydratedFiles(path);
     if (!hydrationStatus)
         return AvailabilityError::DbError;
 
@@ -141,79 +147,107 @@ Vfs::AvailabilityResult Vfs::availabilityInDb(const QString &folderPath)
     return AvailabilityError::NoSuchItem;
 }
 
-VfsOff::VfsOff(QObject *parent)
-    : Vfs(parent)
+void Vfs::wipeDehydratedVirtualFiles()
 {
+    if (mode() == Vfs::Mode::Off) {
+        // there are no placeholders
+        return;
+    }
+    _setupParams->journal->getFilesBelowPath(QByteArray(), [&](const SyncJournalFileRecord &rec) {
+        // only handle dehydrated files
+        if (rec._type != ItemTypeVirtualFile && rec._type != ItemTypeVirtualFileDownload) {
+            return;
+        }
+        const QString relativePath = QString::fromUtf8(rec._path);
+        qCDebug(lcVfs) << "Removing db record for dehydrated file" << relativePath;
+        _setupParams->journal->deleteFileRecord(relativePath);
+
+        // If the local file is a dehydrated placeholder, wipe it too.
+        // Otherwise leave it to allow the next sync to have a new-new conflict.
+        const QString absolutePath = _setupParams->filesystemPath + relativePath;
+        if (QFile::exists(absolutePath)) {
+            // according to our db this is a dehydrated file, check it  to be sure
+            if (isDehydratedPlaceholder(absolutePath)) {
+                qCDebug(lcVfs) << "Removing local dehydrated placeholder" << relativePath;
+                FileSystem::remove(absolutePath);
+            }
+        }
+    });
+
+    _setupParams->journal->forceRemoteDiscoveryNextSync();
+
+    // Postcondition: No ItemTypeVirtualFile / ItemTypeVirtualFileDownload left in the db.
+    // But hydrated placeholders may still be around.
 }
 
-VfsOff::~VfsOff() = default;
+Q_LOGGING_CATEGORY(lcPlugin, "sync.plugins", QtInfoMsg)
 
-static QString modeToPluginName(Vfs::Mode mode)
-{
-    if (mode == Vfs::WithSuffix)
-        return QStringLiteral("suffix");
-    if (mode == Vfs::WindowsCfApi)
-        return QStringLiteral("win");
-    return QString();
-}
+OCC::VfsPluginManager *OCC::VfsPluginManager::_instance = nullptr;
 
-bool OCC::isVfsPluginAvailable(Vfs::Mode mode)
+bool OCC::VfsPluginManager::isVfsPluginAvailable(Vfs::Mode mode) const
 {
-    // TODO: cache plugins available?
-    if (mode == Vfs::Off)
+    {
+        auto result = _pluginCache.constFind(mode);
+        if (result != _pluginCache.cend()) {
+            return *result;
+        }
+    }
+    const bool out = [mode] {
+        const QString name = Utility::enumToString(mode);
+        if (!OC_ENSURE_NOT(name.isEmpty())) {
+            return false;
+        }
+        auto pluginPath = pluginFileName(QStringLiteral("vfs"), name);
+        QPluginLoader loader(pluginPath);
+
+        auto basemeta = loader.metaData();
+        if (basemeta.isEmpty() || !basemeta.contains(QStringLiteral("IID"))) {
+            qCDebug(lcPlugin) << "Plugin doesn't exist:" << loader.fileName() << "LibraryPath:" << QCoreApplication::libraryPaths();
+            return false;
+        }
+        if (basemeta[QStringLiteral("IID")].toString() != QLatin1String("org.owncloud.PluginFactory")) {
+            qCWarning(lcPlugin) << "Plugin has wrong IID" << loader.fileName() << basemeta[QStringLiteral("IID")];
+            return false;
+        }
+
+        auto metadata = basemeta[QStringLiteral("MetaData")].toObject();
+        if (metadata[QStringLiteral("type")].toString() != QLatin1String("vfs")) {
+            qCWarning(lcPlugin) << "Plugin has wrong type" << loader.fileName() << metadata[QStringLiteral("type")];
+            return false;
+        }
+        if (metadata[QStringLiteral("version")].toString() != OCC::Version::version().toString()) {
+            qCWarning(lcPlugin) << "Plugin has wrong version" << loader.fileName() << metadata[QStringLiteral("version")];
+            return false;
+        }
+
+        // Attempting to load the plugin is essential as it could have dependencies that
+        // can't be resolved and thus not be available after all.
+        if (!loader.load()) {
+            qCWarning(lcPlugin) << "Plugin failed to load:" << loader.errorString();
+            return false;
+        }
+
         return true;
-    auto name = modeToPluginName(mode);
-    if (name.isEmpty())
-        return false;
-    auto pluginPath = pluginFileName(QStringLiteral("vfs"), name);
-    QPluginLoader loader(pluginPath);
-
-    auto basemeta = loader.metaData();
-    if (basemeta.isEmpty() || !basemeta.contains(QStringLiteral("IID"))) {
-        qCDebug(lcPlugin) << "Plugin doesn't exist" << loader.fileName();
-        return false;
-    }
-    if (basemeta[QStringLiteral("IID")].toString() != QLatin1String("org.owncloud.PluginFactory")) {
-        qCWarning(lcPlugin) << "Plugin has wrong IID" << loader.fileName() << basemeta[QStringLiteral("IID")];
-        return false;
-    }
-
-    auto metadata = basemeta[QStringLiteral("MetaData")].toObject();
-    if (metadata[QStringLiteral("type")].toString() != QLatin1String("vfs")) {
-        qCWarning(lcPlugin) << "Plugin has wrong type" << loader.fileName() << metadata[QStringLiteral("type")];
-        return false;
-    }
-    if (metadata[QStringLiteral("version")].toString() != QStringLiteral(MIRALL_VERSION_STRING)) {
-        qCWarning(lcPlugin) << "Plugin has wrong version" << loader.fileName() << metadata[QStringLiteral("version")];
-        return false;
-    }
-
-    // Attempting to load the plugin is essential as it could have dependencies that
-    // can't be resolved and thus not be available after all.
-    if (!loader.load()) {
-        qCWarning(lcPlugin) << "Plugin failed to load:" << loader.errorString();
-        return false;
-    }
-
-    return true;
+    }();
+    _pluginCache[mode] = out;
+    return out;
 }
 
-Vfs::Mode OCC::bestAvailableVfsMode()
+Vfs::Mode OCC::VfsPluginManager::bestAvailableVfsMode() const
 {
     if (isVfsPluginAvailable(Vfs::WindowsCfApi)) {
         return Vfs::WindowsCfApi;
     } else if (isVfsPluginAvailable(Vfs::WithSuffix)) {
         return Vfs::WithSuffix;
+    } else if (isVfsPluginAvailable(Vfs::Off)) {
+        return Vfs::Off;
     }
-    return Vfs::Off;
+    Q_UNREACHABLE();
 }
 
-std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
+std::unique_ptr<Vfs> OCC::VfsPluginManager::createVfsFromPlugin(Vfs::Mode mode) const
 {
-    if (mode == Vfs::Off)
-        return std::unique_ptr<Vfs>(new VfsOff);
-
-    auto name = modeToPluginName(mode);
+    auto name = Utility::enumToString(mode);
     if (name.isEmpty())
         return nullptr;
     auto pluginPath = pluginFileName(QStringLiteral("vfs"), name);
@@ -244,4 +278,25 @@ std::unique_ptr<Vfs> OCC::createVfsFromPlugin(Vfs::Mode mode)
 
     qCInfo(lcPlugin) << "Created VFS instance from plugin" << pluginPath;
     return vfs;
+}
+
+const VfsPluginManager &VfsPluginManager::instance()
+{
+    if (!_instance) {
+        _instance = new VfsPluginManager();
+    }
+    return *_instance;
+}
+
+VfsSetupParams::VfsSetupParams(const AccountPtr &account, const QUrl &baseUrl, bool groupInSidebar, SyncEngine *syncEngine)
+    : account(account)
+    , _baseUrl(baseUrl)
+    , _groupInSidebar(groupInSidebar)
+    , _syncEngine(syncEngine)
+{
+}
+
+SyncEngine *VfsSetupParams::syncEngine() const
+{
+    return _syncEngine;
 }

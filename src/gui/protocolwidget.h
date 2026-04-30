@@ -24,12 +24,12 @@
 #include "models/protocolitemmodel.h"
 
 #include "protocolitem.h"
-#include "ui_protocolwidget.h"
 
 #include "models/models.h"
 
 class QPushButton;
 class QSortFilterProxyModel;
+class QTableView;
 
 namespace OCC {
 class ExpandingHeaderView;
@@ -50,19 +50,20 @@ public:
     explicit ProtocolWidget(QWidget *parent = nullptr);
     ~ProtocolWidget() override;
 
-    static void showContextMenu(QWidget *parent, ProtocolItemModel *model, const QModelIndexList &items);
-    static QMenu *showFilterMenu(QWidget *parent, SignalledQSortFilterProxyModel *model, int role, const QString &columnName);
+    static void showContextMenu(QWidget *parent, QTableView *table, Models::SignalledQSortFilterProxyModel *sortModel, ProtocolItemModel *itemModel,
+        const QModelIndexList &items, const QPoint &pos);
+    static QMenu *showFilterMenu(QWidget *parent, Models::SignalledQSortFilterProxyModel *model, int role, const QString &columnName);
 
-public slots:
-    void slotItemCompleted(const QString &folder, const SyncFileItemPtr &item);
+public Q_SLOTS:
+    void slotItemCompleted(Folder *folder, const SyncFileItemPtr &item);
     void filterDidChange();
 
-private slots:
-    void slotItemContextMenu();
+private Q_SLOTS:
+    void slotItemContextMenu(const QPoint &pos);
 
 private:
     ProtocolItemModel *_model;
-    SignalledQSortFilterProxyModel *_sortModel;
+    Models::SignalledQSortFilterProxyModel *_sortModel;
     Ui::ProtocolWidget *_ui;
 };
 }

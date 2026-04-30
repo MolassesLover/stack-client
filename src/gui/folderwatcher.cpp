@@ -15,13 +15,9 @@
 // event masks
 #include "folderwatcher.h"
 
-#include <stdint.h>
+#include <cstdint>
 
-#include <QFileInfo>
 #include <QFlags>
-#include <QDir>
-#include <QMutexLocker>
-#include <QStringList>
 #include <QTimer>
 
 #if defined(Q_OS_WIN)
@@ -35,6 +31,12 @@
 #include "folder.h"
 #include "filesystem.h"
 
+using namespace std::chrono_literals;
+
+namespace {
+constexpr auto notificationTimeoutC = 10s;
+}
+
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcFolderWatcher, "gui.folderwatcher", QtInfoMsg)
@@ -43,6 +45,14 @@ FolderWatcher::FolderWatcher(Folder *folder)
     : QObject(folder)
     , _folder(folder)
 {
+    _timer.setInterval(notificationTimeoutC);
+    connect(&_timer, &QTimer::timeout, this, [this] {
+        auto paths = popChangeSet();
+        if (!paths.isEmpty()) {
+            qCInfo(lcFolderWatcher) << "Detected changes in paths:" << paths;
+            Q_EMIT pathChanged(paths);
+        }
+    });
 }
 
 FolderWatcher::~FolderWatcher()
@@ -52,15 +62,12 @@ FolderWatcher::~FolderWatcher()
 void FolderWatcher::init(const QString &root)
 {
     _d.reset(new FolderWatcherPrivate(this, root));
-    _timer.start();
 }
 
-bool FolderWatcher::pathIsIgnored(const QString &path)
+bool FolderWatcher::pathIsIgnored(const QString &path) const
 {
-    if (path.isEmpty())
-        return true;
-    if (!_folder)
-        return false;
+    Q_ASSERT(!path.isEmpty());
+    Q_ASSERT(_folder);
     if (_folder->isFileExcludedAbsolute(path) && !Utility::isConflictFile(path)) {
         qCDebug(lcFolderWatcher) << "* Ignoring file" << path;
         return true;
@@ -98,8 +105,8 @@ void FolderWatcher::startNotificationTestWhenReady()
         // we already received the notification
         return;
     }
-    if (!_d->_ready) {
-        QTimer::singleShot(1000, this, &FolderWatcher::startNotificationTestWhenReady);
+    if (!_d->isReady()) {
+        QTimer::singleShot(1s, this, &FolderWatcher::startNotificationTestWhenReady);
         return;
     }
 
@@ -111,9 +118,9 @@ void FolderWatcher::startNotificationTestWhenReady()
         f.open(QIODevice::WriteOnly | QIODevice::Append);
     }
 
-    QTimer::singleShot(5000, this, [this]() {
+    QTimer::singleShot(notificationTimeoutC + 5s, this, [this]() {
         if (!_testNotificationPath.isEmpty())
-            emit becameUnreliable(tr("The watcher did not receive a test notification."));
+            Q_EMIT becameUnreliable(tr("The watcher did not receive a test notification."));
         _testNotificationPath.clear();
     });
 }
@@ -128,41 +135,32 @@ int FolderWatcher::testLinuxWatchCount() const
 #endif
 }
 
-void FolderWatcher::changeDetected(const QString &path)
+void FolderWatcher::changeDetected(const QSet<QString> &paths)
 {
-    QStringList paths(path);
-    changeDetected(paths);
+    Q_ASSERT(thread() == QThread::currentThread());
+    _changeSet.unite(paths);
+    if (!_timer.isActive()) {
+        _timer.start();
+    }
 }
 
-void FolderWatcher::changeDetected(const QStringList &paths)
+QSet<QString> FolderWatcher::popChangeSet()
 {
-    // TODO: this shortcut doesn't look very reliable:
-    //   - why is the timeout only 1 second?
-    //   - what if there is more than one file being updated frequently?
-    //   - why do we skip the file altogether instead of e.g. reducing the upload frequency?
-
-    // Check if the same path was reported within the last second.
-    const QSet<QString> pathsSet = paths.toSet();
-    if (pathsSet == _lastPaths && _timer.elapsed() < 1000) {
-        // the same path was reported within the last second. Skip.
-        return;
-    }
-    _lastPaths = pathsSet;
-    _timer.restart();
-
+    auto paths = std::move(_changeSet);
     // ------- handle ignores:
-    for (const auto &path : pathsSet) {
-        if (!_testNotificationPath.isEmpty()
-            && Utility::fileNamesEqual(path, _testNotificationPath)) {
+    auto it = paths.cbegin();
+    while (it != paths.cend()) {
+        // we cause a file change from time to time to check whether the folder watcher works as expected
+        if (!_testNotificationPath.isEmpty() && Utility::fileNamesEqual(*it, _testNotificationPath)) {
             _testNotificationPath.clear();
         }
-        if (pathIsIgnored(path)) {
-            continue;
+        if (pathIsIgnored(*it)) {
+            it = paths.erase(it);
+        } else {
+            ++it;
         }
-
-        qCInfo(lcFolderWatcher) << "Detected changes in paths:" << path;
-        emit pathChanged(path);
     }
+    return paths;
 }
 
 } // namespace OCC

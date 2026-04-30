@@ -1,25 +1,224 @@
 <?xml version="1.0" ?><!DOCTYPE TS><TS version="2.1" language="bg_BG">
 <context>
+    <name>AccountBar</name>
+    <message>
+        <location filename="../src/gui/qml/AccountBar.qml" line="27"/>
+        <source>Navigation bar</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/AccountBar.qml" line="114"/>
+        <source>Add Account</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/AccountBar.qml" line="141"/>
+        <source>Activity</source>
+        <translation>Активност</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/AccountBar.qml" line="155"/>
+        <source>Settings</source>
+        <translation>Настройки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/AccountBar.qml" line="184"/>
+        <source>Quit</source>
+        <translation>Изход</translation>
+    </message>
+</context>
+<context>
+    <name>AccountConfiguredWizardPage</name>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="33"/>
+        <source>✓ You&apos;re all set!</source>
+        <translation>✓ Всичко е готово!</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="68"/>
+        <source>Advanced configuration</source>
+        <translation>Разширена настройка</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="140"/>
+        <source>Configure files download:</source>
+        <translation>Настройка на изтеглянето на файлове:</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="147"/>
+        <source>Download everything</source>
+        <translation>Изтегляне на всичко</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="157"/>
+        <source>After completing this wizard, you can set up folder synchronization manually.</source>
+        <translation>След като завършите този съветник, можете ръчно да настроите синхронизацията на папки.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="160"/>
+        <source>Configure synchronization manually</source>
+        <translation>Ръчна настройка на синхронизацията</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="207"/>
+        <source>Choose local download directory:</source>
+        <translation>Избор на локална директория за изтегляне:</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.ui" line="230"/>
+        <source>Restore default value</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>AppImageUpdateAvailableWidgetUi</name>
+    <message>
+        <location filename="../src/gui/updater/appimageupdateavailablewidget.ui" line="123"/>
+        <source>Skip this version</source>
+        <translation>Пропускане на тази версия</translation>
+    </message>
+</context>
+<context>
+    <name>AppProvider</name>
+    <message>
+        <location filename="../src/libsync/appprovider.cpp" line="89"/>
+        <source>Failed to open %1 in web. Error: %2.</source>
+        <translation>Неуспешно отваряне на %1 в мрежата. Грешка: %2.</translation>
+    </message>
+</context>
+<context>
+    <name>BasicAuthCredentials</name>
+    <message>
+        <location filename="../src/gui/qml/credentials/BasicAuthCredentials.qml" line="30"/>
+        <source>Please enter your password to log in.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/BasicAuthCredentials.qml" line="30"/>
+        <source>Please enter %1 and password to log in.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/BasicAuthCredentials.qml" line="45"/>
+        <source>Enter %1</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/BasicAuthCredentials.qml" line="59"/>
+        <source>Password</source>
+        <translation>Парола</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/BasicAuthCredentials.qml" line="65"/>
+        <source>Enter Password</source>
+        <translation>Въведи Парола</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/BasicAuthCredentials.qml" line="92"/>
+        <source>Log in</source>
+        <translation>Вход</translation>
+    </message>
+</context>
+<context>
+    <name>ChecksumHeader</name>
+    <message>
+        <location filename="../src/common/checksums.cpp" line="124"/>
+        <source>The checksum header is malformed: %1</source>
+        <translation>Заглавната част на контролната сума е нарушена: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/common/checksums.cpp" line="128"/>
+        <source>The checksum header contained an unknown checksum type &apos;%1&apos;</source>
+        <translation>Заглавната част на контролната сума съдържа неизвестен тип контролна сума &apos;%1&apos;</translation>
+    </message>
+</context>
+<context>
+    <name>CommandLine</name>
+    <message>
+        <location filename="../src/gui/main.cpp" line="99"/>
+        <source>%1 version %2<byte value="xd"/>
+File synchronization desktop utility.</source>
+        <translation>%1 версия %2
+Помощна програма за настолни компютри за синхронизиране на файлове.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="107"/>
+        <source>For more information, see %1</source>
+        <comment>link to homepage</comment>
+        <translation>За повече информация, вижте %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="126"/>
+        <source>Start with the main window visible, or if it is already running, bring it to the front. By default, the client launches in the background.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="128"/>
+        <source>Quit the running instance.</source>
+        <translation>Напускане на работещата инстанция.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="130"/>
+        <source>Write log to file (use - to write to stdout).</source>
+        <translation>Записване на дневника във файл (използвайте - за да запишете в stdout).</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="132"/>
+        <source>Write each sync log output in a new file in folder.</source>
+        <translation>Записване като нов файл в папката, всяко извеждане от дневника за синхронизиране.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="133"/>
+        <source>Flush the log file after every write.</source>
+        <translation>Изчистване на регистрационния файл след всеки запис.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="134"/>
+        <source>Output debug-level messages in the log.</source>
+        <translation>Извеждане на съобщения на ниво отстраняване на грешки в дневника.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="135"/>
+        <source>Enable debug mode.</source>
+        <translation>Активиране на режима за поддръжка.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="136"/>
+        <source>Forward all arguments to the cmd client. This argument must be the first.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="139"/>
+        <source>Virtual file system file to be opened (optional).</source>
+        <translation>Файл от виртуалната файлова система, който да бъде отворен (по избор).</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/main.cpp" line="156"/>
+        <source>--logfile and --logdir are mutually exclusive</source>
+        <translation>--logfile и --logdir взаимно се изключват</translation>
+    </message>
+</context>
+<context>
     <name>CommonStrings</name>
     <message>
         <location filename="../src/gui/commonstrings.cpp" line="27"/>
         <source>file manager</source>
-        <translation type="unfinished"/>
+        <translation>файлов мениджър</translation>
     </message>
     <message>
         <location filename="../src/gui/commonstrings.cpp" line="33"/>
         <source>Show in %1</source>
-        <translation type="unfinished"/>
+        <translation>Показване в %1</translation>
     </message>
     <message>
         <location filename="../src/gui/commonstrings.cpp" line="38"/>
         <source>Show in web browser</source>
-        <translation>Покажи в web browser</translation>
+        <translation>Показване в интернет браузър</translation>
     </message>
     <message>
         <location filename="../src/gui/commonstrings.cpp" line="43"/>
         <source>Copy</source>
-        <translation>Копирай</translation>
+        <translation>Копиране</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/gui/commonstrings.cpp" line="48"/>
@@ -28,125 +227,201 @@
     </message>
 </context>
 <context>
-    <name>CrashReporter</name>
+    <name>Credentials</name>
     <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.ui" line="29"/>
-        <source>Tomahawk Crash Reporter</source>
-        <translation>Tomahawk репортер за крашове</translation>
-    </message>
-    <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.ui" line="104"/>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;br/&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;br/&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.ui" line="213"/>
-        <source>Abort</source>
-        <translation>Прекрати</translation>
-    </message>
-    <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.ui" line="257"/>
-        <source>Send this report</source>
-        <translation>Изпрати доклада</translation>
-    </message>
-    <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.ui" line="264"/>
-        <source>Don&apos;t send</source>
-        <translation>Не изпращай</translation>
-    </message>
-    <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.ui" line="284"/>
-        <source>You can disable sending crash reports in the configuration dialog.</source>
-        <translation>Вие можете да спрете изпращането на съобщения за сривове от диалога за конфигурация.</translation>
-    </message>
-    <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="112"/>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="119"/>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="155"/>
-        <source>We cannot gather useful debug information on your system.</source>
+        <location filename="../src/gui/qml/credentials/Credentials.qml" line="44"/>
+        <source>Stay logged out</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="113"/>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="120"/>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="156"/>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="287"/>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="308"/>
-        <source>Close</source>
-        <translation>Затвори</translation>
-    </message>
-    <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="148"/>
-        <source>Ready to send debug information (&lt;a href=&quot;%1&quot;&gt;view backtrace&lt;/a&gt;).</source>
+        <location filename="../src/gui/qml/credentials/Credentials.qml" line="94"/>
+        <source>Connecting %1 to:
+%2</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="164"/>
-        <source>Gathering debug information...</source>
+        <location filename="../src/gui/qml/credentials/Credentials.qml" line="94"/>
+        <source>Connecting to:
+%1</source>
         <translation type="unfinished"/>
     </message>
+</context>
+<context>
+    <name>DetermineAuthTypeJobFactory</name>
     <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="273"/>
-        <source>Uploaded %L1 of %L2 KB.</source>
-        <translation>Качени %L1 от %L2 KB.</translation>
+        <location filename="../src/libsync/determineauthtypejobfactory.cpp" line="51"/>
+        <source>Server did not ask for authorization</source>
+        <translation>Сървърът не е поискал удостоверяване</translation>
     </message>
     <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="300"/>
-        <source>Sent! &lt;b&gt;Many thanks&lt;/b&gt;. Please refer to crash &lt;a href=&quot;clipboard://%1&quot;&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/a&gt; (click to copy) in bug reports.</source>
-        <translation type="unfinished"/>
+        <location filename="../src/libsync/determineauthtypejobfactory.cpp" line="54"/>
+        <source>Failed to determine auth type: %1</source>
+        <translation>Неуспешно определяне на тип удостоверяване: %1</translation>
     </message>
+</context>
+<context>
+    <name>DiscoverWebFingerServiceJobFactory</name>
     <message>
-        <location filename="../src/3rdparty/libcrashreporter-qt/src/libcrashreporter-gui/CrashReporter.cpp" line="309"/>
-        <source>Failed to send crash info.</source>
-        <translation>Неуспешно изпращане на информация за срива</translation>
+        <location filename="../src/gui/newwizard/jobs/discoverwebfingerservicejobfactory.cpp" line="39"/>
+        <source>Invalid reply received from server</source>
+        <translation>От сървъра е получен невалиден отговор</translation>
+    </message>
+</context>
+<context>
+    <name>FetchUserInfoJobFactory</name>
+    <message>
+        <location filename="../src/libsync/networkjobs/fetchuserinfojobfactory.cpp" line="67"/>
+        <source>Failed to retrieve user info</source>
+        <translation>Неуспешно извличане на информация за потребителя</translation>
     </message>
 </context>
 <context>
     <name>FileSystem</name>
     <message>
-        <location filename="../src/common/filesystembase.cpp" line="141"/>
-        <location filename="../src/common/filesystembase.cpp" line="143"/>
-        <location filename="../src/common/filesystembase.cpp" line="208"/>
-        <location filename="../src/common/filesystembase.cpp" line="213"/>
+        <location filename="../src/common/filesystembase.cpp" line="166"/>
+        <location filename="../src/common/filesystembase.cpp" line="168"/>
+        <location filename="../src/common/filesystembase.cpp" line="231"/>
+        <location filename="../src/common/filesystembase.cpp" line="236"/>
         <source>Can&apos;t rename %1, the file is currently in use</source>
+        <translation>Не може да се преименува %1, файлът се използва в момента</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/filesystem.cpp" line="192"/>
+        <source>Could not remove folder</source>
+        <translation>Неуспешно премахване на папка</translation>
+    </message>
+</context>
+<context>
+    <name>FolderDelegate</name>
+    <message>
+        <location filename="../src/gui/qml/FolderDelegate.qml" line="30"/>
+        <source>Folder Sync</source>
+        <translation>Синхронизиране на папки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/FolderDelegate.qml" line="234"/>
+        <source>Add Space</source>
+        <translation>Добавяне на пространство</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/FolderDelegate.qml" line="234"/>
+        <source>Add Folder</source>
+        <translation>Добавяне на папка</translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/qml/FolderDelegate.qml" line="259"/>
+        <source>You are synchronizing %1 out of %n folder(s)</source>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/qml/FolderDelegate.qml" line="259"/>
+        <source>You are synchronizing %1 out of %n space(s)</source>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
+    </message>
+</context>
+<context>
+    <name>FolderError</name>
+    <message>
+        <location filename="../src/gui/qml/FolderError.qml" line="58"/>
+        <source>Show less</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/common/filesystembase.cpp" line="398"/>
-        <source>Could not make directories in trash</source>
-        <translation>Директориите в кошчето не бяха създадени</translation>
+        <location filename="../src/gui/qml/FolderError.qml" line="77"/>
+        <source>Show more</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>FolderStatus</name>
+    <message>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="100"/>
+        <source>&apos;%1&apos;</source>
+        <translation>&apos;%1&apos;</translation>
     </message>
     <message>
-        <location filename="../src/common/filesystembase.cpp" line="412"/>
-        <location filename="../src/common/filesystembase.cpp" line="418"/>
-        <source>Could not move &apos;%1&apos; to &apos;%2&apos;</source>
-        <translation>Не може да се премести &apos;%1&apos; в &apos;%2&apos;</translation>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="121"/>
+        <source>Syncing %1</source>
+        <extracomment>Example text: &quot;Syncing 'foo.txt', 'bar.txt'&quot;</extracomment>
+        <translation>Синхронизиране на %1</translation>
     </message>
     <message>
-        <location filename="../src/common/filesystembase.cpp" line="452"/>
-        <source>Moving to the trash is not implemented on this platform</source>
-        <translation>Преместването в кошчето не се реализира на тази платформа</translation>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="123"/>
+        <source>, ⬇️ %1/s</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/libsync/filesystem.cpp" line="175"/>
-        <source>Could not remove folder</source>
-        <translation>Папката не може да бъде изтрита</translation>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="126"/>
+        <source>, ⬆️ %1/s</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="130"/>
+        <source>%1 %2 (%3 of %4)</source>
+        <extracomment>Example text: &quot;uploading foobar.png (2MB of 2MB)&quot;</extracomment>
+        <translation>%1 %2 (%3 от %4)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="135"/>
+        <source>%1 %2</source>
+        <extracomment>Example text: &quot;uploading foobar.png&quot;</extracomment>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="152"/>
+        <source>%5 left, %1 of %2, file %3 of %4</source>
+        <extracomment>Example text: &quot;5 minutes left, 12 MB of 345 MB, file 6 of 7&quot;</extracomment>
+        <translation>%5 остават, %1 от %2, файл %3 от %4</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="160"/>
+        <source>%1 of %2, file %3 of %4</source>
+        <extracomment>Example text: &quot;12 MB of 345 MB, file 6 of 7&quot;</extracomment>
+        <translation>%1 от %2, файл %3 от %4</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="164"/>
+        <source>file %1 of %2</source>
+        <translation>файл %1 от %2</translation>
+    </message>
+</context>
+<context>
+    <name>FolderWizard</name>
+    <message>
+        <location filename="../src/gui/folderwizard/folderwizard.cpp" line="51"/>
+        <source>&lt;b&gt;Error:&lt;/b&gt; %1</source>
+        <translation>&lt;b&gt;Грешка:&lt;/b&gt; %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderwizard/folderwizard.cpp" line="51"/>
+        <source>&lt;b&gt;Warning:&lt;/b&gt; %1</source>
+        <translation>&lt;b&gt;Внимание:&lt;/b&gt; %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderwizard/folderwizard.cpp" line="57"/>
+        <source>&lt;b&gt;Error:&lt;/b&gt;&lt;ul&gt;%1&lt;/ul&gt;</source>
+        <translation>&lt;b&gt;Грешка:&lt;/b&gt;&lt;ul&gt;%1&lt;/ul&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderwizard/folderwizard.cpp" line="58"/>
+        <source>&lt;b&gt;Warning:&lt;/b&gt;&lt;ul&gt;%1&lt;/ul&gt;</source>
+        <translation>&lt;b&gt;Внимание:&lt;/b&gt;&lt;ul&gt;%1&lt;/ul&gt;</translation>
     </message>
 </context>
 <context>
     <name>FolderWizardSourcePage</name>
     <message>
-        <location filename="../src/gui/folderwizardsourcepage.ui" line="14"/>
+        <location filename="../src/gui/folderwizard/folderwizardsourcepage.ui" line="14"/>
         <source>Form</source>
         <translation>Формуляр</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizardsourcepage.ui" line="20"/>
+        <location filename="../src/gui/folderwizard/folderwizardsourcepage.ui" line="20"/>
         <source>Pick a local folder on your computer to sync</source>
-        <translation>Изберете папка на Вашия компютър за синхронизация</translation>
+        <translation>Изберете локална папка в компютъра, която да синхронизирате</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizardsourcepage.ui" line="29"/>
+        <location filename="../src/gui/folderwizard/folderwizardsourcepage.ui" line="32"/>
         <source>&amp;Choose...</source>
         <translation>&amp;Избиране...</translation>
     </message>
@@ -154,42 +429,51 @@
 <context>
     <name>FolderWizardTargetPage</name>
     <message>
-        <location filename="../src/gui/folderwizardtargetpage.ui" line="14"/>
+        <location filename="../src/gui/folderwizard/folderwizardtargetpage.ui" line="14"/>
         <source>Form</source>
         <translation>Формуляр</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizardtargetpage.ui" line="20"/>
+        <location filename="../src/gui/folderwizard/folderwizardtargetpage.ui" line="20"/>
         <source>Select a remote destination folder</source>
-        <translation>Избиране на отдалечена папка</translation>
+        <translation>Избор на отдалечена целева папка</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizardtargetpage.ui" line="49"/>
+        <location filename="../src/gui/folderwizard/folderwizardtargetpage.ui" line="49"/>
         <source>Create Folder</source>
         <translation>Създаване на папка</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizardtargetpage.ui" line="56"/>
+        <location filename="../src/gui/folderwizard/folderwizardtargetpage.ui" line="56"/>
         <source>Refresh</source>
         <translation>Опресняване</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizardtargetpage.ui" line="39"/>
+        <location filename="../src/gui/folderwizard/folderwizardtargetpage.ui" line="39"/>
         <source>Folders</source>
         <translation>Папки</translation>
     </message>
+</context>
+<context>
+    <name>LegacyWebFingerSetupWizardPage</name>
     <message>
-        <location filename="../src/gui/folderwizardtargetpage.ui" line="169"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
+        <location filename="../src/gui/newwizard/pages/legacywebfingersetupwizardpage.ui" line="14"/>
+        <source>Form</source>
+        <translation>Формуляр</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/legacywebfingersetupwizardpage.ui" line="79"/>
+        <location filename="../src/gui/newwizard/pages/legacywebfingersetupwizardpage.ui" line="92"/>
+        <source>Username</source>
+        <translation>Потребителско име</translation>
     </message>
 </context>
 <context>
     <name>NotificationWidget</name>
     <message>
-        <location filename="../src/gui/notificationwidget.ui" line="20"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
+        <location filename="../src/gui/notificationwidget.ui" line="49"/>
+        <source>Notification icon</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/notificationwidget.ui" line="73"/>
@@ -202,9 +486,42 @@
         <translation>Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod temporm </translation>
     </message>
     <message>
-        <location filename="../src/gui/notificationwidget.ui" line="106"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
+        <location filename="../src/gui/notificationwidget.ui" line="113"/>
+        <source>Action button group</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OAuthCredentials</name>
+    <message>
+        <location filename="../src/gui/qml/credentials/OAuthCredentials.qml" line="32"/>
+        <source>Log in with your web browser</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/OAuthCredentials.qml" line="32"/>
+        <source>Login failed, please try it again</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/OAuthCredentials.qml" line="51"/>
+        <source>Reopen web browser</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/OAuthCredentials.qml" line="51"/>
+        <source>Open web browser</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/OAuthCredentials.qml" line="100"/>
+        <source>Restart authentication</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/qml/credentials/OAuthCredentials.qml" line="67"/>
+        <source>Copy URL</source>
+        <translation type="unfinished"/>
     </message>
 </context>
 <context>
@@ -215,45 +532,83 @@
         <translation>Относно</translation>
     </message>
     <message>
-        <location filename="../src/gui/aboutdialog.ui" line="88"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
+        <location filename="../src/gui/aboutdialog.ui" line="108"/>
+        <source>&amp;Update Channel</source>
+        <translation>&amp;Актуализиране на канал</translation>
     </message>
     <message>
-        <location filename="../src/gui/aboutdialog.ui" line="96"/>
+        <location filename="../src/gui/aboutdialog.ui" line="137"/>
+        <source>&amp;Restart &amp;&amp; Update</source>
+        <translation>&amp;Рестарт &amp;&amp; Актуализация</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/aboutdialog.ui" line="148"/>
         <source>Versions</source>
         <translation>Версии</translation>
     </message>
     <message>
-        <location filename="../src/gui/aboutdialog.cpp" line="28"/>
-        <source>About %1</source>
-        <translation>Около %1</translation>
+        <location filename="../src/gui/aboutdialog.cpp" line="91"/>
+        <source>beta</source>
+        <translation>бета</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/aboutdialog.cpp" line="159"/>
+        <source>Change update channel?</source>
+        <translation>Да се промени ли канала за актуализация?</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/aboutdialog.cpp" line="160"/>
+        <source>&lt;html&gt;The update channel determines which client updates will be offered for installation.&lt;ul&gt;&lt;li&gt;&quot;ownCloud 10 LTS&quot; contains only upgrades that are considered reliable&lt;/li&gt;&lt;li&gt;&quot;ownCloud Infinite Scale stable&quot; contains only upgrades that are considered reliable but &lt;b&gt;removes support for &quot;ownCloud 10&quot;&lt;/b&gt;&lt;/li&gt;%1&lt;/ul&gt;&lt;br&gt;⚠️Downgrades are not supported. If you switch to a stable channel this change will only be applied with the next major release.&lt;/html&gt;</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/aboutdialog.cpp" line="167"/>
+        <source>&lt;li&gt;&quot;beta&quot; may contain newer features and bugfixes, but have not yet been tested thoroughly&lt;/li&gt;</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/aboutdialog.cpp" line="169"/>
+        <source>Change update channel</source>
+        <translation>Промяна на канала за актуализация</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/aboutdialog.cpp" line="170"/>
+        <source>Cancel</source>
+        <translation>Отказ</translation>
     </message>
 </context>
 <context>
     <name>OCC::AbstractNetworkJob</name>
     <message>
-        <location filename="../src/libsync/abstractnetworkjob.cpp" line="298"/>
+        <location filename="../src/libsync/abstractnetworkjob.cpp" line="257"/>
         <source>Connection timed out</source>
-        <translation>Връзката се провали</translation>
+        <translation>Времето за изчакване на връзката изтече</translation>
     </message>
     <message>
-        <location filename="../src/libsync/abstractnetworkjob.cpp" line="300"/>
+        <location filename="../src/libsync/abstractnetworkjob.cpp" line="259"/>
         <source>Unknown error: network reply was deleted</source>
         <translation>Неизвестна грешка: мрежовият отговор беше изтрит</translation>
     </message>
     <message>
-        <location filename="../src/libsync/abstractnetworkjob.cpp" line="422"/>
+        <location filename="../src/libsync/abstractnetworkjob.cpp" line="360"/>
         <source>Server replied &quot;%1 %2&quot; to &quot;%3 %4&quot;</source>
-        <translation>Сървърът отговори „%1%2“ в „%3%4“</translation>
+        <translation>Сървърът отговори &quot;%1%2&quot; в &quot;%3%4&quot;</translation>
     </message>
 </context>
 <context>
     <name>OCC::Account</name>
     <message>
-        <location filename="../src/libsync/account.cpp" line="136"/>
+        <location filename="../src/libsync/account.cpp" line="178"/>
         <source>%1@%2</source>
         <translation>%1@%2</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::AccountModalWidget</name>
+    <message>
+        <location filename="../src/gui/accountmodalwidget.ui" line="14"/>
+        <source>Form</source>
+        <translation>Формуляр</translation>
     </message>
 </context>
 <context>
@@ -264,675 +619,435 @@
         <translation>Формуляр</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.ui" line="58"/>
-        <source>Re-open Browser</source>
-        <translation>Отворете отново браузъра</translation>
+        <location filename="../src/gui/accountsettings.ui" line="73"/>
+        <source>Manage Account</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.ui" line="65"/>
-        <source>...</source>
-        <translation>...</translation>
+        <location filename="../src/gui/accountsettings.ui" line="109"/>
+        <source>Preparing the account</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.ui" line="86"/>
-        <source>Storage space: ...</source>
-        <translation>Място за съхранение: ...</translation>
+        <location filename="../src/gui/accountsettings.ui" line="137"/>
+        <source>Sync connections</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.ui" line="159"/>
-        <source>Unchecked folders will be &lt;b&gt;removed&lt;/b&gt; from your local file system and will not be synchronized to this computer anymore</source>
-        <translation>Неотбелязаните папки ще бъдат &lt;b&gt;премахнати&lt;/b&gt; от локалната файлова система и повече няма да бъдат синхронизирани с този компютър</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.ui" line="205"/>
-        <source>Synchronize all</source>
-        <translation>Синхронизиране на всичко</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.ui" line="212"/>
-        <source>Synchronize none</source>
-        <translation>Синхронизиране на нищо</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.ui" line="219"/>
-        <source>Apply manual changes</source>
-        <translation>Прилагане на ръчните промени</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.ui" line="282"/>
-        <source>Apply</source>
-        <translation>Приложи</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.ui" line="269"/>
-        <location filename="../src/gui/accountsettings.cpp" line="517"/>
-        <location filename="../src/gui/accountsettings.cpp" line="608"/>
-        <location filename="../src/gui/accountsettings.cpp" line="1028"/>
+        <location filename="../src/gui/accountsettings.cpp" line="345"/>
+        <location filename="../src/gui/accountsettings.cpp" line="384"/>
+        <location filename="../src/gui/accountsettings.cpp" line="740"/>
         <source>Cancel</source>
         <translation>Отказ</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.ui" line="42"/>
-        <source>Connected with &lt;server&gt; as &lt;user&gt;</source>
-        <translation>Свръзан със &lt;server&gt; като &lt;user&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="182"/>
-        <source>No account configured.</source>
-        <translation>Не е конфигуриран профил</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="205"/>
+        <location filename="../src/gui/accountsettings.cpp" line="104"/>
         <source>Remove</source>
         <translation>Премахване</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="209"/>
-        <source>Account</source>
-        <translation>Профил</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="335"/>
+        <location filename="../src/gui/accountsettings.cpp" line="257"/>
+        <location filename="../src/gui/accountsettings.cpp" line="280"/>
         <source>Choose what to sync</source>
-        <translation>Избери какво да се синхронизира</translation>
+        <translation>Изберете какво да се синхронизира</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="341"/>
+        <location filename="../src/gui/accountsettings.cpp" line="215"/>
         <source>Force sync now</source>
-        <translation>Синхронизирай сега</translation>
+        <translation>Синхронизиране сега</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="343"/>
+        <location filename="../src/gui/accountsettings.cpp" line="217"/>
         <source>Restart sync</source>
-        <translation>Рестартирай синхронизирането</translation>
+        <translation>Рестартиране на синхронизирането</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="253"/>
+        <location filename="../src/gui/accountsettings.cpp" line="164"/>
         <source>Remove folder sync connection</source>
-        <translation>Пемахване на връзка за синхронизиране на папка</translation>
+        <translation>Премахване на връзката за синхронизация на папката</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="356"/>
-        <source>Disable virtual file support...</source>
-        <translation>Деактивиране на поддръжката на виртуални файлове ...</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="99"/>
+        <source>Account options menu</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="453"/>
-        <source>Folder creation failed</source>
-        <translation>Неуспешно създаване на папка</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="101"/>
+        <source>Reconnect</source>
+        <translation>Повторно свързване</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="454"/>
-        <source>&lt;p&gt;Could not create local folder &lt;i&gt;%1&lt;/i&gt;.</source>
-        <translation>&lt;p&gt;Не може да създаде локална папка &lt;i&gt;%1&lt;/i&gt;.</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="169"/>
+        <source>Sync options menu</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="508"/>
+        <location filename="../src/gui/accountsettings.cpp" line="175"/>
+        <source>Folder is not ready yet</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="338"/>
         <source>Confirm Folder Sync Connection Removal</source>
-        <translation>Потвърждаване на премахването на връзката за синхронизиране на папката</translation>
+        <translation>Потвърждаване на премахването на връзката за синхронизиране на папки</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="516"/>
+        <location filename="../src/gui/accountsettings.cpp" line="344"/>
         <source>Remove Folder Sync Connection</source>
-        <translation>Премахване на синхронизираща връзка на папка</translation>
+        <translation>Премахване на връзката за синхронизиране на папки</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="599"/>
+        <location filename="../src/gui/accountsettings.cpp" line="375"/>
         <source>Disable virtual file support?</source>
-        <translation>Деактивиране на поддръжката на виртуални файлове?</translation>
+        <translation>Да се деактивира ли поддръжката на виртуални файлове?</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="600"/>
+        <location filename="../src/gui/accountsettings.cpp" line="376"/>
         <source>This action will disable virtual file support. As a consequence contents of folders that are currently marked as 'available online only' will be downloaded.
 
 The only advantage of disabling virtual file support is that the selective sync feature will become available again.
 
 This action will abort any currently running synchronization.</source>
-        <translation>Това действие ще деактивира поддръжката на виртуални файлове. В резултат на това ще бъде изтеглено съдържание на папки, които в момента са маркирани като „достъпни само онлайн“.
+        <translation>Това действие ще деактивира поддръжката на виртуални файлове. В резултат на това ще бъде изтеглено съдържание на папки, които в момента са маркирани като &apos;достъпни само онлайн&apos;.
 
-Единственото предимство на деактивирането на поддръжката на виртуални файлове е, че функцията за селективно синхронизиране отново ще стане достъпна.
+Единственото предимство на деактивирането на поддръжката на виртуални файлове е, че функцията за селективно синхронизиране ще остане налична и достъпна.
 
 Това действие ще прекрати всяка текуща синхронизация.</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="607"/>
+        <location filename="../src/gui/accountsettings.cpp" line="383"/>
         <source>Disable support</source>
         <translation>Деактивиране на поддръжката</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="691"/>
+        <location filename="../src/gui/accountsettings.cpp" line="448"/>
         <source>Sync Running</source>
-        <translation>Синхронизирането е включено</translation>
+        <translation>Синхронизирането работи</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="692"/>
-        <source>The syncing operation is running.&lt;br/&gt;Do you want to terminate it?</source>
-        <translation>Активна е синхронизираща операция.&lt;br/&gt;Искате ли да я преустановите?</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="448"/>
+        <source>The sync operation is running.&lt;br/&gt;Do you want to stop it?</source>
+        <translation>Операцията за синхронизиране се изпълнява.&lt;br/&gt;Искате ли да я спрете?</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="789"/>
-        <source>%1 in use</source>
-        <translation>%1 се използва</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="250"/>
+        <source>Disable virtual file support</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="816"/>
-        <source>%1 as &lt;i&gt;%2&lt;/i&gt;</source>
-        <translation>%1 като &lt;i&gt;%2&lt;/i&gt;</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="236"/>
+        <source>Enable virtual file support</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="825"/>
-        <source>Connected to %1.</source>
-        <translation>Свързан към %1.</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="465"/>
+        <source>Sync paused by user</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="830"/>
-        <source>Server %1 is temporarily unavailable.</source>
-        <translation>Сървъра %1 е временно недостъпен.</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="480"/>
+        <source>Internet connection is metered</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="833"/>
-        <source>Server %1 is currently in maintenance mode.</source>
-        <translation>В момента сървър %1 е в режим на поддръжка.</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="481"/>
+        <source>Synchronization is paused because the Internet connection is a metered connection&lt;p&gt;Do you really want to force a Synchronization now?</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="836"/>
-        <source>Signed out from %1.</source>
-        <translation>Излизане от профила на %1.</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="505"/>
+        <source>User triggered force sync</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="846"/>
-        <source>Connecting to %1...</source>
-        <translation>Свързване с %1...</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="851"/>
-        <source>No connection to %1 at %2.</source>
-        <translation>Няма връзка с %1 от %2.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="890"/>
+        <location filename="../src/gui/accountsettings.cpp" line="100"/>
         <source>Log in</source>
         <translation>Влизане</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountsettings.cpp" line="985"/>
-        <source>There are folders that were not synchronized because they are too big: </source>
-        <translation>Има папки, които не са синхронизирани защото са твърде големи:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="987"/>
-        <source>There are folders that were not synchronized because they are external storages: </source>
-        <translation>Има папки, които не са синхронизирани, защото са на външни дискови устройства:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="988"/>
-        <source>There are folders that were not synchronized because they are too big or external storages: </source>
-        <translation>Има папки, които не са синхронизирани защото са твърде големи или на външни дискови устройства:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="1021"/>
-        <source>Confirm Account Removal</source>
-        <translation>Потвърждаване за премахване на профил</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="1022"/>
-        <source>&lt;p&gt;Do you really want to remove the connection to the account &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This will &lt;b&gt;not&lt;/b&gt; delete any files.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Сигурни ли сте, че желаете да премахнете връзката с профил &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Блежка:&lt;/b&gt; Това &lt;b&gt;няма&lt;/b&gt; да изтрие никакви файлове.&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="1027"/>
-        <source>Remove connection</source>
-        <translation>Премахване на връзка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="201"/>
-        <location filename="../src/gui/accountsettings.cpp" line="892"/>
-        <source>Log out</source>
-        <translation>Излизане</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="349"/>
-        <source>Resume sync</source>
-        <translation>Продължаване на синхронизацията</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="349"/>
-        <source>Pause sync</source>
-        <translation>Пауза на синхронизацията</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="363"/>
-        <source>Enable virtual file support%1...</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="363"/>
-        <source> (experimental)</source>
-        <translation>(експериментален)</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="509"/>
-        <source>&lt;p&gt;Do you really want to stop syncing the folder &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This will &lt;b&gt;not&lt;/b&gt; delete any files.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Сигурни ли сте, че желаете да спрете синхронизацията на папка&lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Бележка:&lt;/b&gt; Това &lt;b&gt;няма&lt;/b&gt; да изтрие никакви файлове.&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="776"/>
-        <source>%1 (%3%) of %2 in use. Some folders, including network mounted or shared folders, might have different limits.</source>
-        <translation>%1 (%3%) от %2 се използва. Някои папки, включително мрежови или споделени папки, могат да имат различни ограничения.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="777"/>
-        <source>%1 of %2 in use</source>
-        <translation>%1 от %2 се използва</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="786"/>
-        <source>Currently there is no storage usage information available.</source>
-        <translation>В момента липсва информация за използваното пространство.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="823"/>
-        <source>The server version %1 is unsupported! Proceed at your own risk.</source>
-        <translation>Версията на сървъра %1 не се поддържа! Продължете на свой риск.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="843"/>
-        <source>Obtaining authorization from the browser.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="856"/>
-        <source>Server configuration error: %1 at %2.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/accountsettings.cpp" line="867"/>
-        <source>No %1 connection configured.</source>
-        <translation>Липсва %1 конфигурирана връзка.</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::AccountState</name>
-    <message>
-        <location filename="../src/gui/accountstate.cpp" line="73"/>
-        <source>Url update requested for %1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/accountstate.cpp" line="74"/>
-        <source>The url for %1 changed from %2 to %3, do you want to accept the changed url?</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/accountstate.cpp" line="77"/>
-        <source>Change url permanently to %1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/accountstate.cpp" line="78"/>
-        <source>Reject</source>
-        <translation>Отхвърлям</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountstate.cpp" line="216"/>
-        <source>Signed out</source>
-        <translation>Излизане</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountstate.cpp" line="218"/>
-        <source>Disconnected</source>
-        <translation>Несвързан</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/accountstate.cpp" line="220"/>
+        <location filename="../src/gui/accountsettings.cpp" line="544"/>
         <source>Connected</source>
         <translation>Свързан</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountstate.cpp" line="222"/>
-        <source>Service unavailable</source>
-        <translation>Неналична услуга</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="555"/>
+        <source>Server is temporarily unavailable</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountstate.cpp" line="224"/>
-        <source>Maintenance mode</source>
-        <translation>Режим на поддръжка</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="558"/>
+        <source>Server is currently in maintenance mode</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountstate.cpp" line="226"/>
-        <source>Network error</source>
-        <translation>Мрежова грешка</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="561"/>
+        <source>Signed out</source>
+        <translation>Излизане</translation>
     </message>
     <message>
-        <location filename="../src/gui/accountstate.cpp" line="228"/>
-        <source>Configuration error</source>
-        <translation>Конфигурационна грешка</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="564"/>
+        <source>Updating credentials...</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountstate.cpp" line="230"/>
-        <source>Asking Credentials</source>
-        <translation>Запитване на удостоверения</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="569"/>
+        <source>Captive portal prevents connections to the server.</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/accountstate.cpp" line="232"/>
-        <source>Unknown account state</source>
-        <translation>Неизвестно състояние на профила</translation>
+        <location filename="../src/gui/accountsettings.cpp" line="571"/>
+        <source>Sync is paused due to metered internet connection</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="573"/>
+        <source>Connecting...</source>
+        <translation>Свързване...</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="577"/>
+        <source>Server configuration error</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="583"/>
+        <source>Disconnected</source>
+        <translation>Прекъсната връзка</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="734"/>
+        <source>Confirm Account Removal</source>
+        <translation>Потвърждаване на премахването на профила</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="735"/>
+        <source>&lt;p&gt;Do you really want to remove the connection to the account &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This will &lt;b&gt;not&lt;/b&gt; delete any files.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;Сигурни ли сте, че желаете да премахнете връзката с профил &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Бележка:&lt;/b&gt; Това &lt;b&gt;няма&lt;/b&gt; да изтрие никакви файлове.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="739"/>
+        <source>Remove connection</source>
+        <translation>Премахване на връзка</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="100"/>
+        <source>Log out</source>
+        <translation>Излизане</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="223"/>
+        <source>Resume sync</source>
+        <translation>Продължаване на синхронизацията</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="223"/>
+        <source>Pause sync</source>
+        <translation>Пауза на синхронизацията</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="339"/>
+        <source>&lt;p&gt;Do you really want to stop syncing the folder &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This will &lt;b&gt;not&lt;/b&gt; delete any files.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;Сигурни ли сте, че желаете да спрете синхронизацията на папка&lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;&lt;b&gt;Бележка:&lt;/b&gt; Това &lt;b&gt;няма&lt;/b&gt; да изтрие никакви файлове.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/accountsettings.cpp" line="541"/>
+        <source>The server version %1 is unsupported! Proceed at your own risk.</source>
+        <translation>Версията на сървъра %1 не се поддържа! Продължете на свой риск.</translation>
     </message>
 </context>
 <context>
     <name>OCC::ActivityListModel</name>
     <message>
-        <location filename="../src/gui/models/activitylistmodel.cpp" line="88"/>
+        <location filename="../src/gui/models/activitylistmodel.cpp" line="91"/>
         <source>%1 %2 on %3</source>
         <translation>%1 %2 към %3</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/activitylistmodel.cpp" line="114"/>
+        <location filename="../src/gui/models/activitylistmodel.cpp" line="113"/>
         <source>Activity</source>
         <translation>Активност</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/activitylistmodel.cpp" line="116"/>
+        <location filename="../src/gui/models/activitylistmodel.cpp" line="115"/>
         <source>Account</source>
         <translation>Профил</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/activitylistmodel.cpp" line="118"/>
+        <location filename="../src/gui/models/activitylistmodel.cpp" line="117"/>
         <source>Time</source>
         <translation>Време</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/activitylistmodel.cpp" line="120"/>
+        <location filename="../src/gui/models/activitylistmodel.cpp" line="119"/>
         <source>Local path</source>
-        <translation type="unfinished"/>
+        <translation>Локален път</translation>
     </message>
 </context>
 <context>
     <name>OCC::ActivitySettings</name>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="489"/>
-        <location filename="../src/gui/activitywidget.cpp" line="533"/>
+        <location filename="../src/gui/activitywidget.cpp" line="459"/>
+        <location filename="../src/gui/activitywidget.cpp" line="507"/>
         <source>Server Activity</source>
         <translation>Сървърна активност </translation>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="495"/>
-        <source>Sync Protocol</source>
-        <translation>Протокол за синхронизация</translation>
+        <location filename="../src/gui/activitywidget.cpp" line="466"/>
+        <source>Local Activity</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="541"/>
+        <location filename="../src/gui/activitywidget.cpp" line="515"/>
         <source>Not Synced</source>
-        <translation>Не синхронизиран</translation>
+        <translation>Не е синхронизирано</translation>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="544"/>
+        <location filename="../src/gui/activitywidget.cpp" line="518"/>
         <source>Not Synced (%1)</source>
         <extracomment>%1 is the number of not synced files.</extracomment>
-        <translation>Не синхронизиран (%1)</translation>
+        <translation>Без синхронизация (%1)</translation>
     </message>
 </context>
 <context>
     <name>OCC::ActivityWidget</name>
     <message>
         <location filename="../src/gui/activitywidget.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
+        <source>Server activities</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.ui" line="26"/>
         <location filename="../src/gui/activitywidget.ui" line="73"/>
-        <location filename="../src/gui/activitywidget.ui" line="142"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/activitywidget.ui" line="96"/>
         <source>Filter</source>
         <translation>Филтър</translation>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="105"/>
-        <location filename="../src/gui/activitywidget.cpp" line="111"/>
+        <location filename="../src/gui/activitywidget.ui" line="91"/>
+        <source>Server activity table</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/activitywidget.cpp" line="100"/>
+        <location filename="../src/gui/activitywidget.cpp" line="106"/>
         <source>Account</source>
         <translation>Профил</translation>
     </message>
     <message>
+        <location filename="../src/gui/activitywidget.cpp" line="147"/>
+        <source>&amp;Server Activities</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/activitywidget.cpp" line="148"/>
+        <source>&amp;Notifications</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
         <location filename="../src/gui/activitywidget.cpp" line="153"/>
-        <source>Server Activities</source>
-        <translation>Сървърна активност</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/activitywidget.cpp" line="157"/>
-        <source>Notifications</source>
-        <translation>Известия</translation>
+        <source>&lt;br/&gt;%1 does not provide activities.</source>
+        <translation type="unfinished"/>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/activitywidget.cpp" line="300"/>
-        <source>%n notifications(s) for %1.</source>
+        <location filename="../src/gui/activitywidget.cpp" line="287"/>
+        <source>%n notification(s) for %1.</source>
         <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/activitywidget.cpp" line="306"/>
-        <source>%n notifications(s) for %1 and %2.</source>
+        <location filename="../src/gui/activitywidget.cpp" line="293"/>
+        <source>%n notification(s) for %1 and %2.</source>
         <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="308"/>
+        <location filename="../src/gui/activitywidget.cpp" line="295"/>
         <source>New notifications for %1, %2 and other accounts.</source>
-        <translation>Нови известия за%1, %2 и други профили.</translation>
+        <translation>Нови известия за %1, %2 и други профили.</translation>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="311"/>
+        <location filename="../src/gui/activitywidget.cpp" line="298"/>
         <source>Open the activity view for details.</source>
-        <translation>Отворете изгледа за активност за повече подробности.</translation>
+        <translation>За подробности отворете изгледа на дейността.</translation>
     </message>
     <message>
-        <location filename="../src/gui/activitywidget.cpp" line="162"/>
-        <source>&lt;br/&gt;Account %1 does not have activities enabled.</source>
-        <translation>&lt;br/&gt;Профилът %1 няма включена функцията за активност.</translation>
+        <location filename="../src/gui/activitywidget.cpp" line="422"/>
+        <source>Activity item menu</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OCC::AppImageUpdateAvailableWidget</name>
+    <message>
+        <location filename="../src/gui/updater/appimageupdateavailablewidget.cpp" line="35"/>
+        <source>Installed version: %1</source>
+        <translation>Инсталирана версия: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/appimageupdateavailablewidget.cpp" line="36"/>
+        <source>Available update: %1</source>
+        <translation>Налична актуализация: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/appimageupdateavailablewidget.cpp" line="37"/>
+        <source>An update is available for this AppImage of %1. Do you want to install this update?
+
+The update will be performed in the background, and overwrite the current AppImage file. You need to restart the app to complete the update.</source>
+        <translation>Налична е актуализация за AppImage на %1. Искате ли да инсталирате тази актуализация?
+
+Актуализацията ще се извърши във фонов режим и ще презапише текущия файл на AppImage. Ще трябва да рестартирате приложението, за да завършите актуализацията.</translation>
     </message>
 </context>
 <context>
     <name>OCC::Application</name>
     <message>
-        <location filename="../src/gui/application.cpp" line="174"/>
-        <source>Continuing will mean &lt;b&gt;deleting these settings&lt;/b&gt;.</source>
-        <translation>Продължаването ще означава &lt;b&gt;изтриване на тези настройки&lt;/b&gt;.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="176"/>
-        <source>Continuing will mean &lt;b&gt;ignoring these settings&lt;/b&gt;.</source>
-        <translation>Продължаването ще означава &lt;b&gt;игнориране на тези настройки&lt;/b&gt;.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="182"/>
-        <source>Some settings were configured in newer versions of this client and use features that are not available in this version.&lt;br&gt;&lt;br&gt;%1&lt;br&gt;&lt;br&gt;The current configuration file was already backed up to &lt;i&gt;%2&lt;/i&gt;.</source>
-        <translation>Някои настройки бяха конфигурирани от по-нови версии на този клиент и използват функции, които не са налични в тази версия.&lt;br&gt;&lt;br&gt;%1&lt;br&gt;&lt;br&gt;Текущият конфигурационен файл беше архивиран до&lt;i&gt;%2&lt;/i&gt;.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="189"/>
+        <location filename="../src/gui/main.cpp" line="187"/>
         <source>Quit</source>
         <translation>Изход</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="190"/>
-        <source>Continue</source>
-        <translation>Продължаване</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="311"/>
-        <source>Error accessing the configuration file</source>
-        <translation>Грешка при достъп до конфигурационния файл</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="312"/>
-        <source>There was an error while accessing the configuration file at %1.</source>
-        <translation>Възникна грешка при достъп до конфигурационния файл в %1.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="315"/>
-        <source>Quit %1</source>
-        <translation>Затвори %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="580"/>
-        <source>%1 version %2<byte value="xd"/>
-File synchronization desktop utility.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="585"/>
-        <source>For more information, see %1</source>
-        <comment>link to homepage</comment>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="599"/>
-        <source>Show the settings dialog while starting.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="600"/>
-        <source>Quit the running instance.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="601"/>
-        <source>Write log to file (use - to write to stdout).</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="602"/>
-        <source>Write each sync log output in a new file in folder.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="603"/>
-        <source>Remove logs older than &lt;hours&gt; hours (to be used with --logdir).</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="604"/>
-        <source>Flush the log file after every write.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="605"/>
-        <source>Output debug-level messages in the log.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="606"/>
-        <location filename="../src/gui/application.cpp" line="607"/>
-        <source>Override UI language.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="608"/>
-        <source>Use the given configuration folder.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="609"/>
-        <source>Enable debug mode.</source>
-        <translation>Пуснете debug режима.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="612"/>
-        <source>Virtual file system file to be opened (optional).</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="612"/>
-        <source>[&lt;vfs file&gt;]</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="641"/>
-        <source>Invalid path passed to --confdir</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="654"/>
-        <source>Error: unknown language &quot;%1&quot; (use --list-languages to get a complete list of supported translations)</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/application.cpp" line="663"/>
-        <source>Available translations: %1</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>OCC::AuthenticationDialog</name>
-    <message>
-        <location filename="../src/gui/authenticationdialog.cpp" line="30"/>
-        <source>Authentication Required</source>
-        <translation>Изисква се .оторизация</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/authenticationdialog.cpp" line="32"/>
-        <source>Enter username and password for &apos;%1&apos; at %2.</source>
-        <translation>Въведете потребителско име и парола за &apos;%1&apos; на &apos;%2&apos;.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/authenticationdialog.cpp" line="37"/>
-        <source>&amp;User:</source>
-        <translation>&amp;Потребител:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/authenticationdialog.cpp" line="38"/>
-        <source>&amp;Password:</source>
-        <translation>&amp;Парола:</translation>
     </message>
 </context>
 <context>
     <name>OCC::ConnectionValidator</name>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="56"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="66"/>
         <source>No ownCloud account configured</source>
         <translation>Няма конфигуриран ownCloud профил</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="265"/>
-        <source>The configured server for this client is too old</source>
-        <translation>Конфигурираният сървър за този клиент е с твърде стара версия</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="266"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="240"/>
         <source>Please update to the latest server and restart the client.</source>
-        <translation>Моля, подновете сървъра до последна версия и рестартирайте клиента</translation>
+        <translation>Моля, актуализирайте сървъра до последната версия и рестартирайте клиента</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="157"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="145"/>
         <source>Authentication error: Either username or password are wrong.</source>
         <translation>Грешка в удостоверяването: Потребителското име или парола са грешни.</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="102"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="127"/>
         <source>timeout</source>
         <translation>изчакване</translation>
     </message>
     <message>
-        <location filename="../src/gui/connectionvalidator.cpp" line="198"/>
+        <location filename="../src/gui/connectionvalidator.cpp" line="217"/>
         <source>The provided credentials are not correct</source>
         <translation>Предоставените идентификационни данни са неправилни</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/connectionvalidator.cpp" line="240"/>
+        <source>The configured server for this client is too old.</source>
+        <translation>Конфигурираният сървър за този клиент е твърде стар.</translation>
     </message>
 </context>
 <context>
     <name>OCC::CredentialJob</name>
     <message>
-        <location filename="../src/libsync/creds/credentialmanager.cpp" line="204"/>
+        <location filename="../src/libsync/creds/credentialmanager.cpp" line="221"/>
         <source>Failed to parse credentials %1</source>
-        <translation type="unfinished"/>
+        <translation>Неуспешно анализиране на идентификационни данни %1</translation>
     </message>
 </context>
 <context>
     <name>OCC::DiscoverySingleDirectoryJob</name>
     <message>
-        <location filename="../src/libsync/discoveryphase.cpp" line="481"/>
-        <location filename="../src/libsync/discoveryphase.cpp" line="502"/>
+        <location filename="../src/libsync/discoveryphase.cpp" line="305"/>
+        <location filename="../src/libsync/discoveryphase.cpp" line="417"/>
         <source>Server error: PROPFIND reply is not XML formatted!</source>
         <translation>Грешка в сървъра: Отговорът на PROPFIND не е във формат XML!</translation>
     </message>
@@ -940,181 +1055,167 @@ File synchronization desktop utility.</source>
 <context>
     <name>OCC::DiscoverySingleLocalDirectoryJob</name>
     <message>
-        <location filename="../src/libsync/discoveryphase.cpp" line="264"/>
+        <location filename="../src/libsync/discoveryphase.cpp" line="210"/>
         <source>Error while opening directory %1</source>
-        <translation>Грешка при отваряне на директория % 1</translation>
+        <translation>Грешка при отваряне на директорията %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discoveryphase.cpp" line="266"/>
+        <location filename="../src/libsync/discoveryphase.cpp" line="212"/>
         <source>Directory not accessible on client, permission denied</source>
-        <translation>Директория не е достъпна за клиента, отказано е разрешение</translation>
+        <translation>Директорията не е достъпна за клиента, отказано е правото на достъп</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discoveryphase.cpp" line="270"/>
+        <location filename="../src/libsync/discoveryphase.cpp" line="216"/>
         <source>Directory not found: %1</source>
-        <translation>Директория не е намерена: %1</translation>
+        <translation>Директорията не е намерена: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discoveryphase.cpp" line="301"/>
-        <source>Filename encoding is not valid</source>
-        <translation>Кодировката на файловото име не е валидна</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discoveryphase.cpp" line="320"/>
+        <location filename="../src/libsync/discoveryphase.cpp" line="251"/>
         <source>Error while reading directory %1</source>
-        <translation>Грешка при четене на директория %1</translation>
+        <translation>Грешка при четене на директорията %1</translation>
     </message>
 </context>
 <context>
     <name>OCC::ExpandingHeaderView</name>
     <message>
-        <location filename="../src/gui/models/expandingheaderview.cpp" line="78"/>
+        <location filename="../src/gui/models/expandingheaderview.cpp" line="102"/>
         <source>Reset column sizes</source>
-        <translation type="unfinished"/>
+        <translation>Възстановяване на размерите на колоните</translation>
     </message>
 </context>
 <context>
     <name>OCC::Folder</name>
     <message>
-        <location filename="../src/gui/folder.cpp" line="205"/>
+        <location filename="../src/gui/folder.cpp" line="237"/>
         <source>Local folder %1 does not exist.</source>
         <translation>Локалната папка %1 не съществува.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="207"/>
+        <location filename="../src/gui/folder.cpp" line="239"/>
         <source>%1 should be a folder but is not.</source>
-        <translation>%1 би трябвало да е папка, но не е.</translation>
+        <translation>%1 трябва да е папка, но не е.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="209"/>
+        <location filename="../src/gui/folder.cpp" line="241"/>
         <source>%1 is not readable.</source>
         <translation>%1 не може да бъде прочетена.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="476"/>
+        <location filename="../src/gui/folder.cpp" line="502"/>
         <source>%1 has been removed.</source>
         <comment>%1 names a file.</comment>
-        <translation>%1 бе премахнат.</translation>
+        <translation>%1 е премахната.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="490"/>
+        <location filename="../src/gui/folder.cpp" line="516"/>
         <source>%1 has been updated.</source>
         <comment>%1 names a file.</comment>
-        <translation>%1 бе обновен.</translation>
+        <translation>%1 е актуализирана.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="497"/>
+        <location filename="../src/gui/folder.cpp" line="523"/>
         <source>%1 has been renamed to %2.</source>
         <comment>%1 and %2 name files.</comment>
-        <translation>%1 бе преименуван на %2.</translation>
+        <translation>%1 е преименувана на %2.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="504"/>
+        <location filename="../src/gui/folder.cpp" line="530"/>
         <source>%1 has been moved to %2.</source>
-        <translation>%1 бе преместен в %2.</translation>
+        <translation>%1 е преместена в %2.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/folder.cpp" line="474"/>
+        <location filename="../src/gui/folder.cpp" line="500"/>
         <source>%1 and %n other file(s) have been removed.</source>
-        <translation><numerusform>%1 и %n други файл(а) са премахнати.</numerusform><numerusform>%1 и %n други файл(а) са премахнати.</numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="200"/>
+        <location filename="../src/gui/folder.cpp" line="186"/>
+        <source>The path &apos;%1&apos; is too long. Please enable long paths in the Windows settings or choose a different folder.</source>
+        <translation>Пътят &apos;%1&apos; е твърде дълъг. Моля, активирайте дългите пътища в настройките на Windows или изберете друга папка.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folder.cpp" line="231"/>
         <source>%1 failed to open the database.</source>
-        <translation type="unfinished"/>
+        <translation>%1 не успя да отвори базата данни.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="211"/>
+        <location filename="../src/gui/folder.cpp" line="243"/>
         <source>%1 is not writable.</source>
-        <translation type="unfinished"/>
+        <translation>%1 не подлежи на запис.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/folder.cpp" line="481"/>
+        <location filename="../src/gui/folder.cpp" line="507"/>
         <source>%1 and %n other file(s) have been added.</source>
         <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="483"/>
+        <location filename="../src/gui/folder.cpp" line="509"/>
         <source>%1 has been added.</source>
         <comment>%1 names a file.</comment>
-        <translation>%1 е добавен.</translation>
+        <translation>%1 е добавена.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/folder.cpp" line="488"/>
+        <location filename="../src/gui/folder.cpp" line="514"/>
         <source>%1 and %n other file(s) have been updated.</source>
-        <translation><numerusform>%1 и %n други файл(а) са обновени.</numerusform><numerusform>%1 и %n други файл(а) са обновени.</numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/folder.cpp" line="495"/>
+        <location filename="../src/gui/folder.cpp" line="521"/>
         <source>%1 has been renamed to %2 and %n other file(s) have been renamed.</source>
-        <translation><numerusform>%1 е преименуван на %2 и %n други файл(а) са също преименувани.</numerusform><numerusform>%1 е преименуван на %2 и %n други файл(а) са също преименувани.</numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/folder.cpp" line="502"/>
+        <location filename="../src/gui/folder.cpp" line="528"/>
         <source>%1 has been moved to %2 and %n other file(s) have been moved.</source>
-        <translation><numerusform>%1 е преместен до %2 и %n други файл(а) са също преместени.</numerusform><numerusform>%1 е преместен до %2 и %n други файл(а) са също преместени.</numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/folder.cpp" line="509"/>
-        <source>%1 has and %n other file(s) have sync conflicts.</source>
-        <translation><numerusform>%1 и още %n други файл(а) имат конфликти при синхронизацията.</numerusform><numerusform>%1 и още %n други файл(а) имат конфликти при синхронизацията.</numerusform></translation>
+        <location filename="../src/gui/folder.cpp" line="535"/>
+        <source>%1 and %n other file(s) have sync conflicts.</source>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="511"/>
+        <location filename="../src/gui/folder.cpp" line="537"/>
         <source>%1 has a sync conflict. Please check the conflict file!</source>
-        <translation>%1 има конфликт при синхронизацията. Моля, проверете конфликта!</translation>
+        <translation>%1 има конфликт при синхронизацията. Моля, проверете конфликтния файл!</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/folder.cpp" line="516"/>
+        <location filename="../src/gui/folder.cpp" line="542"/>
         <source>%1 and %n other file(s) could not be synced due to errors. See the log for details.</source>
-        <translation><numerusform>%1 и %n други файл(а) не са синхронизирани, защото имат грешки. Вижте доклада за допълнителна информация.</numerusform><numerusform>%1 и %n други файл(а) не са синхронизирани защото имат грешки. Вижте доклада за допълнителна информация.</numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="518"/>
+        <location filename="../src/gui/folder.cpp" line="544"/>
         <source>%1 could not be synced due to an error. See the log for details.</source>
         <translation>%1 не успя да се синхронизира поради грешка. Разгледайте доклада за повече информация.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="524"/>
+        <location filename="../src/gui/folder.cpp" line="550"/>
         <source>Sync Activity</source>
-        <translation>Активност на Синхронизацията</translation>
+        <translation>Синхринизиране Ативност</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="906"/>
+        <location filename="../src/gui/folder.cpp" line="787"/>
+        <source>Switching VFS mode on folder &apos;%1&apos;</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folder.cpp" line="949"/>
         <source>Could not read system exclude file</source>
-        <translation>Неуспешно прочитане на системния файл за пренебрегване на файлове. </translation>
+        <translation>Неуспешно е  прочитането на системния файл за изключване</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1152"/>
-        <source>A new folder larger than %1 MB has been added: %2.
-</source>
-        <translation>Нова папка по-голяма от %1 МБ е добавена: %2.
-</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1155"/>
-        <source>A folder from an external storage has been added.
-</source>
-        <translation>Добавена е папка от външно дисково устройство.
-</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1156"/>
-        <source>Please go in the settings to select it if you wish to download it.</source>
-        <translation>Моля, отидете в настройки за да изберете дали искате да го изтеглите.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1215"/>
+        <location filename="../src/gui/folder.cpp" line="1169"/>
         <source>The folder %1 was created but was excluded from synchronization previously. Data inside it will not be synchronized.</source>
         <translation>Папката %1 беше създадена, но преди това беше изключена от синхронизацията. Данните в нея няма да бъдат синхронизирани.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1218"/>
+        <location filename="../src/gui/folder.cpp" line="1172"/>
         <source>The file %1 was created but was excluded from synchronization previously. It will not be synchronized.</source>
         <translation>Файлът %1 беше създаден, но преди това беше изключен от синхронизация. Той няма да бъде синхронизиран.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folder.cpp" line="1229"/>
+        <location filename="../src/gui/folder.cpp" line="1184"/>
         <source>Changes in synchronized folders could not be tracked reliably.
 
 This means that the synchronization client might not upload local changes immediately and will instead only scan for local changes and upload them occasionally (every two hours by default).
@@ -1126,360 +1227,199 @@ This means that the synchronization client might not upload local changes immedi
 
 %1</translation>
     </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1282"/>
-        <source>All files in the sync folder '%1' folder were deleted on the server.
-These deletes will be synchronized to your local sync folder, making such files unavailable unless you have a right to restore. 
-If you decide to keep the files, they will be re-synced with the server if you have rights to do so.
-If you decide to delete the files, they will be unavailable to you, unless you are the owner.</source>
-        <translation>Всички файлове в папката за синхронизиране &apos;%1&apos; бяха изтрити от сървъра.
-Това действие е свързано и с вашата локална папка за синхронизиране, което прави тези файлове недостъпни, освен ако нямате право на възстановяване.
-Ако решите да запазите файловете те ще бъдат синхронизирани отново със сървъра, ако имате права за това.
-Но ако решите да изтриете файловете, то те няма да са достъпни за вас, освен ако не сте собственик.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1287"/>
-        <source>All the files in your local sync folder '%1' were deleted. These deletes will be synchronized with your server, making such files unavailable unless restored.
-Are you sure you want to sync those actions with the server?
-If this was an accident and you decide to keep your files, they will be re-synced from the server.</source>
-        <translation>Всички файлове в локалната папка за синхронизиране „%1“ бяха изтрити. Това е  синхронизирано с вашия сървър, което прави тези файлове недостъпни, освен ако не бъдат възстановени.
-Сигурни ли сте, че искате да синхронизирате тези действия със сървъра?
-Ако това е инцидент и решите да запазите вашите файлове те ще бъдат синхронизирани отново от сървъра.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1291"/>
-        <source>Remove All Files?</source>
-        <translation>Премахни Всички Файлове?</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1295"/>
-        <source>Remove all files</source>
-        <translation>Премахни всички файлове</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folder.cpp" line="1296"/>
-        <source>Keep files</source>
-        <translation>Запази файловете</translation>
-    </message>
 </context>
 <context>
     <name>OCC::FolderMan</name>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="449"/>
+        <location filename="../src/gui/folderman.cpp" line="293"/>
         <source>Could not reset folder state</source>
-        <translation>Неуспешно изчистване на състоянието на папката</translation>
+        <translation>Неуспешно е възстановяването на състоянието на папката</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="450"/>
+        <location filename="../src/gui/folderman.cpp" line="294"/>
         <source>An old sync journal &apos;%1&apos; was found, but could not be removed. Please make sure that no application is currently using it.</source>
-        <translation>Открит е стар файл за синхронизирне %1, но не може да бъде премахнат. Моля уверете се, че никоя програма не го използва в момента.</translation>
+        <translation>Открит е стар дневник за синхронизация &apos;%1&apos;, който не може да бъде премахнат. Моля, проверете дали някое приложение не го използва в момента.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1227"/>
+        <location filename="../src/gui/folderman.cpp" line="314"/>
+        <source>Unsupported filesystem</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="408"/>
+        <source>Account disconnected or paused</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="622"/>
+        <source>Folder is about to be removed</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="647"/>
         <source> (backup)</source>
-        <translation>(архив)</translation>
+        <translation>(резервно копие)</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1232"/>
+        <location filename="../src/gui/folderman.cpp" line="652"/>
         <source> (backup %1)</source>
-        <translation>(архив %1)</translation>
+        <translation>(резервно копие %1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1334"/>
-        <source>Undefined State.</source>
-        <translation>Неопределено Състояние</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1337"/>
-        <source>Waiting to start syncing.</source>
-        <translation>Изчакване за започване на синхронизацията.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1340"/>
-        <source>Preparing for sync.</source>
-        <translation>Подготовка за синхронизация</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1343"/>
-        <source>Sync is running.</source>
-        <translation>Синхронизирането работи.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1348"/>
+        <location filename="../src/gui/folderman.cpp" line="706"/>
         <source>Sync was successful, unresolved conflicts.</source>
         <translation>Синхронизирането беше успешно, няма нерешени конфликти.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1350"/>
-        <source>Last Sync was successful.</source>
-        <translation>Последната синхронизация е беше успешна.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1356"/>
-        <source>Setup Error.</source>
-        <translation>Грешка в Настройките.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1359"/>
-        <source>User Abort.</source>
-        <translation>Прекрати</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1362"/>
-        <source>Sync is paused.</source>
-        <translation>Синхронизирането е на пауза.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1368"/>
+        <location filename="../src/gui/folderman.cpp" line="715"/>
         <source>%1 (Sync is paused)</source>
         <translation>%1 (Синхронизирането е на пауза)</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1376"/>
-        <source>No valid folder selected!</source>
-        <translation>Няма маркирана валидна папка!</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1384"/>
-        <source>The folder %1 is used in a folder sync connection!</source>
+        <location filename="../src/gui/folderman.cpp" line="747"/>
+        <source>Folder &apos;%1&apos; is already in use by application %2!</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1391"/>
+        <location filename="../src/gui/folderman.cpp" line="762"/>
+        <source>Folder &apos;%1&apos; is already in use by another account.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="777"/>
+        <source>No valid folder selected!</source>
+        <translation>Няма избрана валидна папка!</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="799"/>
+        <source>The folder %1 is used in a folder sync connection!</source>
+        <translation>Папката %1 се използва във връзката за синхронизация на папки!</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="841"/>
+        <source>The local folder %1 already contains a folder used in a folder sync connection. Please pick another local folder!</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="847"/>
+        <source>The local folder %1 is already contained in a folder used in a folder sync connection. Please pick another local folder!</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="855"/>
+        <source>%1 Please pick another local folder!</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="795"/>
         <source>The selected path does not exist!</source>
         <translation>Избраният път не съществува!</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1395"/>
+        <location filename="../src/gui/folderman.cpp" line="314"/>
+        <source>On macOS, only the Apple File System is supported.</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/folderman.cpp" line="805"/>
         <source>The selected path is not a folder!</source>
         <translation>Избраният път не е папка!</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1399"/>
+        <location filename="../src/gui/folderman.cpp" line="809"/>
         <source>You have no permission to write to the selected folder!</source>
-        <translation>Вие нямате права да записвате в избраната папка!</translation>
+        <translation>Вие нямате необходимите права за запис в избраната папка!</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1436"/>
+        <location filename="../src/gui/folderman.cpp" line="837"/>
         <source>There is already a sync from the server to this local folder. Please pick another local folder!</source>
-        <translation>Вече съществува синхронизиране между сървъра и тази локална папка. Моля, изберете друга локална папка!</translation>
+        <translation>Вече съществува синхронизиция между сървъра и тази локална папка. Моля, изберете друга локална папка!</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderman.cpp" line="1440"/>
-        <source>The local folder %1 already contains a folder used in a folder sync connection. Please pick another one!</source>
-        <translation>Локалната папка %1 вече съдържа папка, която се синхронизирва. Моля изберете друга!</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1446"/>
-        <source>The local folder %1 is already contained in a folder used in a folder sync connection. Please pick another one!</source>
-        <translation>Локалната папка %1 вече се съдържа в папка, която участва в синхронизация. Моля изберете друга!</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1453"/>
-        <source>%1 Please pick another one!</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/folderman.cpp" line="1532"/>
+        <location filename="../src/gui/folderman.cpp" line="915"/>
         <source>Multiple accounts are sharing the folder %1.
 This configuration is know to lead to dataloss and is no longer supported.
 Please consider removing this folder from the account and adding it again.</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>OCC::FolderStatusDelegate</name>
-    <message>
-        <location filename="../src/gui/folderstatusdelegate.cpp" line="46"/>
-        <source>Add Folder Sync Connection</source>
-        <translation>Добавяне на синхронизиция за папка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusdelegate.cpp" line="293"/>
-        <source>File</source>
-        <translation>Файл</translation>
+        <translation>Няколко профила споделят папката %1.
+Известно е, че тази конфигурация води до загуба на данни и вече не се поддържа.
+Моля, помислете дали да не премахнете тази папка от профила и да я добавите отново.</translation>
     </message>
 </context>
 <context>
     <name>OCC::FolderStatusModel</name>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="159"/>
-        <source>You need to be connected to add a folder</source>
-        <translation>Трябва да сте свързан за да добавите папка</translation>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="257"/>
+        <source>There are unresolved conflicts.</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="161"/>
-        <source>Click this button to add a folder to synchronize.</source>
-        <translation>Щракнете върху този бутон за да добавите папка за синхронизиране.</translation>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="261"/>
+        <source>The Suffix-VFS plugin is deprecated and will be removed in the 7.0 release.
+Please use the context menu and select &quot;Disable virtual file support&quot; to ensure future access to your synced files.
+You are going to lose access to your sync folder if you do not do so!</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="170"/>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="172"/>
-        <source>%1 (%2)</source>
-        <extracomment>Example text: &quot;File.txt (23KB)&quot;</extracomment>
-        <translation>%1 (%2)</translation>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="314"/>
+        <source>%1 of %2 used</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="200"/>
-        <source>Error while loading the list of folders from the server.</source>
-        <translation>Грешка при зареждането на списъка с папки от сървъра.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="242"/>
-        <source>Virtual file support is enabled.</source>
-        <translation>Поддръжката на виртуални файлове е активирана.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="262"/>
-        <source>Signed out</source>
-        <translation>Излизане</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="203"/>
-        <source>Fetching folder list from server...</source>
-        <translation>Зареждане на списък с папки от сървъра...</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="229"/>
-        <source>There are unresolved conflicts. Click for details.</source>
-        <translation>Има нерешени конфликти. Кликнете за повече подробности.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="915"/>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="394"/>
         <source>Checking for changes in remote &apos;%1&apos;</source>
-        <translation>Проверка за промени в отдалечената „%1“</translation>
+        <translation>Проверка за промени в отдалечената &apos;%1&apos;</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="918"/>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="396"/>
         <source>Checking for changes in local &apos;%1&apos;</source>
-        <translation>Проверка за промени в локалната „%1“</translation>
+        <translation>Проверка за промени в локалната &apos;%1&apos;</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="923"/>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="400"/>
         <source>Reconciling changes</source>
         <translation>Запис на промените</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="968"/>
-        <source>, &apos;%1&apos;</source>
-        <extracomment>Build a list of file names</extracomment>
-        <translation>, &apos;%1&apos;</translation>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="440"/>
+        <source>Queued</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="971"/>
-        <source>&apos;%1&apos;</source>
-        <extracomment>Argument is a file name</extracomment>
-        <translation>&apos;%1&apos;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="993"/>
-        <source>Syncing %1</source>
-        <extracomment>Example text: &quot;Syncing 'foo.txt', 'bar.txt'&quot;</extracomment>
-        <translation>Синхронизиране на %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="995"/>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1006"/>
-        <source>, </source>
-        <translation>, </translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="999"/>
-        <source>download %1/s</source>
-        <extracomment>Example text: &quot;download 24Kb/s&quot; (%1 is replaced by 24Kb (translated))</extracomment>
-        <translation>теглене с %1/s</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1001"/>
-        <source>↓ %1/s</source>
-        <translation>↓ %1/s</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1011"/>
-        <source>↑ %1/s</source>
-        <translation>↑ %1/s</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1009"/>
-        <source>upload %1/s</source>
-        <extracomment>Example text: &quot;upload 24Kb/s&quot; (%1 is replaced by 24Kb (translated))</extracomment>
-        <translation>качване с %1/s</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="287"/>
+        <location filename="../src/gui/folderstatusmodel.cpp" line="275"/>
         <source>Local folder: %1</source>
         <translation>Локална папка: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1017"/>
-        <source>%1 %2 (%3 of %4)</source>
-        <extracomment>Example text: &quot;uploading foobar.png (2MB of 2MB)&quot;</extracomment>
-        <translation>%1 %2 (%3 от %4)</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1021"/>
-        <source>%1 %2</source>
-        <extracomment>Example text: &quot;uploading foobar.png&quot;</extracomment>
-        <translation>%1 %2</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1038"/>
-        <source>%5 left, %1 of %2, file %3 of %4</source>
-        <extracomment>Example text: &quot;5 minutes left, 12 MB of 345 MB, file 6 of 7&quot;</extracomment>
-        <translation>още %5, %1 от %2, файл %3 от %4</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1046"/>
-        <source>%1 of %2, file %3 of %4</source>
-        <extracomment>Example text: &quot;12 MB of 345 MB, file 6 of 7&quot;</extracomment>
-        <translation>%1 от %2, файл %3 от %4</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1053"/>
-        <source>file %1 of %2</source>
-        <translation>файл %1 от %2</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1103"/>
-        <source>Waiting...</source>
-        <translation>Изчакване...</translation>
-    </message>
-    <message numerus="yes">
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1105"/>
-        <source>Waiting for %n other folder(s)...</source>
-        <translation><numerusform>Изчакване на %n други папка(и)...</numerusform><numerusform>Изчакване на %n други папка(и)...</numerusform></translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderstatusmodel.cpp" line="1111"/>
-        <source>Preparing to sync...</source>
-        <translation>Подготовка за синхронизация...</translation>
     </message>
 </context>
 <context>
     <name>OCC::FolderWatcher</name>
     <message>
-        <location filename="../src/gui/folderwatcher.cpp" line="116"/>
+        <location filename="../src/gui/folderwatcher.cpp" line="123"/>
         <source>The watcher did not receive a test notification.</source>
-        <translation>Наблюдението не получи тестово известие.</translation>
+        <translation>Наблюдателят не получи тестово известие.</translation>
     </message>
 </context>
 <context>
     <name>OCC::FolderWatcherPrivate</name>
     <message>
-        <location filename="../src/gui/folderwatcher_linux.cpp" line="90"/>
+        <location filename="../src/gui/folderwatcher_linux.cpp" line="81"/>
         <source>This problem usually happens when the inotify watches are exhausted. Check the FAQ for details.</source>
-        <translation>Този проблем обикновено се случва, когато наблюдението е прекъснато. Проверете често задавани въпроси за подробности.</translation>
+        <translation>Този проблем обикновено се случва, когато наблюдението е прекъснато. За подробности проверете често задавани въпроси .</translation>
     </message>
 </context>
 <context>
     <name>OCC::FolderWizard</name>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="574"/>
-        <source>Add Folder Sync Connection</source>
-        <translation>Добавяне на синхронизираща връзка за папка</translation>
+        <location filename="../src/gui/folderwizard/folderwizard.cpp" line="165"/>
+        <source>Virtual files are not available for the selected folder</source>
+        <translation>Виртуалните файлове не са налични за избраната папка</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="576"/>
+        <location filename="../src/gui/folderwizard/folderwizard.cpp" line="178"/>
+        <source>Add Folder Sync Connection</source>
+        <translation>Добавяне на връзка за синхронизиране на папка</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/folderwizard/folderwizard.cpp" line="180"/>
         <source>Add Sync Connection</source>
         <translation>Добавяне на връзка за синхронизиране</translation>
     </message>
@@ -1487,149 +1427,113 @@ Please consider removing this folder from the account and adding it again.</sour
 <context>
     <name>OCC::FolderWizardLocalPath</name>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="69"/>
+        <location filename="../src/gui/folderwizard/folderwizardlocalpath.cpp" line="40"/>
         <source>Click to select a local folder to sync.</source>
-        <translation>Натисни за избор на локална папка за синхронизиране.</translation>
+        <translation>Натиснете за да изберете локална папка за синхронизиране.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="74"/>
+        <location filename="../src/gui/folderwizard/folderwizardlocalpath.cpp" line="42"/>
         <source>Enter the path to the local folder.</source>
-        <translation>Въведи път до локалната папка.</translation>
+        <translation>Въведете път до локалната папка.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="132"/>
-        <source>Select the source folder</source>
-        <translation>Изберете начална папка</translation>
+        <location filename="../src/gui/folderwizard/folderwizardlocalpath.cpp" line="102"/>
+        <source>Select the local folder</source>
+        <translation>Избор на локална папка</translation>
     </message>
 </context>
 <context>
     <name>OCC::FolderWizardRemotePath</name>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="180"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="74"/>
         <source>Create Remote Folder</source>
         <translation>Създаване на отдалечена папка</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="181"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="75"/>
         <source>Enter the name of the new folder to be created below &apos;%1&apos;:</source>
-        <translation>Напишете името на папката, която трябва да бъде създадена  &apos;%1&apos;:</translation>
+        <translation>Въведете името на новата папка, която ще бъде създадена под &apos;%1&apos;:</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="210"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="106"/>
         <source>Folder was successfully created on %1.</source>
         <translation>Папката е успешно създадена на %1.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="220"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="116"/>
         <source>Authentication failed accessing %1</source>
-        <translation>Неуспешна идентификация за достъп на %1</translation>
+        <translation>Неуспешно удостоверяване при достъп до %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="222"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="118"/>
         <source>Failed to create the folder on %1. Please check manually.</source>
-        <translation>Неуспех за създаване на папка на %1. Моля проверете ръчно.</translation>
+        <translation>Неуспех при създаване на папка в %1. Моля проверете ръчно.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="240"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="134"/>
         <source>Failed to list a folder. Error: %1</source>
         <translation>Неуспешно добавяне на папка в списъка. Грешка: %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="321"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="218"/>
         <source>Choose this to sync the entire account</source>
-        <translation>Изберете за да синхронизирате целия профил</translation>
+        <translation>Изберете, за да синхронизирате целия профил</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="435"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="332"/>
         <source>This folder is already being synced.</source>
-        <translation>Тази папка вече е сред тези, които се синхронизират.</translation>
+        <translation>Тази папка вече се синхронизира.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="438"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="335"/>
         <source>This folder can&apos;t be synced. Please choose another one.</source>
-        <translation type="unfinished"/>
+        <translation>Тази папка не може да бъде синхронизирана. Моля, изберете друга.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="441"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="338"/>
         <source>You are already syncing &lt;i&gt;%1&lt;/i&gt;, which is a parent folder of &lt;i&gt;%2&lt;/i&gt;.</source>
         <translation>Вече синхронизирате &lt;i&gt;%1&lt;/i&gt;, която е родителска папка на &lt;i&gt;%2&lt;/i&gt;.</translation>
     </message>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="443"/>
+        <location filename="../src/gui/folderwizard/folderwizardremotepath.cpp" line="340"/>
         <source>You are already syncing &lt;i&gt;%1&lt;/i&gt;, which is a subfolder of &lt;i&gt;%2&lt;/i&gt;.</source>
-        <translation type="unfinished"/>
+        <translation>Вече синхронизирате &lt;i&gt;%1&lt;/i&gt;, която е подпапка на &lt;i&gt;%2&lt;/i&gt;.</translation>
     </message>
 </context>
 <context>
     <name>OCC::FolderWizardSelectiveSync</name>
     <message>
-        <location filename="../src/gui/folderwizard.cpp" line="485"/>
-        <source>Use virtual files instead of downloading content immediately%1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/folderwizard.cpp" line="485"/>
-        <source> (experimental)</source>
-        <translation>(експериментален)</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderwizard.cpp" line="517"/>
-        <source>Virtual files are not available for the selected folder</source>
-        <translation>Виртуалните файлове не са налични за избраната папка</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::FormatWarningsWizardPage</name>
-    <message>
-        <location filename="../src/gui/folderwizard.cpp" line="50"/>
-        <source>&lt;b&gt;Warning:&lt;/b&gt; %1</source>
-        <translation>&lt;b&gt;Внимание:&lt;/b&gt; %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/folderwizard.cpp" line="50"/>
-        <source>&lt;b&gt;Error:&lt;/b&gt; %1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/folderwizard.cpp" line="56"/>
-        <source>&lt;b&gt;Error:&lt;/b&gt;&lt;ul&gt;%1&lt;/ul&gt;</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/folderwizard.cpp" line="56"/>
-        <source>&lt;b&gt;Warning:&lt;/b&gt;&lt;ul&gt;%1&lt;/ul&gt;</source>
+        <location filename="../src/gui/folderwizard/folderwizardselectivesync.cpp" line="45"/>
+        <source>Use virtual files instead of downloading content immediately</source>
         <translation type="unfinished"/>
     </message>
 </context>
 <context>
     <name>OCC::GETFileJob</name>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="182"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="169"/>
+        <source>Connection Timeout</source>
+        <translation>Време за изчакване на връзката</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagatedownload.cpp" line="254"/>
         <source>No E-Tag received from server, check Proxy/Gateway</source>
-        <translation>Не е получен E-Tag от сървъра, провери Proxy/Gateway</translation>
+        <translation>Не е получен E-Tag от сървъра, проверете Proxy/Gateway</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="189"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="261"/>
         <source>We received a different E-Tag for resuming. Retrying next time.</source>
-        <translation>Получи се различен E-Tag от очаквания. Опитайте по-късно.</translation>
+        <translation>Получихме различен Е-етикет за възобновяване. Следващия път опитайте отново.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="200"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="272"/>
         <source>We received an unexpected download Content-Length.</source>
         <translation>Получи се неочаквано изтегляне Content-Length.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="227"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="300"/>
         <source>Server returned wrong content-range</source>
-        <translation>Сървърът върна грешен списък със съдържание</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::GETJob</name>
-    <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="336"/>
-        <source>Connection Timeout</source>
-        <translation>Прескочен е времевият лимит за връзка</translation>
+        <translation>Сървърът върна грешен диапазон на съдържание</translation>
     </message>
 </context>
 <context>
@@ -1642,7 +1546,22 @@ Please consider removing this folder from the account and adding it again.</sour
     <message>
         <location filename="../src/gui/generalsettings.ui" line="35"/>
         <source>General Settings</source>
-        <translation>Общи Настройки</translation>
+        <translation>Общи настройки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.ui" line="41"/>
+        <source>Use Monochrome Icons in the system tray</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.ui" line="48"/>
+        <source>Show Desktop Notifications</source>
+        <translation>Показвай Десктоп Уведомления</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.ui" line="55"/>
+        <source>Start on Login</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/gui/generalsettings.ui" line="73"/>
@@ -1650,177 +1569,96 @@ Please consider removing this folder from the account and adding it again.</sour
         <translation>Език</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.ui" line="113"/>
+        <location filename="../src/gui/generalsettings.ui" line="89"/>
+        <source>Language selector</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.ui" line="112"/>
         <source>Sync hidden files</source>
-        <translation>Синхронизирай скрити файлове</translation>
+        <translation>Синхронизиране на скрити файлове</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.ui" line="142"/>
+        <location filename="../src/gui/generalsettings.ui" line="125"/>
+        <source>Show crash reporter</source>
+        <translation>Показване на доклад за грешки</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.ui" line="132"/>
+        <source>Move remotely deleted files to the local trash bin instead of deleting them</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.ui" line="141"/>
+        <source>Edit Ignored Files</source>
+        <translation>Редакция на игнорираните файлове</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/generalsettings.ui" line="148"/>
         <source>Log Settings</source>
-        <translation type="unfinished"/>
+        <translation>Настройки на дневника</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.ui" line="169"/>
-        <source>Advanced - Approval of folder sync (Non virtual file mode only)</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="229"/>
+        <location filename="../src/gui/generalsettings.ui" line="175"/>
         <source>Network</source>
         <translation>Мрежа</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.ui" line="241"/>
-        <source>Updates</source>
-        <translation>Обновления</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="270"/>
-        <source>stable</source>
-        <translation>стабилна</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="275"/>
-        <source>beta</source>
-        <translation>бета</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="370"/>
+        <location filename="../src/gui/generalsettings.ui" line="249"/>
         <source>About</source>
         <translation>Относно</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.ui" line="98"/>
+        <location filename="../src/gui/generalsettings.ui" line="104"/>
         <source>Advanced</source>
         <translation>Разширени</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.ui" line="41"/>
-        <source>Use &amp;Monochrome Icons in the system tray</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="177"/>
-        <source>Ask for confirmation before synchronizing folders larger than</source>
-        <translation>Изискване на потвърждение преди синхронизиране на папки по-големи от</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="197"/>
-        <source>MB</source>
-        <extracomment>Trailing part of &quot;Ask confirmation before syncing folder larger than&quot; </extracomment>
-        <translation>МБ</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="219"/>
-        <source>Ask for confirmation before synchronizing external storages</source>
-        <translation>Изискване на потвърждение преди синхронизиране на външни дискови устройства</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="55"/>
-        <source>&amp;Launch on System Startup</source>
-        <translation>&amp;Стартирай при Стартиране на Системата</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="48"/>
-        <source>Show &amp;Desktop Notifications</source>
-        <translation>Показване на &amp;десктоп известия</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="253"/>
-        <source>&amp;Update Channel</source>
-        <translation>&amp; Актуализиране на канал</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="135"/>
-        <source>Edit &amp;Ignored Files</source>
-        <translation>Редактиране на &amp;игнорирани файлове</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="106"/>
-        <source>Show sync folders in &amp;Explorer&apos;s Navigation Pane</source>
-        <translation>Показване на папки за синхронизация в &amp;Explorer Навигационен Прозорец</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="126"/>
-        <source>S&amp;how crash reporter</source>
-        <translation>П&amp;оказване на доклад за грешки</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.ui" line="302"/>
-        <source>&amp;Restart &amp;&amp; Update</source>
-        <translation>&amp;Рестартирай &amp;&amp; Обнови</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.cpp" line="304"/>
+        <location filename="../src/gui/generalsettings.cpp" line="160"/>
         <source>You cannot disable autostart because system-wide autostart is enabled.</source>
         <translation>Не можете да деактивирате автоматичното стартиране, тъй като автоматичният старт за цялата система е активиран.</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.cpp" line="209"/>
-        <source>Change update channel?</source>
-        <translation>Промяна на канала за актуализация?</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.cpp" line="74"/>
+        <location filename="../src/gui/generalsettings.cpp" line="54"/>
         <source>Warning</source>
         <translation>Предупреждение</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.cpp" line="74"/>
+        <location filename="../src/gui/generalsettings.cpp" line="54"/>
         <source>Language changes require a restart of this application to take effect.</source>
-        <translation type="unfinished"/>
+        <translation>За да влязат в сила езиковите промени изискват рестартиране на това приложение.</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.cpp" line="210"/>
-        <source>The update channel determines which client updates will be offered for installation. The &quot;stable&quot; channel contains only upgrades that are considered reliable, while the versions in the &quot;beta&quot; channel may contain newer features and bugfixes, but have not yet been tested thoroughly.
-
-Note that this selects only what pool upgrades are taken from, and that there are no downgrades: So going back from the beta channel to the stable channel usually cannot be done immediately and means waiting for a stable version that is newer than the currently installed beta version.</source>
-        <translation>Каналът за актуализиране определя кои клиентски актуализации ще бъдат предложени за инсталиране. &quot;Стабилният&quot; канал съдържа само ъпгрейди, които се считат за надеждни, докато версиите в &quot;бета&quot; канала могат да съдържат по-нови функции и грешки, но все още не са тествани старателно.
-
-Обърнете внимание, че се избира само от това, от което са взети ъпгрейдите на пула, и че няма понижаване на скоростта: Така че връщането от бета канала към стабилния канал обикновено не може да се извърши веднага и означава да изчакате стабилна версия, която е по-нова от инсталираната понастоящем бета версия.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.cpp" line="223"/>
-        <source>Change update channel</source>
-        <translation>Промяна на канала за актуализация</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.cpp" line="224"/>
-        <source>Cancel</source>
-        <translation>Отказ</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/generalsettings.cpp" line="336"/>
+        <location filename="../src/gui/generalsettings.cpp" line="192"/>
         <source>unknown (%1)</source>
-        <translation type="unfinished"/>
+        <translation>неизвестен (%1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/generalsettings.cpp" line="320"/>
+        <location filename="../src/gui/generalsettings.cpp" line="176"/>
         <source>(use default)</source>
-        <translation type="unfinished"/>
+        <translation>( използване по подразбиране)</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::GraphApi::Space</name>
+    <message>
+        <location filename="../src/libsync/graphapi/space.cpp" line="80"/>
+        <source>Personal</source>
+        <translation>Лично</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/graphapi/space.cpp" line="84"/>
+        <source>Shares</source>
+        <translation>Споделяния</translation>
     </message>
 </context>
 <context>
     <name>OCC::HttpCredentialsGui</name>
     <message>
-        <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="118"/>
-        <source>Please enter %1 password:&lt;br&gt;&lt;br&gt;User: %2&lt;br&gt;Account: %3&lt;br&gt;</source>
-        <translation>Моля, въведете %1 парола:&lt;br&gt;&lt;br&gt;Потребител: %2&lt;br&gt;Акаунт: %3&lt;br&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="132"/>
-        <source>Reading from keychain failed with error: &apos;%1&apos;</source>
-        <translation>Четенето от ключовата верига се провали с грешка: &apos;%1&apos;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="139"/>
-        <source>Enter Password</source>
-        <translation>Въведи Парола</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="181"/>
-        <source>&lt;a href=&quot;%1&quot;&gt;Click here&lt;/a&gt; to request an app password from the web interface.</source>
-        <translation>&lt;a href=&quot;%1&quot;&gt;Натиснете тук&lt;/a&gt;, за да изискате парола за приложението посредтвом уеб интерфейса.</translation>
+        <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="113"/>
+        <location filename="../src/gui/creds/httpcredentialsgui.cpp" line="149"/>
+        <source>Login required</source>
+        <translation>Изисква се влизане</translation>
     </message>
 </context>
 <context>
@@ -1828,27 +1666,27 @@ Note that this selects only what pool upgrades are taken from, and that there ar
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="14"/>
         <source>Ignored Files Editor</source>
-        <translation>Редактор за Игнорираните Файлове</translation>
+        <translation>Редактор на игнорирани файлове</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="20"/>
         <source>Files Ignored by Patterns</source>
-        <translation>Игнорирани Файлове по Еталон</translation>
+        <translation>Файлове, игнорирани от шаблони</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="59"/>
         <source>Add</source>
-        <translation>Добави</translation>
+        <translation>Добавяне</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="41"/>
         <source>Pattern</source>
-        <translation>Еталон</translation>
+        <translation>Шаблон</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="46"/>
         <source>Allow Deletion</source>
-        <translation>Позволяване на Изтриване</translation>
+        <translation>Позволяване на изтриване</translation>
     </message>
     <message>
         <location filename="../src/gui/ignorelisteditor.ui" line="69"/>
@@ -1860,90 +1698,82 @@ Note that this selects only what pool upgrades are taken from, and that there ar
         <source>Files or folders matching a pattern will not be synchronized. Changes take effect the next time folders are synchronized.
 
 Items where deletion is allowed will be deleted if they prevent a directory from being removed. This is useful for meta data.</source>
-        <translation>Файлове или папки, съответстващи на даден шаблон, няма да бъдат синхронизирани. Промените влизат в сила следващия път, когато папките се синхронизират.
+        <translation>Файлове или папки, съответстващи на даден шаблон няма да бъдат синхронизирани. Промените влизат в сила следващия път, когато папките се синхронизират.
 
-Елементите, при които е разрешено изтриването, ще бъдат изтрити даже ако не е позволено премахването на директория. Това е полезно за мета данните.</translation>
+Елементите, при които е разрешено изтриването ще бъдат изтрити даже ако не е позволено премахването им от директорията. Това е полезно за мета данните.</translation>
     </message>
     <message>
-        <location filename="../src/gui/ignorelisteditor.cpp" line="112"/>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="110"/>
         <source>Could not open file</source>
         <translation>Неуспешно отваряне на файл</translation>
     </message>
     <message>
-        <location filename="../src/gui/ignorelisteditor.cpp" line="113"/>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="111"/>
         <source>Cannot write changes to &apos;%1&apos;.</source>
         <translation>Неуспешно записване на промените в &apos;%1&apos;.</translation>
     </message>
     <message>
-        <location filename="../src/gui/ignorelisteditor.cpp" line="135"/>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="133"/>
         <source>Add Ignore Pattern</source>
-        <translation>Добави Шаблон за Игнориране</translation>
+        <translation>Добавяне на шаблон за игнориране</translation>
     </message>
     <message>
-        <location filename="../src/gui/ignorelisteditor.cpp" line="136"/>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="134"/>
         <source>Add a new ignore pattern:</source>
-        <translation>Добави нов шаблон за игнориране:</translation>
+        <translation>Добавяне на нов шаблон за игнориране:</translation>
     </message>
     <message>
-        <location filename="../src/gui/ignorelisteditor.cpp" line="43"/>
+        <location filename="../src/gui/ignorelisteditor.cpp" line="41"/>
         <source>This entry is provided by the system at &apos;%1&apos; and cannot be modified in this view.</source>
-        <translation>Тази настройка е направена от системата в &apos;%1&apos; и не може да бъде промена на този екран.</translation>
+        <translation>Този запис е заданен от системата на &apos;%1&apos; и не може да бъде променен в този изглед.</translation>
     </message>
 </context>
 <context>
     <name>OCC::IssuesWidget</name>
     <message>
-        <location filename="../src/gui/issueswidget.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/issueswidget.ui" line="22"/>
-        <source>List of issues</source>
-        <translation>Списък на изданията</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/issueswidget.ui" line="45"/>
+        <location filename="../src/gui/issueswidget.cpp" line="365"/>
         <source>Filter</source>
         <translation>Филтър</translation>
     </message>
     <message>
-        <location filename="../src/gui/issueswidget.ui" line="83"/>
+        <location filename="../src/gui/issueswidget.ui" line="40"/>
+        <source>Issues table</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/issueswidget.ui" line="72"/>
         <source>There were too many issues. Not all will be visible here.</source>
-        <translation>Имаше твърде много проблеми. Не всички ще бъдат показани.</translation>
+        <translation>Имаше твърде много проблеми. Не всички ще бъдат показани тук.</translation>
     </message>
     <message>
-        <location filename="../src/gui/issueswidget.ui" line="93"/>
+        <location filename="../src/gui/issueswidget.ui" line="82"/>
         <source>There were conflicts. Check the documentation on how to resolve them.</source>
-        <translation>Налични са конфликти. Проверете документацията как да ги разрешите.</translation>
+        <translation>Налични са конфликти. Проверете документацията за това как да ги разрешите.</translation>
     </message>
     <message>
-        <location filename="../src/gui/issueswidget.cpp" line="174"/>
+        <location filename="../src/gui/issueswidget.cpp" line="208"/>
         <source>The file %1 was ignored as its name is reserved by %2</source>
-        <translation type="unfinished"/>
+        <translation>Файлът %1 е игнориран, тъй като името му е резервирано от %2</translation>
     </message>
     <message>
-        <location filename="../src/gui/issueswidget.cpp" line="204"/>
+        <location filename="../src/gui/issueswidget.cpp" line="234"/>
         <source>Reset column sizes</source>
+        <translation>Възстановяване на размерите на колоните</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/issueswidget.cpp" line="254"/>
+        <source>There were conflicts. &lt;a href=&quot;%1&quot;&gt;Check the documentation on how to resolve them.&lt;/a&gt;</source>
+        <translation>Има конфликти. &lt;a href=&quot;%1&quot;&gt;Проверете документацията за това как да ги разрешите.&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/issueswidget.cpp" line="273"/>
+        <source>Filter menu</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/issueswidget.cpp" line="223"/>
-        <source>There were conflicts. &lt;a href=&quot;%1&quot;&gt;Check the documentation on how to resolve them.&lt;/a&gt;</source>
-        <translation>Има конфликти. &lt;a href=&quot;%1&quot;&gt;Проверете документацията как да ги разрешите.&lt;/a&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/issueswidget.cpp" line="243"/>
+        <location filename="../src/gui/issueswidget.cpp" line="275"/>
         <source>Account</source>
         <translation>Профил</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::LibCloudProvidersPrivate</name>
-    <message>
-        <location filename="../src/gui/libcloudproviders/libcloudproviders.cpp" line="137"/>
-        <source>Settings</source>
-        <translation>Настройки</translation>
     </message>
 </context>
 <context>
@@ -1951,7 +1781,19 @@ Items where deletion is allowed will be deleted if they prevent a directory from
     <message>
         <location filename="../src/gui/logbrowser.ui" line="14"/>
         <source>Log Output</source>
-        <translation>Доклада</translation>
+        <translation>Регистрационен изход</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.ui" line="53"/>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;The logs contain sensitive information which you should not make publicly available&lt;/b&gt;&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.ui" line="71"/>
+        <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
+Since log files can get large, the client will start a new one for each sync run and compress older ones.</source>
+        <translation>Клиентът може да записва дневници за отстраняване на грешки във временна папка. Тези дневници са много полезни за диагностициране на проблеми.
+Тъй като файловете с дневници могат да станат големи, клиентът ще стартира нов за всяко изпълнение на синхронизация и ще компресира по-старите.</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.ui" line="116"/>
@@ -1959,45 +1801,34 @@ Items where deletion is allowed will be deleted if they prevent a directory from
         <translation>Активиране на записването във временна папка</translation>
     </message>
     <message>
-        <location filename="../src/gui/logbrowser.cpp" line="61"/>
-        <source>Delete logs older than %1 hours</source>
-        <translation>Изтриване на дневници по-стари от %1 час</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.ui" line="53"/>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-weight:600; color:#ff0000;&quot;&gt;The logs contain sensitive information which you should not make publicly available&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/logbrowser.ui" line="71"/>
-        <source>The client can write debug logs to a temporary folder. These logs are very helpful for diagnosing problems.
-Since log files can get large, the client will start a new one for each sync run and compress older ones. It is also recommended to enable deleting log files after a couple of hours to avoid consuming too much disk space.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
         <location filename="../src/gui/logbrowser.ui" line="84"/>
         <source>If enabled, logs will be written to:</source>
-        <translation type="unfinished"/>
+        <translation>Ако е разрешено, дневниците ще се записват в:</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.ui" line="91"/>
         <source>C:/log</source>
-        <translation type="unfinished"/>
+        <translation>C:/log</translation>
     </message>
     <message>
         <location filename="../src/gui/logbrowser.ui" line="123"/>
         <source>Log Http traffic </source>
-        <translation type="unfinished"/>
+        <translation>Дневник Http трафик </translation>
     </message>
     <message>
-        <location filename="../src/gui/logbrowser.ui" line="143"/>
+        <location filename="../src/gui/logbrowser.ui" line="132"/>
+        <source>Log files to keep:</source>
+        <translation>Запазване на регистрационните файлове:</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/logbrowser.ui" line="167"/>
         <source>These settings persist across client restarts.
 Note that using any logging command line options will override the settings.</source>
-        <translation>Тези настройки продължават при рестартиране на клиента.
-Обърнете внимание, че използването на опции на командния ред за регистриране ще отмени настройките.</translation>
+        <translation>Тези настройки се запазват и след рестартиране на клиента.
+Имайте предвид, че използването на някои опции за запис от командния ред ще отмени настройките.</translation>
     </message>
     <message>
-        <location filename="../src/gui/logbrowser.ui" line="154"/>
+        <location filename="../src/gui/logbrowser.ui" line="178"/>
         <source>Open folder</source>
         <translation>Отваряне на папка</translation>
     </message>
@@ -2005,78 +1836,24 @@ Note that using any logging command line options will override the settings.</so
 <context>
     <name>OCC::Models</name>
     <message>
-        <location filename="../src/gui/models/models.cpp" line="93"/>
+        <location filename="../src/gui/models/models.cpp" line="89"/>
         <source>%1 Filter:</source>
-        <translation type="unfinished"/>
+        <translation>%1 Филтър:</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/models.cpp" line="114"/>
+        <location filename="../src/gui/models/models.cpp" line="108"/>
         <source>All</source>
         <translation>Всички</translation>
     </message>
     <message>
-        <location filename="../src/gui/issueswidget.cpp" line="258"/>
+        <location filename="../src/gui/issueswidget.cpp" line="293"/>
         <source>Reset Filters</source>
-        <translation type="unfinished"/>
+        <translation>Възстановяване на филтрите</translation>
     </message>
     <message>
-        <location filename="../src/gui/issueswidget.cpp" line="349"/>
+        <location filename="../src/gui/issueswidget.cpp" line="380"/>
         <source>Status Filter:</source>
-        <translation>Филтър на статуса:</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::NSISUpdater</name>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="401"/>
-        <source>New Version Available</source>
-        <translation>Има Нова Версия</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="407"/>
-        <source>&lt;p&gt;A new version of the %1 Client is available.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; is available for download. The installed version is %3.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Нова версия на %1 е на разположение .&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; е готова за изтегляне. Инсталираната версия е %3.&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="420"/>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="471"/>
-        <source>Skip this version</source>
-        <translation>Прескочи тази версия</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="421"/>
-        <source>Skip this time</source>
-        <translation>Прескочи този път</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="422"/>
-        <source>Get update</source>
-        <translation>Обнови</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="452"/>
-        <source>Update Failed</source>
-        <translation>Актуализацията не е успешна</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="458"/>
-        <source>&lt;p&gt;A new version of the %1 Client is available but the updating process failed.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; has been downloaded. The installed version is %3.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Налична е нова версия на %1 Клиент, но процесът на актуализиране не бе успешен.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; беше изтеглена. Инсталираната версия е %3.&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="472"/>
-        <source>Ask again later</source>
-        <translation>Попитай отново по-късно</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="473"/>
-        <source>Restart and update</source>
-        <translation>Рестарт и обновяване</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="474"/>
-        <source>Update manually</source>
-        <translation>Обновете ръчно</translation>
+        <translation>Статус на филтъра:</translation>
     </message>
 </context>
 <context>
@@ -2087,700 +1864,519 @@ Note that using any logging command line options will override the settings.</so
         <translation>Формуляр</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="23"/>
+        <location filename="../src/gui/networksettings.ui" line="20"/>
+        <source>Pause synchronization when the Internet connection is metered</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="30"/>
         <source>Proxy Settings</source>
-        <translation>Прокси Настройки</translation>
+        <translation>Настройки на прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="29"/>
+        <location filename="../src/gui/networksettings.ui" line="36"/>
         <source>No Proxy</source>
-        <translation>Няма Прокси</translation>
+        <translation>Без прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="42"/>
+        <location filename="../src/gui/networksettings.ui" line="49"/>
         <source>Use system proxy</source>
-        <translation>Използвай системното прокси</translation>
+        <translation>Използване на системно прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="54"/>
-        <source>Specify proxy manually as</source>
-        <translation>Уточни пркси саморъчно като</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/networksettings.ui" line="84"/>
+        <location filename="../src/gui/networksettings.ui" line="114"/>
         <source>Host</source>
-        <translation>Host</translation>
+        <translation>Хост</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="104"/>
+        <location filename="../src/gui/networksettings.ui" line="130"/>
+        <source>Proxy Hostname</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="140"/>
         <source>:</source>
         <translation>:</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="135"/>
+        <location filename="../src/gui/networksettings.ui" line="153"/>
+        <source>Proxy Port Number</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="174"/>
         <source>Proxy server requires authentication</source>
-        <translation>Прокси сървърът изисква оторизация</translation>
+        <translation>Прокси сървърът изисква удостоверяване</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="180"/>
+        <location filename="../src/gui/networksettings.ui" line="219"/>
         <source>Note: proxy settings have no effects for accounts on localhost</source>
-        <translation>Забележка: Настройките на прокси сървъра нямат ефекти за акаунти в localhost</translation>
+        <translation>Забележка: настройките на прокси сървъра нямат ефект за профили в localhost</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="201"/>
+        <location filename="../src/gui/networksettings.ui" line="287"/>
         <source>Download Bandwidth</source>
-        <translation>Скорост на Сваляне</translation>
+        <translation>Пропускателна способност за изтегляне</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="229"/>
-        <location filename="../src/gui/networksettings.ui" line="308"/>
-        <source>Limit to</source>
-        <translation>Ограничи до</translation>
+        <location filename="../src/gui/networksettings.ui" line="407"/>
+        <source>Upload bandwidth in kilobytes per second</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="249"/>
-        <location filename="../src/gui/networksettings.ui" line="331"/>
+        <location filename="../src/gui/networksettings.ui" line="338"/>
+        <location filename="../src/gui/networksettings.ui" line="423"/>
         <source>KBytes/s</source>
         <translation>КБайта/с</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="207"/>
-        <location filename="../src/gui/networksettings.ui" line="286"/>
+        <location filename="../src/gui/networksettings.ui" line="293"/>
+        <location filename="../src/gui/networksettings.ui" line="375"/>
         <source>No limit</source>
-        <translation>Без Ограничение</translation>
+        <translation>Без ограничение</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="217"/>
-        <location filename="../src/gui/networksettings.ui" line="296"/>
+        <location filename="../src/gui/networksettings.ui" line="59"/>
+        <source>Specify proxy manually</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="80"/>
+        <source>Proxy type</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="270"/>
+        <source>Bandwidth limits are deprecated and will be removed in a future release!</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="303"/>
+        <location filename="../src/gui/networksettings.ui" line="385"/>
         <source>Limit to 3/4 of estimated bandwidth</source>
-        <translation>Ограничение до 3/4 от възможната скорост</translation>
+        <translation>Ограничаване до 3/4 от очакваната пропускателна способност</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="280"/>
+        <location filename="../src/gui/networksettings.ui" line="315"/>
+        <location filename="../src/gui/networksettings.ui" line="397"/>
+        <source>Manual limit</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="325"/>
+        <source>Download bandwidth in kilobytes per second</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/networksettings.ui" line="369"/>
         <source>Upload Bandwidth</source>
-        <translation>Скорост на Сваляне</translation>
+        <translation>Пропускателна способност на качване</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.ui" line="220"/>
-        <location filename="../src/gui/networksettings.ui" line="299"/>
+        <location filename="../src/gui/networksettings.ui" line="306"/>
+        <location filename="../src/gui/networksettings.ui" line="388"/>
         <source>Limit automatically</source>
-        <translation>Ограничи автоматично</translation>
+        <translation>Автоматично ограничаване</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.cpp" line="37"/>
+        <location filename="../src/gui/networksettings.cpp" line="49"/>
+        <location filename="../src/gui/networksettings.cpp" line="50"/>
         <source>Hostname of proxy server</source>
-        <translation>Име на прокси сървъра</translation>
+        <translation>Хост името на прокси сървъра</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.cpp" line="38"/>
+        <location filename="../src/gui/networksettings.cpp" line="51"/>
+        <location filename="../src/gui/networksettings.cpp" line="52"/>
         <source>Username for proxy server</source>
         <translation>Потребителско име за прокси сървъра</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.cpp" line="39"/>
+        <location filename="../src/gui/networksettings.cpp" line="53"/>
+        <location filename="../src/gui/networksettings.cpp" line="54"/>
         <source>Password for proxy server</source>
         <translation>Парола за прокси сървъра</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.cpp" line="41"/>
+        <location filename="../src/gui/networksettings.cpp" line="56"/>
         <source>HTTP(S) proxy</source>
         <translation>HTTP(S) прокси</translation>
     </message>
     <message>
-        <location filename="../src/gui/networksettings.cpp" line="42"/>
+        <location filename="../src/gui/networksettings.cpp" line="57"/>
         <source>SOCKS5 proxy</source>
         <translation>SOCKS5 прокси</translation>
     </message>
 </context>
 <context>
+    <name>OCC::NewVersionAvailableWidget</name>
+    <message>
+        <location filename="../src/gui/updater/newversionavailablewidget.cpp" line="33"/>
+        <source>Skip this version</source>
+        <translation>Пропускане на тази версия</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/newversionavailablewidget.cpp" line="34"/>
+        <source>Get update</source>
+        <translation>Получаване на актуализация</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/newversionavailablewidget.cpp" line="35"/>
+        <source>Skip this time</source>
+        <translation>Пропускане този път</translation>
+    </message>
+</context>
+<context>
     <name>OCC::NotificationWidget</name>
     <message>
-        <location filename="../src/gui/notificationwidget.cpp" line="59"/>
+        <location filename="../src/gui/notificationwidget.cpp" line="67"/>
         <source>Created at %1</source>
         <translation>Създаден на %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/notificationwidget.cpp" line="72"/>
+        <location filename="../src/gui/notificationwidget.cpp" line="80"/>
         <source>Closing in a few seconds...</source>
         <translation>Затваряне след няколко секунди...</translation>
     </message>
     <message>
-        <location filename="../src/gui/notificationwidget.cpp" line="119"/>
+        <location filename="../src/gui/notificationwidget.cpp" line="126"/>
         <source>%1 request failed at %2</source>
         <extracomment>The second parameter is a time, such as 'failed at 09:58pm'</extracomment>
         <translation>%1 заявка не бе успешна за %2</translation>
     </message>
     <message>
-        <location filename="../src/gui/notificationwidget.cpp" line="125"/>
+        <location filename="../src/gui/notificationwidget.cpp" line="132"/>
         <source>&apos;%1&apos; selected at %2</source>
         <extracomment>The second parameter is a time, such as 'selected at 09:58pm'</extracomment>
-        <translation>&apos;%1&apos; избра в %2</translation>
+        <translation>&apos;%1&apos; избрано в %2</translation>
     </message>
 </context>
 <context>
     <name>OCC::OAuth</name>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="264"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="351"/>
         <source>Error returned from the server: &lt;em&gt;%1&lt;/em&gt;</source>
         <translation>Грешка върната от сървъра: &lt;em&gt;%1&lt;/em&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="267"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="354"/>
         <source>There was an error accessing the &apos;token&apos; endpoint: &lt;br&gt;&lt;em&gt;%1&lt;/em&gt;</source>
-        <translation>Възникна грешка при достъп с „маркера“ в края на процеса: &lt;br&gt;&lt;em&gt;%1&lt;/em&gt;</translation>
+        <translation>Възникна грешка с &apos;токен&apos; при достъп до крайната точка: &lt;br&gt;&lt;em&gt;%1&lt;/em&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="270"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="357"/>
         <source>Could not parse the JSON returned from the server: &lt;br&gt;&lt;em&gt;%1&lt;/em&gt;</source>
-        <translation>Не можа да се анализира въраният JSON от сървъра: &lt;br&gt;&lt;em&gt;%1&lt;/em&gt;</translation>
+        <translation>Неуспех при анализа на върнатият JSON от сървъра: &lt;br&gt;&lt;em&gt;%1&lt;/em&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="273"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="360"/>
         <source>Unsupported token type: %1</source>
-        <translation type="unfinished"/>
+        <translation>Неподдържан тип токен: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="275"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="362"/>
         <source>The reply from the server did not contain all expected fields
 :%1</source>
-        <translation type="unfinished"/>
+        <translation>Отговорът от сървъра не съдържа всички очаквани полета
+:%1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="277"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="364"/>
         <source>Unknown Error</source>
-        <translation>Непозната Грешка</translation>
+        <translation>Неизвестна грешка</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="301"/>
-        <source>&lt;h1&gt;Login Error&lt;/h1&gt;&lt;p&gt;Failed to retrieve user info&lt;/p&gt;</source>
-        <translation type="unfinished"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="368"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="378"/>
+        <source>Login Error</source>
+        <translation>Грешка при влизане</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="554"/>
-        <source>Oauth2 Error</source>
-        <translation type="unfinished"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="391"/>
+        <source>&lt;h1&gt;Wrong user&lt;/h1&gt;&lt;p&gt;You logged-in with user &lt;em&gt;%1&lt;/em&gt;, but must login with user &lt;em&gt;%2&lt;/em&gt;.&lt;br&gt;Please return to the %3 client and restart the authentication.&lt;/p&gt;</source>
+        <translation>&lt;h1&gt;Грешен потребител&lt;/h1&gt;&lt;p&gt; Влезли сте с потребител &lt;em&gt;%1&lt;/em&gt;, но трябва да влезете с потребител &lt;em&gt;%2&lt;/em&gt;.&lt;br&gt;Моля, върнете се към клиента %3 и рестартирайте удостоверяването.&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="555"/>
-        <source>Oauth2 authentication requires a secured connection.</source>
-        <translation type="unfinished"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="395"/>
+        <source>Wrong user</source>
+        <translation>Грешен потребител</translation>
     </message>
     <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="281"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="413"/>
+        <source>&lt;h1&gt;Login Successful&lt;/h1&gt;&lt;p&gt;You can close this window.&lt;/p&gt;</source>
+        <translation>&lt;h1&gt;Влизането е успешно&lt;/h1&gt;&lt;p&gt;Можете да затворите този прозорец.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/creds/oauth.cpp" line="414"/>
+        <source>Login Successful</source>
+        <translation>Влизането е успешно</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/creds/oauth.cpp" line="368"/>
+        <location filename="../src/libsync/creds/oauth.cpp" line="379"/>
         <source>&lt;h1&gt;Login Error&lt;/h1&gt;&lt;p&gt;%1&lt;/p&gt;</source>
         <translation>&lt;h1&gt;Грешка при влизане&lt;/h1&gt;&lt;p&gt;%1&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/creds/oauth.cpp" line="388"/>
-        <source>&lt;h1&gt;Wrong user&lt;/h1&gt;&lt;p&gt;You logged-in with user &lt;em&gt;%1&lt;/em&gt;, but must login with user &lt;em&gt;%2&lt;/em&gt;.&lt;br&gt;Please log out of %3 in another tab, then &lt;a href=&apos;%4&apos;&gt;click here&lt;/a&gt; and log in as user %2&lt;/p&gt;</source>
-        <translation>&lt;h1&gt;Грешен потребител&lt;/h1&gt;&lt;p&gt;Влезли сте  с потребител&lt;em&gt;%1&lt;/em&gt;, но трябва да влезете с потребител&lt;em&gt;%2&lt;/em&gt;.&lt;br&gt; Моля, излезте от %3 в друг раздел и след това &lt;a href=&apos;%4&apos;&gt;щракнете тук&lt;/a&gt; и влезте като потребител %2&lt;/p&gt;</translation>
     </message>
 </context>
 <context>
     <name>OCC::OCUpdater</name>
     <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="114"/>
-        <source>New %1 Update Ready</source>
-        <translation>Новото %1 Обновление е готово</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="115"/>
-        <source>A new update for %1 is about to be installed. The updater may ask
-for additional privileges during the process.</source>
-        <translation>Новото обновление за %1 е на път да бъде инсталирано. При обновяването
-могат да бъдат поискани допълнителни превилегии по време на процеса.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="158"/>
-        <source>Could not download update. Please click &lt;a href=&apos;%1&apos;&gt;here&lt;/a&gt; to download the update manually.</source>
-        <translation>Неуспешно изтегляне на обновлението. Моля, щракнете &lt;a href=&apos;%1&apos;&gt;тук&lt;/a&gt; за да го изтеглите ръчно.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="160"/>
-        <source>Could not check for new updates.</source>
-        <translation>Неуспешна проверка за обновления.</translation>
-    </message>
-    <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="154"/>
-        <source>Downloading %1. Please wait...</source>
-        <translation>Изтегля се %1. Изчакайте...</translation>
+        <source>Could not download update. Please click &lt;a href=&apos;%1&apos;&gt;here&lt;/a&gt; to download the update manually.</source>
+        <translation>Неуспешно е изтеглянето на актуализацията. Моля, натиснете &lt;a href=&apos;%1&apos;&gt;тук&lt;/a&gt;, за да я изтеглите ръчно.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="156"/>
-        <source>%1 available. Restart application to start the update.</source>
-        <translation>%1 е налично. Рестартирайте приложението за да стартирате актуализацията.</translation>
+        <source>Could not check for new updates.</source>
+        <translation>Неуспешна проверка за актуализации.</translation>
     </message>
     <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="166"/>
-        <source>New %1 available. Please click &lt;a href=&apos;%2&apos;&gt;here&lt;/a&gt; to download the new AppImage manually.</source>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="146"/>
+        <source>Downloading %1. Please wait...</source>
+        <translation>Изтегля се %1. Моля, изчакайте...</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="149"/>
+        <source>%1 installed successfully. Restart the application to finish installing the update.</source>
         <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="151"/>
+        <source>%1 available. Restart application to start the update.</source>
+        <translation>%1 е наличен. Рестартирайте приложението за да стартирате актуализацията.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="162"/>
+        <source>New %1 available. Please click &lt;a href=&apos;%2&apos;&gt;here&lt;/a&gt; to download the new AppImage manually.</source>
+        <translation>Наличен е нов %1. Моля, натиснете &lt;a href=&apos;%2&apos;&gt;тук&lt;/a&gt; за да изтеглите новия AppImage ръчно.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="165"/>
+        <source>New %1 available. Please use the system&apos;s update tool to install it.</source>
+        <translation>Нов %1 е наличен. Моля, използвайте инструмента за актуализиране на системата за да го инсталирате.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="167"/>
+        <source>Checking update server...</source>
+        <translation>Проверка на сървъра за актуализации...</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="169"/>
-        <source>New %1 available. Please use the system&apos;s update tool to install it.</source>
-        <translation>Ново %1 е налично. Моля, използвайте инструмента за актуализиране на системата за да го инсталирате.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="171"/>
-        <source>Checking update server...</source>
-        <translation>Проверява се сървърът за обновления...</translation>
+        <source>Update status is unknown: Did not check for new updates.</source>
+        <translation>Статусът на актуализацията е неизвестен: Не е правена проверка за нови актуализации.</translation>
     </message>
     <message>
         <location filename="../src/gui/updater/ocupdater.cpp" line="173"/>
-        <source>Update status is unknown: Did not check for new updates.</source>
-        <translation>Статус на обновяването неизвестен: Проверката за обновление не е извършена.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="177"/>
         <source>No updates available. Your installation is at the latest version.</source>
-        <translation>Няма нови обновления. Инсталацията е с най-новата версия.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/updater/ocupdater.cpp" line="196"/>
-        <source>Update Check</source>
-        <translation>Провери за Обновления</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::OwncloudAdvancedSetupPage</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="49"/>
-        <source>Connect to %1</source>
-        <translation>Свържи се с %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="50"/>
-        <source>Setup local folder options</source>
-        <translation>Задаване на опции за локална папка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="55"/>
-        <source>Connect...</source>
-        <translation>Свързване...</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="84"/>
-        <source> (experimental)</source>
-        <translation>(експериментален)</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="84"/>
-        <source>Use &amp;virtual files instead of downloading content immediately%1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="167"/>
-        <source>&lt;p&gt;&lt;strong&gt;Warning:&lt;/strong&gt; The local folder is not empty. Pick a resolution!&lt;/p&gt;</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="163"/>
-        <source>Sync the folder &apos;%1&apos;</source>
-        <translation>Синхронизиране на папка &apos;%1&apos;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="208"/>
-        <source>Virtual files are not available for the selected folder</source>
-        <translation>Виртуалните файлове не са налични за избраната папка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="242"/>
-        <source>Error</source>
-        <translation>Грешка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="267"/>
-        <source>Local Sync Folder</source>
-        <translation>Локална Папка за Синхронизиране</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="301"/>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.cpp" line="336"/>
-        <source>(%1)</source>
-        <translation>(%1)</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::OwncloudHttpCredsPage</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudhttpcredspage.cpp" line="49"/>
-        <source>&amp;Email</source>
-        <translation>&amp;Имейл</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudhttpcredspage.cpp" line="59"/>
-        <source>Connect to %1</source>
-        <translation>Свързване с %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudhttpcredspage.cpp" line="60"/>
-        <source>Enter user credentials</source>
-        <translation>Въведете потребителско име и парола</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::OwncloudOAuthCredsPage</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudoauthcredspage.cpp" line="41"/>
-        <source>Connect to %1</source>
-        <translation>Свързване с %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudoauthcredspage.cpp" line="42"/>
-        <source>Login in your browser</source>
-        <translation>Влизане със вашия браузър</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudoauthcredspage.cpp" line="51"/>
-        <source>Copy link to clipboard</source>
-        <translation>Копирайте връзката в клипборда</translation>
+        <translation>Няма нови актуализации. Вашата инсталацията е с най-новата версия.</translation>
     </message>
 </context>
 <context>
     <name>OCC::OwncloudPropagator</name>
     <message>
-        <location filename="../src/libsync/owncloudpropagator.cpp" line="703"/>
+        <location filename="../src/libsync/owncloudpropagator.cpp" line="765"/>
         <source>File %1 is currently in use</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>OCC::OwncloudSetupPage</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.cpp" line="53"/>
-        <source>Connect to %1</source>
-        <translation>Свързване с %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.cpp" line="54"/>
-        <source>Setup %1 server</source>
-        <translation>Настройка на сървър %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.cpp" line="112"/>
-        <source>This url is NOT secure as it is not encrypted.
-It is not advisable to use it.</source>
-        <translation>Този интернет адрес НЕ е сигурен защото не е криптиран.
-Не се препоръчва да го използвате.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.cpp" line="116"/>
-        <source>This url is secure. You can use it.</source>
-        <translation>Интернет адресът е сигурен. Можете да го използвате.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.cpp" line="155"/>
-        <source>&amp;Next &gt;</source>
-        <translation>&amp;Напред &gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.cpp" line="186"/>
-        <source>Invalid URL</source>
-        <translation>Невалиден URL</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::OwncloudSetupWizard</name>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="191"/>
-        <source>Failed to connect to %1 at %2:&lt;br/&gt;%3</source>
-        <translation>Неуспешно свързване с %1 на %2:&lt;br/&gt;%3</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="208"/>
-        <source>Timeout while trying to connect to %1 at %2.</source>
-        <translation>Изтече времето за свързване към to %1 на %2.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="189"/>
-        <source>Invalid URL</source>
-        <translation>Невалиден URL</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="269"/>
-        <source>Could not create local folder %1</source>
-        <translation>Неуспешно създаване на локална папка %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="296"/>
-        <source>Error: %1</source>
-        <translation>Грешка: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="329"/>
-        <source>The folder creation resulted in HTTP error code %1</source>
-        <translation>Създаването на папката доведе до HTTP грешка с код %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="333"/>
-        <source>The remote folder creation failed because the provided credentials are wrong!&lt;br/&gt;Please go back and check your credentials.&lt;/p&gt;</source>
-        <translation>Създаването на отдалечена папка не бе успешно, защото предоставените идентификационни данни са грешни! &lt;br/&gt;Моля, върнете се и проверете идентификационните си данни.&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="341"/>
-        <source>Remote folder %1 creation failed with error &lt;tt&gt;%2&lt;/tt&gt;.</source>
-        <translation>Създаването на отдалечена папка % ю1 не бе успешно с грешка &lt;tt&gt;%2&lt;/tt&gt;.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="370"/>
-        <source>Folder rename failed</source>
-        <translation>Неуспешно преименуване на папка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudsetupwizard.cpp" line="371"/>
-        <source>Can&apos;t remove and back up the folder because the folder or a file in it is open in another program. Please close the folder or file and hit retry or cancel the setup.</source>
-        <translation>Неуспешно премахване и създаване на резервно копие на папката защото тя или файл в нея са отворени в друга програма. Моля затворете папката или файла и изберете опцията за повторен опит, или го откажете.</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::OwncloudWizard</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudwizard.cpp" line="91"/>
-        <source>%1 Connection Wizard</source>
-        <translation>%1 Съветник за връзка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudwizard.cpp" line="262"/>
-        <source>Enable experimental feature?</source>
-        <translation>Да се активира експерименталната функция?</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudwizard.cpp" line="276"/>
-        <source>Enable experimental placeholder mode</source>
-        <translation>Активиране на експериментален режим на заместване</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudwizard.cpp" line="263"/>
-        <source>When the &quot;virtual files&quot; mode is enabled no files will be downloaded initially. Instead, a tiny &quot;%1&quot; file will be created for each file that exists on the server. The contents can be downloaded by running these files or by using their context menu.
-
-The virtual files mode is mutually exclusive with selective sync. Currently unselected folders will be translated to online-only folders and your selective sync settings will be reset.
-
-Switching to this mode will abort any currently running synchronization.
-
-This is a new, experimental mode. If you decide to use it, please report any issues that come up.</source>
-        <translation>Когато режимът &quot;виртуални файлове&quot; е активиран първоначално няма да бъдат изтегляни файлове. Вместо това ще бъде създаден малък &quot;%1&quot; файл за всеки файл, който съществува на сървъра. Съдържанието може да бъде изтеглено чрез стартиране на тези файлове или чрез тяхното контекстно меню.
-
-Режимът на виртуалните файлове е взаимно се изключва със селективното синхронизиране. Понастоящем неизбраните папки ще бъдат преведени в онлайн папки и вашите настройки за селективно синхронизиране ще бъдат нулирани.
-
-Преминаването към този режим ще прекрати всяка текуща синхронизация.
-
-Това е нов експериментален режим. Ако решите да го използвате, моля докладвайте ако има възникнали проблеми.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudwizard.cpp" line="277"/>
-        <source>Stay safe</source>
-        <translation>Само безопасно</translation>
+        <translation>Файлът %1 се използва в момента</translation>
     </message>
 </context>
 <context>
     <name>OCC::ProcessDirectoryJob</name>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="245"/>
+        <location filename="../src/libsync/discovery.cpp" line="236"/>
         <source>Symbolic links are not supported in syncing.</source>
-        <translation>Symbolic връзките не се подържат при синхронизация.</translation>
+        <translation>Символните връзки не се подържат при синхронизация.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="254"/>
+        <location filename="../src/libsync/discovery.cpp" line="245"/>
         <source>File is listed on the ignore list.</source>
-        <translation>Файлът е посочен в списъка за игнориране.</translation>
+        <translation>Файлът е включен в списъка за игнориране.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="259"/>
+        <location filename="../src/libsync/discovery.cpp" line="250"/>
         <source>File names ending with a period are not supported on this file system.</source>
         <translation>Имена на файлове завършващи с точка не се поддържат от тази файлова система.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="272"/>
+        <location filename="../src/libsync/discovery.cpp" line="263"/>
         <source>File names containing the character &apos;%1&apos; are not supported on this file system.</source>
         <translation>Имена на файлове съдържащи символа &apos;%1&apos; не се поддържат от тази файлова система.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="275"/>
+        <location filename="../src/libsync/discovery.cpp" line="266"/>
         <source>File name contains at least one invalid character</source>
         <translation>Името на файла съдържа поне един невалиден символ</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="277"/>
+        <location filename="../src/libsync/discovery.cpp" line="268"/>
         <source>The file name is a reserved name on this file system.</source>
         <translation>Името на файла е резервирано от тази файлова система.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="286"/>
+        <location filename="../src/libsync/discovery.cpp" line="277"/>
         <source>Filename contains trailing spaces.</source>
-        <translation>Името на файла завършва с празни интервали.</translation>
+        <translation>Името на файла съдържа интервали в края.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="289"/>
+        <location filename="../src/libsync/discovery.cpp" line="280"/>
         <source>Filename is too long.</source>
         <translation>Името на файла е прекалено дълго.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="292"/>
+        <location filename="../src/libsync/discovery.cpp" line="283"/>
         <source>File/Folder is ignored because it&apos;s hidden.</source>
         <translation>Файл/Папка са игнорирани, защото са скрити.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="296"/>
+        <location filename="../src/libsync/discovery.cpp" line="287"/>
         <source>Stat failed.</source>
-        <translation>Неуспешно извличане на статистика.</translation>
+        <translation>Статистиката е неуспешна.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="299"/>
+        <location filename="../src/libsync/discovery.cpp" line="290"/>
         <source>Conflict: Server version downloaded, local copy renamed and not uploaded.</source>
-        <translation>Конфликт: Версията на сървъра изтегли локалното копие и е преименувано, но не е качено.</translation>
+        <translation>Конфликт: Версията за сървъра е изтеглена, локалното копие е преименувано и не е качено.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="303"/>
+        <location filename="../src/libsync/discovery.cpp" line="294"/>
         <source>The filename cannot be encoded on your file system.</source>
-        <translation>Името на файла не може да бъде декодирано от вашата файлова система.</translation>
+        <translation>Името на файла не може да бъде кодирано във вашата файлова система.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="306"/>
+        <location filename="../src/libsync/discovery.cpp" line="297"/>
         <source>The filename is blacklisted on the server.</source>
         <translation>Името на файла е в черния списък на сървъра.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="409"/>
-        <source>size</source>
-        <translation>размер</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="411"/>
-        <source>permissions</source>
-        <translation>разрешения</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="413"/>
-        <source>etag</source>
-        <translation>etag</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="415"/>
-        <source>file id</source>
-        <translation>файл id</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="419"/>
+        <location filename="../src/libsync/discovery.cpp" line="423"/>
         <source>server reported no %1</source>
         <translation>сървърът отчете, че няма %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1245"/>
-        <source>Moved to invalid target, restoring</source>
-        <translation>Преместено в невалидна цел, възстановяване</translation>
+        <location filename="../src/libsync/discovery.cpp" line="1184"/>
+        <source>SelectiveSync: Ignored because its path is deselected</source>
+        <translation type="unfinished"/>
     </message>
     <message>
         <location filename="../src/libsync/discovery.cpp" line="1258"/>
+        <source>Moved to invalid target, restoring</source>
+        <translation>Преместване към невалидна цел, възстановяване</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1271"/>
         <source>Not allowed to remove, restoring</source>
-        <translation>Няма разрешение за премахване, възстановяване</translation>
+        <translation>Не е разрешено премахване, възстановяване</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1172"/>
-        <source>Ignored because of the &quot;choose what to sync&quot; blacklist</source>
-        <translation>Пренебрегнато е заради черния списък „изберете какво да синхронизирате“</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/discovery.cpp" line="1205"/>
+        <location filename="../src/libsync/discovery.cpp" line="1217"/>
         <source>Not allowed because you don&apos;t have permission to add subfolders to that folder</source>
-        <translation>Не е позволено защото нямате право да добавяте подпапки в тази папка.</translation>
+        <translation>Не е позволено, защото нямате необходимите права за добавяне на подпапки в тази папка.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1210"/>
+        <location filename="../src/libsync/discovery.cpp" line="629"/>
+        <source>Error while doing a rename, unhandled status code: %1</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1222"/>
         <source>Not allowed because you don&apos;t have permission to add files in that folder</source>
-        <translation>Не е позволено защото нямате право да добавяте файлове в тази папка.</translation>
+        <translation>Не е позволено, защото нямате необходимите права за добавяне на файлове в тази папка.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1223"/>
+        <location filename="../src/libsync/discovery.cpp" line="1235"/>
         <source>Not allowed to upload this file because it is read-only on the server, restoring</source>
-        <translation>Нямате разрешение да качвате този файл защото е само с разрешения за четене на този сървър, възстановяване</translation>
+        <translation>Не е позволено качването на този файл защото е само за четене на сървъра, възстановяване</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1368"/>
+        <location filename="../src/libsync/discovery.cpp" line="1381"/>
         <source>Error while reading the database</source>
         <translation>Грешка при четене на базата данни</translation>
     </message>
     <message>
-        <location filename="../src/libsync/discovery.cpp" line="1428"/>
+        <location filename="../src/libsync/discovery.cpp" line="1429"/>
+        <source>This Space is currently unavailable</source>
+        <translation>Това пространство в момента не е налично</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/discovery.cpp" line="1450"/>
         <source>Server replied with an error while reading directory &apos;%1&apos; : %2</source>
-        <translation>Сървърът отговори с грешка докато чете директорията &quot;%1&quot; : %2</translation>
+        <translation>Сървърът отговори с грешка докато чете директорията &apos;%1&apos; : %2</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateDirectory</name>
     <message>
-        <location filename="../src/libsync/owncloudpropagator.cpp" line="1044"/>
+        <location filename="../src/libsync/owncloudpropagator.cpp" line="1130"/>
         <source>Error updating metadata: %1</source>
-        <translation type="unfinished"/>
+        <translation>Грешка при актуализирането на метаданните: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/owncloudpropagator.cpp" line="1047"/>
+        <location filename="../src/libsync/owncloudpropagator.cpp" line="1133"/>
         <source>%1 the folder is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>%1 папка се използва в момента</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateDownloadFile</name>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="371"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="433"/>
         <source>Failed to free up space, the file %1 is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>Неуспешно освобождаване на място, файлът %1 се използва в момента</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="386"/>
-        <location filename="../src/libsync/propagatedownload.cpp" line="464"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="458"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="539"/>
         <source>File %1 can not be downloaded because of a local file name clash with %2!</source>
-        <translation type="unfinished"/>
+        <translation>Файлът %1 не може да бъде изтеглен, тъй като името на локалния файл е в противоречие с името на файла %2!</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="522"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="597"/>
         <source>The download would reduce free local disk space below the limit</source>
-        <translation>Изтеглянето ще намали свободното дисково пространство под ограничението</translation>
+        <translation>Изтеглянето ще намали свободното дисково пространство под лимита</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="526"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="601"/>
         <source>Free space on disk is less than %1</source>
         <translation>Свободното място на диска е по-малко от %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="649"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="727"/>
         <source>File was deleted from server</source>
         <translation>Файлът е изтрит от сървъра</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="709"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="786"/>
         <source>Broken webserver returned empty content length for non-empty file on resume</source>
-        <translation type="unfinished"/>
+        <translation>Повреденият уеб сървър при възобновяване върна празна дължина на съдържанието за непразен файл</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="716"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="793"/>
         <source>The file could not be downloaded completely.</source>
-        <translation>Файлът не може да бъде свален напълно.</translation>
+        <translation>Файлът не може да бъде изтеглен напълно.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="723"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="800"/>
         <source>The downloaded file is empty despite the server announced it should have been %1.</source>
-        <translation>Изтегленият файл е празен, въпреки че сървърът заяви, че той би трябвало да е %1.</translation>
+        <translation>Изтегленият файл е празен, въпреки че сървърът е посочил, че би трябвало да е %1.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="903"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="907"/>
         <source>File %1 cannot be saved because of a local file name clash with %2!</source>
-        <translation type="unfinished"/>
+        <translation>Файлът %1 не може да бъде запазен, тъй като името на местния файл е в конфликт с името на файла %2!</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatedownload.cpp" line="1025"/>
         <source>Error updating metadata: %1</source>
-        <translation type="unfinished"/>
+        <translation>Грешка при актуализирането на метаданните: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="472"/>
-        <location filename="../src/libsync/propagatedownload.cpp" line="927"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="547"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="931"/>
         <location filename="../src/libsync/propagatedownload.cpp" line="963"/>
         <location filename="../src/libsync/propagatedownload.cpp" line="1028"/>
         <source>The file %1 is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>Файлът %1 се използва в момента</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatedownload.cpp" line="366"/>
+        <location filename="../src/libsync/propagatedownload.cpp" line="428"/>
         <location filename="../src/libsync/propagatedownload.cpp" line="955"/>
         <source>File has changed since discovery</source>
         <translation>Файлът е променен от последната проверка</translation>
@@ -2789,35 +2385,35 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 <context>
     <name>OCC::PropagateItemJob</name>
     <message>
-        <location filename="../src/libsync/owncloudpropagator.cpp" line="241"/>
+        <location filename="../src/libsync/owncloudpropagator.cpp" line="239"/>
         <source>; Restoration Failed: %1</source>
-        <translation>; Неуспешно Възстановяване: %1</translation>
+        <translation>; Неуспешно възстановяване: %1</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateLocalMkdir</name>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="161"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="163"/>
         <source>could not delete file %1, error: %2</source>
         <translation>неуспешно изтриване на файл %1, грешка: %2</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="176"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="178"/>
         <source>Can not create local folder %1 because of a local file name clash with %2</source>
-        <translation type="unfinished"/>
+        <translation>Не може да се създаде локална папка %1 поради конфликт на имената на локалните файлове с %2</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="195"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="196"/>
         <source>Error updating metadata: %1</source>
-        <translation type="unfinished"/>
+        <translation>Грешка при актуализирането на метаданните: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="198"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="199"/>
         <source>The file %1 is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>Файлът %1 се използва в момента</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="182"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="183"/>
         <source>could not create folder %1</source>
         <translation>неуспешно създаване на папка %1</translation>
     </message>
@@ -2825,61 +2421,66 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 <context>
     <name>OCC::PropagateLocalRemove</name>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="79"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="77"/>
         <source>%1 failed with: %2</source>
-        <translation type="unfinished"/>
+        <translation>%1 се провали с: %2</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="109"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="107"/>
         <source>Could not remove %1 because of a local file name clash with %2!</source>
+        <translation>Неуспех при премахването на %1 поради конфликт на имената на локалните файлове с %2!</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="123"/>
+        <source>Could not move &apos;%1&apos; to the trash bin</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="89"/>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="116"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="87"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="114"/>
         <source>%1 the file is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>%1 файлът в момента се използва</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateLocalRename</name>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="236"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="235"/>
         <source>File %1 can not be renamed to %2 because of a local file name clash</source>
-        <translation>Файл %1 не може да бъде преименуван на %2 поради сблъсък с името на локален файл</translation>
+        <translation>Файл %1 не може да бъде преименуван на %2 поради конфликт с името на локален файл</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="243"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="242"/>
         <source>Could not rename %1 to %2, the file is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>Неуспех при преименуването на %1 на %2, файлът се използва в момента</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="269"/>
+        <source>Error updating metadata: %1</source>
+        <translation>Грешка при актуализирането на метаданните: %1</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagatorjobs.cpp" line="272"/>
-        <source>Error updating metadata: %1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="275"/>
         <source>The file %1 is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>Файлът %1 се използва в момента</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="281"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="278"/>
         <source>Failed to rename file</source>
-        <translation>Неуспешно преименуване на файла</translation>
+        <translation>Неуспешно преименуване на файл</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagatorjobs.cpp" line="287"/>
+        <location filename="../src/libsync/propagatorjobs.cpp" line="284"/>
         <source>Error setting pin state</source>
-        <translation>Грешка при настройка на пин определението</translation>
+        <translation>Грешка при настройване на пин статуса</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateRemoteDelete</name>
     <message>
-        <location filename="../src/libsync/propagateremotedelete.cpp" line="111"/>
+        <location filename="../src/libsync/propagateremotedelete.cpp" line="97"/>
         <source>Wrong HTTP code returned by server. Expected 204, but received &quot;%1 %2&quot;.</source>
-        <translation>Върнат е грешен HTTP код от сървъра. Очакваше се 204, но е получен &quot;%1 %2&quot;.</translation>
+        <translation>Върнат е грешен HTTP код от сървъра. Очаква се 204, но е получен &quot;%1 %2&quot;.</translation>
     </message>
 </context>
 <context>
@@ -2892,90 +2493,96 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     <message>
         <location filename="../src/libsync/propagateremotemkdir.cpp" line="143"/>
         <source>Error writing metadata to the database: %1</source>
-        <translation type="unfinished"/>
+        <translation>Грешка при запис на метаданни в базата данни: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemkdir.cpp" line="187"/>
+        <location filename="../src/libsync/propagateremotemkdir.cpp" line="185"/>
         <source>Setting file status failed due to file lock</source>
-        <translation type="unfinished"/>
+        <translation>Задаването на статус на файла не бе успешно поради заключване на файла</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateRemoteMove</name>
     <message>
-        <location filename="../src/libsync/propagateremotemove.cpp" line="135"/>
+        <location filename="../src/libsync/propagateremotemove.cpp" line="120"/>
         <source>Could not rename %1 to %2, error: %3</source>
-        <translation>Не можа да се преименува %1 на %2, грешка: %3</translation>
+        <translation>Неуспех при преименуването на %1 на %2, грешка: %3</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemove.cpp" line="182"/>
+        <location filename="../src/libsync/propagateremotemove.cpp" line="167"/>
         <source>Wrong HTTP code returned by server. Expected 201, but received &quot;%1 %2&quot;.</source>
-        <translation>Върнат е грешен HTTP код от сървъра. Очакваше се 201, но е получен &quot;%1 %2&quot;.</translation>
+        <translation>Върнат е грешен HTTP код от сървъра. Очаква се 201, но е получен &quot;%1 %2&quot;.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagateremotemove.cpp" line="205"/>
+        <source>Error updating metadata: %1</source>
+        <translation>Грешка при актуализирането на метаданните: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagateremotemove.cpp" line="208"/>
+        <source>The file %1 is currently in use</source>
+        <translation>Файлът %1 се използва в момента</translation>
     </message>
     <message>
         <location filename="../src/libsync/propagateremotemove.cpp" line="220"/>
-        <source>Error updating metadata: %1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/propagateremotemove.cpp" line="223"/>
-        <source>The file %1 is currently in use</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/propagateremotemove.cpp" line="235"/>
         <source>Error writing metadata to the database</source>
-        <translation>Грешка при запазване на мета информация в базата данни</translation>
+        <translation>Грешка при запазване на мета информацията в базата данни</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateremotemove.cpp" line="228"/>
+        <location filename="../src/libsync/propagateremotemove.cpp" line="213"/>
         <source>Error setting pin state</source>
-        <translation>Грешка при настройка на пин определението</translation>
+        <translation>Грешка при настройване на статуса на ПИН кода</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateUpdateMetaDataJob</name>
     <message>
-        <location filename="../src/libsync/owncloudpropagator.cpp" line="1200"/>
+        <location filename="../src/libsync/owncloudpropagator.cpp" line="1314"/>
         <source>Could not update file : %1</source>
-        <translation type="unfinished"/>
+        <translation>Неуспех при актуализирането на файла : %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/owncloudpropagator.cpp" line="1203"/>
+        <location filename="../src/libsync/owncloudpropagator.cpp" line="1317"/>
         <source>The file %1 is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>Файлът %1 се използва в момента</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateUploadFileCommon</name>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="134"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="125"/>
         <source>File %1 cannot be uploaded because another file with the same name, differing only in case, exists</source>
-        <translation>Файл %1 не може да бъде качен, тъй като съществува друг файл със същото име, разликата е само, че съществува</translation>
+        <translation>Файлът %1 не може да бъде качен, тъй като съществува друг файл със същото име, разликата е само, че съществува</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="241"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="178"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="209"/>
+        <source>%1 the file is currently in use</source>
+        <translation>В момента се използва %1 файл</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagateupload.cpp" line="244"/>
         <source>File Removed</source>
         <translation>Файлът е премахнат</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="256"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="108"/>
         <source>Local file changed during sync. It will be resumed.</source>
+        <translation>Локалният файл е променен по време на синхронизацията. Той ще бъде възстановен.</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagateupload.cpp" line="588"/>
+        <source>The server did not provide the file permissions</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="581"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="596"/>
         <source>Error updating metadata: %1</source>
-        <translation type="unfinished"/>
+        <translation>Грешка при актуализирането на метаданните: %1</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="584"/>
-        <source>The file %1 is currently in use</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/libsync/propagateupload.cpp" line="145"/>
-        <location filename="../src/libsync/propagateupload.cpp" line="476"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="136"/>
+        <location filename="../src/libsync/propagateupload.cpp" line="483"/>
         <source>Upload of %1 exceeds the quota for the folder</source>
         <translation>Качването на %1 надвишава квотата за папката</translation>
     </message>
@@ -2983,127 +2590,116 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 <context>
     <name>OCC::PropagateUploadFileNG</name>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="93"/>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="369"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="92"/>
         <source>%1 the file is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>%1 файлът в момента се използва</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="493"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="461"/>
         <source>The local file was removed during sync.</source>
         <translation>Локалния файл бе премахнат по време на синхронизацията.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="504"/>
-        <source>Local file changed during sync.</source>
-        <translation>Локалният файл се промени по време на синхронизацията.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="541"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="508"/>
         <source>The server did ask for a removed legacy feature(polling)</source>
-        <translation type="unfinished"/>
+        <translation>Сървърът поиска премахната наследена функция (анкета)</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="546"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="513"/>
         <source>Unexpected return code from server (%1)</source>
-        <translation>Неочакван отговор от сървъра (%1)</translation>
+        <translation>Сървъра (%1) върна неочакван код</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="553"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="520"/>
         <source>Missing File ID from server</source>
-        <translation>Липсващ File ID от сървъра</translation>
+        <translation>Липсващо ID на файл от сървъра</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadng.cpp" line="567"/>
+        <location filename="../src/libsync/propagateuploadng.cpp" line="533"/>
         <source>Missing ETag from server</source>
-        <translation>Липсващ ETag от сървъра</translation>
+        <translation>Липсващ E-етикет от сървъра</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateUploadFileTUS</name>
     <message>
-        <location filename="../src/libsync/propagateuploadtus.cpp" line="67"/>
+        <location filename="../src/libsync/propagateuploadtus.cpp" line="60"/>
         <source>%1 the file is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>%1 файлът в момента се използва</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadtus.cpp" line="212"/>
+        <location filename="../src/libsync/propagateuploadtus.cpp" line="116"/>
+        <source>Checksum computation failed</source>
+        <translation>Неуспешно изчисляване на контролната сума</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/propagateuploadtus.cpp" line="222"/>
         <source>The local file was removed during sync.</source>
         <translation>Локалния файл бе премахнат по време на синхронизацията.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/propagateuploadtus.cpp" line="223"/>
-        <source>Local file changed during sync.</source>
-        <translation>Локалният файл се промени по време на синхронизацията.</translation>
     </message>
 </context>
 <context>
     <name>OCC::PropagateUploadFileV1</name>
     <message>
-        <location filename="../src/libsync/propagateuploadv1.cpp" line="47"/>
+        <location filename="../src/libsync/propagateuploadv1.cpp" line="42"/>
         <source>%1 the file is currently in use</source>
-        <translation type="unfinished"/>
+        <translation>%1 файлът в момента се използва</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadv1.cpp" line="223"/>
+        <location filename="../src/libsync/propagateuploadv1.cpp" line="207"/>
         <source>The server did ask for a removed legacy feature(polling)</source>
-        <translation type="unfinished"/>
+        <translation>Сървърът поиска премахната наследена функция (анкета)</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadv1.cpp" line="243"/>
+        <location filename="../src/libsync/propagateuploadv1.cpp" line="227"/>
         <source>The local file was removed during sync.</source>
         <translation>Локалния файл бе премахнат по време на синхронизацията.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/propagateuploadv1.cpp" line="254"/>
-        <source>Local file changed during sync.</source>
-        <translation>Локалният файл се промени по време на синхронизацията.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/propagateuploadv1.cpp" line="268"/>
+        <location filename="../src/libsync/propagateuploadv1.cpp" line="250"/>
         <source>The server did not acknowledge the last chunk. (No e-tag was present)</source>
-        <translation>Сървърът не потвърди последното парче. (Липсва e-tag)</translation>
+        <translation>Сървърът не потвърди последното парче. (Няма е-етикет)</translation>
     </message>
 </context>
 <context>
     <name>OCC::ProtocolItemModel</name>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="128"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="129"/>
         <source>Time</source>
         <translation>Време</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="130"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="131"/>
         <source>File</source>
         <translation>Файл</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="132"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="133"/>
         <source>Folder</source>
         <translation>Папка</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="134"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="135"/>
         <source>Issues</source>
         <translation>Проблеми</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="134"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="135"/>
         <source>Action</source>
         <translation>Действие</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="136"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="137"/>
         <source>Size</source>
         <translation>Размер</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="138"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="139"/>
         <source>Account</source>
         <translation>Профил</translation>
     </message>
     <message>
-        <location filename="../src/gui/models/protocolitemmodel.cpp" line="140"/>
+        <location filename="../src/gui/models/protocolitemmodel.cpp" line="141"/>
         <source>Status</source>
         <translation>Статус</translation>
     </message>
@@ -3111,170 +2707,123 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 <context>
     <name>OCC::ProtocolWidget</name>
     <message>
-        <location filename="../src/gui/protocolwidget.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/protocolwidget.ui" line="22"/>
-        <source>Local sync protocol</source>
-        <translation>Протокол за локална синхронизация</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/protocolwidget.ui" line="45"/>
+        <location filename="../src/gui/protocolwidget.ui" line="32"/>
         <source>Filter</source>
         <translation>Филтър</translation>
     </message>
     <message>
+        <location filename="../src/gui/protocolwidget.ui" line="44"/>
+        <source>Local activity table</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/protocolwidget.cpp" line="62"/>
         <location filename="../src/gui/protocolwidget.cpp" line="68"/>
-        <location filename="../src/gui/protocolwidget.cpp" line="74"/>
         <source>Account</source>
         <translation>Профил</translation>
     </message>
     <message>
-        <location filename="../src/gui/protocolwidget.cpp" line="149"/>
-        <source>Retry sync</source>
+        <location filename="../src/gui/protocolwidget.cpp" line="96"/>
+        <source>Filter menu</source>
         <translation type="unfinished"/>
     </message>
-</context>
-<context>
-    <name>OCC::ProxyAuthDialog</name>
     <message>
-        <location filename="../src/gui/proxyauthdialog.ui" line="20"/>
-        <source>Proxy authentication required</source>
-        <translation>Изисква се прокси идентификация</translation>
+        <location filename="../src/gui/protocolwidget.cpp" line="111"/>
+        <source>Actions menu</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/proxyauthdialog.ui" line="35"/>
-        <source>Username:</source>
-        <translation>Потребител:</translation>
+        <location filename="../src/gui/protocolwidget.cpp" line="153"/>
+        <source>Sort ascending by %1</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/proxyauthdialog.ui" line="59"/>
-        <source>Proxy:</source>
-        <translation>Прокси:</translation>
+        <location filename="../src/gui/protocolwidget.cpp" line="157"/>
+        <source>Sort descending by %1</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/proxyauthdialog.ui" line="26"/>
-        <source>The proxy server needs a username and password.</source>
-        <translation>Прокси сървъра се нуждае от потребителско име и парола.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/proxyauthdialog.ui" line="45"/>
-        <source>Password:</source>
-        <translation>Парола:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/proxyauthdialog.ui" line="66"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::SelectiveSyncDialog</name>
-    <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="441"/>
-        <source>Choose What to Sync</source>
-        <translation>Изберете какво да синхронизирате</translation>
+        <location filename="../src/gui/protocolwidget.cpp" line="179"/>
+        <source>Retry sync</source>
+        <translation>Повторна синхронизация</translation>
     </message>
 </context>
 <context>
     <name>OCC::SelectiveSyncWidget</name>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="73"/>
+        <location filename="../src/gui/selectivesyncwidget.cpp" line="69"/>
         <source>Loading ...</source>
         <translation>Зареждане ...</translation>
     </message>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="79"/>
+        <location filename="../src/gui/selectivesyncwidget.cpp" line="75"/>
         <source>Deselect remote folders you do not wish to synchronize.</source>
-        <translation>Премахнете избора на папки, които не желаете да синхронизирате.</translation>
+        <translation>Премахнете избора от отдалечените папки, които не желаете да синхронизирате.</translation>
     </message>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="95"/>
+        <location filename="../src/gui/selectivesyncwidget.cpp" line="89"/>
         <source>Name</source>
         <translation>Име</translation>
     </message>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="96"/>
+        <location filename="../src/gui/selectivesyncwidget.cpp" line="90"/>
         <source>Size</source>
         <translation>Размер</translation>
     </message>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="213"/>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="263"/>
-        <source>No subfolders currently on the server.</source>
-        <translation>В момента липсват подпапки на сървъра.</translation>
+        <location filename="../src/gui/selectivesyncwidget.cpp" line="108"/>
+        <location filename="../src/gui/selectivesyncwidget.cpp" line="244"/>
+        <source>Currently there are no subfolders on the server.</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/selectivesyncdialog.cpp" line="265"/>
-        <source>An error occurred while loading the list of sub folders.</source>
-        <translation>Настъпи грешка при зареждането на списъка с подпапки.</translation>
+        <location filename="../src/gui/selectivesyncwidget.cpp" line="110"/>
+        <source>An error occurred while loading the list of subfolders.</source>
+        <translation type="unfinished"/>
     </message>
 </context>
 <context>
     <name>OCC::ServerNotificationHandler</name>
     <message>
-        <location filename="../src/gui/servernotificationhandler.cpp" line="93"/>
+        <location filename="../src/gui/servernotificationhandler.cpp" line="95"/>
         <source>Dismiss</source>
-        <translation>Затвори</translation>
+        <translation>Отхвърляне</translation>
     </message>
 </context>
 <context>
     <name>OCC::SettingsDialog</name>
     <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="220"/>
-        <source>Settings</source>
-        <translation>Настройки</translation>
+        <location filename="../src/gui/settingsdialog.cpp" line="96"/>
+        <source>Hide</source>
+        <translation>Скриване</translation>
     </message>
     <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="209"/>
-        <source>Activity</source>
-        <translation>Активност</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="198"/>
-        <source>Add account</source>
-        <translation>Добавяне на профил</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="233"/>
-        <location filename="../src/gui/settingsdialog.cpp" line="236"/>
+        <location filename="../src/gui/settingsdialog.cpp" line="105"/>
         <source>Quit %1</source>
-        <translation>Затвори %1</translation>
+        <translation>Излизане от %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="237"/>
+        <location filename="../src/gui/settingsdialog.cpp" line="106"/>
         <source>Are you sure you want to quit %1?</source>
         <translation>Наистина ли искате да излезете от %1?</translation>
     </message>
     <message>
-        <location filename="../src/gui/settingsdialog.cpp" line="363"/>
-        <source>Account</source>
-        <translation>Профил</translation>
+        <location filename="../src/gui/settingsdialog.cpp" line="138"/>
+        <source>%1 - %2</source>
+        <translation>%1 - %2</translation>
     </message>
     <message>
         <location filename="../src/gui/settingsdialog.ui" line="14"/>
         <source>MainWindow</source>
-        <translation>Главен прозорец</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/settingsdialog.ui" line="39"/>
-        <source>Hide</source>
-        <translation>Скриване</translation>
+        <translation>Основен прозорец</translation>
     </message>
 </context>
 <context>
     <name>OCC::ShareDialog</name>
     <message>
-        <location filename="../src/gui/sharedialog.ui" line="28"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sharedialog.ui" line="43"/>
+        <location filename="../src/gui/sharedialog.ui" line="40"/>
         <source>share label</source>
-        <translation>етикет на споделяне</translation>
+        <translation>споделен етикет</translation>
     </message>
     <message>
         <location filename="../src/gui/sharedialog.ui" line="20"/>
@@ -3282,47 +2831,47 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <translation>Диалог</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.ui" line="65"/>
+        <location filename="../src/gui/sharedialog.ui" line="62"/>
         <source>ownCloud Path:</source>
         <translation>OwnCloud път:</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="105"/>
+        <location filename="../src/gui/sharedialog.cpp" line="106"/>
         <source>%1 Sharing</source>
         <translation>%1 Споделяне</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="86"/>
+        <location filename="../src/gui/sharedialog.cpp" line="87"/>
         <source>%1</source>
         <translation>%1</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="102"/>
+        <location filename="../src/gui/sharedialog.cpp" line="103"/>
         <source>Folder: %2</source>
         <translation>Папка: %2</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="108"/>
+        <location filename="../src/gui/sharedialog.cpp" line="109"/>
         <source>The server does not allow sharing</source>
-        <translation>Сървърът не разрешава споделяне</translation>
+        <translation>Сървърът не позволява споделяне</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="124"/>
+        <location filename="../src/gui/sharedialog.cpp" line="125"/>
         <source>Retrieving maximum possible sharing permissions from server...</source>
-        <translation>Изтегляне на максималното разрешение за споделяне от сървъра...</translation>
+        <translation>Извличане от сървъра на максималните възможни права за споделяне...</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="182"/>
+        <location filename="../src/gui/sharedialog.cpp" line="184"/>
         <source>The file can not be shared because it was shared without sharing permission.</source>
-        <translation>Файлът не може да споделен защото се иска споделяне без това право.</translation>
+        <translation>Файлът не може да споделен, защото се иска споделяне без да се има такива права.</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="196"/>
+        <location filename="../src/gui/sharedialog.cpp" line="193"/>
         <source>Users and Groups</source>
-        <translation>Потребители и Групи</translation>
+        <translation>Потребители и групи</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharedialog.cpp" line="203"/>
+        <location filename="../src/gui/sharedialog.cpp" line="200"/>
         <source>Public Links</source>
         <translation>Публични връзки</translation>
     </message>
@@ -3337,7 +2886,7 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     <message>
         <location filename="../src/gui/sharelinkwidget.ui" line="147"/>
         <source>Upload only (File Drop)</source>
-        <translation>Само качване (пускане на файл)</translation>
+        <translation>Само качване (Пускане на файл)</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.ui" line="160"/>
@@ -3365,11 +2914,6 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <translation>&amp;Създаване</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.ui" line="336"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
-    </message>
-    <message>
         <location filename="../src/gui/sharelinkwidget.ui" line="221"/>
         <source>Set &amp;password </source>
         <translation>Задаване на &amp;парола</translation>
@@ -3377,7 +2921,7 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     <message>
         <location filename="../src/gui/sharelinkwidget.ui" line="235"/>
         <source>Set &amp;expiration date</source>
-        <translation>Посочи &amp;дата на изтичане</translation>
+        <translation>Задаване на дата на  &amp;валидност</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.ui" line="181"/>
@@ -3402,18 +2946,18 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     <message>
         <location filename="../src/gui/sharelinkwidget.ui" line="20"/>
         <source>Anyone with the link has access to the file/folder</source>
-        <translation>Всеки знаещ тази връзка ще има достъп до файл/папка</translation>
+        <translation>Всеки, който има тази връзка ще има достъп до файла/папката</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="118"/>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="353"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="351"/>
         <source>P&amp;assword protect</source>
-        <translation>З&amp;ащитено с парола</translation>
+        <translation>З&amp;ащита с парола</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="96"/>
         <source>The file can not be shared because it was shared without sharing permission.</source>
-        <translation>Файлът не може да споделен защото се иска споделяне без да има това право.</translation>
+        <translation>Файлът не може да споделен, защото се иска споделяне без да се има такива права.</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="93"/>
@@ -3427,19 +2971,19 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="168"/>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="599"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="597"/>
         <source>Delete</source>
         <translation>Изтриване</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="163"/>
         <source>Open link in browser</source>
-        <translation>Отвори линка в браузър</translation>
+        <translation>Отваряне на връзката в браузър</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="164"/>
         <source>Copy link to clipboard</source>
-        <translation>Копирайте връзката в клипборда</translation>
+        <translation>Копиране на връзката в клипборда</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="165"/>
@@ -3449,52 +2993,52 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="166"/>
         <source>Send link by email</source>
-        <translation>Изпрати връзката по имейл</translation>
+        <translation>Изпращане на връзка по имейл</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="167"/>
         <source>Send link by email (direct download)</source>
-        <translation>Изпрати връзката по имейл (директно изтегляне)</translation>
+        <translation>Изпращане на връзка по имейл (директно изтегляне)</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="285"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="283"/>
         <source>Create new...</source>
         <translation>Създаване на нов...</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="578"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="576"/>
         <source>I shared %1 with you</source>
         <translation>Споделиха %1 с вас</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="592"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="590"/>
         <source>Confirm Link Share Deletion</source>
         <translation>Потвърдете изтриването на връзката за споделяне</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="593"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="591"/>
         <source>&lt;p&gt;Do you really want to delete the public link share &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt;Note: This action cannot be undone.&lt;/p&gt;</source>
-        <translation>&lt;p&gt;Наистина ли искате да изтриете обществената връзка за споделяне &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt; Забележка: Това действие не може да бъде отменено.&lt;/p&gt;</translation>
+        <translation>&lt;p&gt;Наистина ли искате да изтриете публичната връзка за споделяне &lt;i&gt;%1&lt;/i&gt;?&lt;/p&gt;&lt;p&gt; Забележка: Това действие не може да бъде отменено.&lt;/p&gt;</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="600"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="598"/>
         <source>Cancel</source>
         <translation>Отказ</translation>
     </message>
     <message>
         <location filename="../src/gui/sharelinkwidget.cpp" line="62"/>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="616"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="614"/>
         <source>Public link</source>
         <translation>Публичнa връзкa</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="269"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="267"/>
         <source>Delete link share</source>
         <translation>Изтриване на връзка за споделяне</translation>
     </message>
     <message>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="357"/>
-        <location filename="../src/gui/sharelinkwidget.cpp" line="546"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="355"/>
+        <location filename="../src/gui/sharelinkwidget.cpp" line="544"/>
         <source>Please Set Password</source>
         <translation>Моля, задайте парола</translation>
     </message>
@@ -3509,42 +3053,42 @@ This is a new, experimental mode. If you decide to use it, please report any iss
     <message>
         <location filename="../src/gui/shareusergroupwidget.ui" line="22"/>
         <source>Share with users or groups ...</source>
-        <translation>Споделяне с потребители и групи...</translation>
+        <translation>Споделяне с потребители и групи ...</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.ui" line="108"/>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;You can direct people to this shared file or folder &lt;a href=&quot;private link menu&quot;&gt;&lt;span style=&quot; text-decoration: underline&quot;&gt;by giving them a private link&lt;/span&gt;&lt;/a&gt;.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation type="unfinished"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="86"/>
+        <source>You can direct people to this shared file or folder %1 by giving them a private link</source>
+        <translation>Можете да насочите хората към този споделен файл или папка %1 като им предоставите поверителна връзка</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="212"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="208"/>
         <source>The item is not shared with any users or groups</source>
         <translation>Елементът не се споделя с никакви потребители или групи</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="243"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="239"/>
         <source>Open link in browser</source>
-        <translation>Отвори линка в браузър</translation>
+        <translation>Отваряне на връзката в браузър</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="245"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="241"/>
         <source>Copy link to clipboard</source>
-        <translation>Копирайте връзката в клипборда</translation>
+        <translation>Копиране на връзката в клипборда</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="247"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="243"/>
         <source>Send link by email</source>
-        <translation>Изпрати връзката по имейл</translation>
+        <translation>Изпращане на връзка по имейл</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="257"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="253"/>
         <source>No results for &apos;%1&apos;</source>
         <translation>Няма резултати за &apos;%1&apos;</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="345"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="329"/>
         <source>I shared something with you</source>
-        <translation>Споделиха нещо с теб</translation>
+        <translation>Споделих нещо с теб</translation>
     </message>
 </context>
 <context>
@@ -3555,38 +3099,32 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <translation>Формуляр</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareuserline.ui" line="28"/>
-        <location filename="../src/gui/shareuserline.ui" line="35"/>
-        <source>TextLabel</source>
-        <translation>TextLabel</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/shareuserline.ui" line="65"/>
+        <location filename="../src/gui/shareuserline.ui" line="59"/>
         <source>can edit</source>
         <translation>може да променя</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareuserline.ui" line="58"/>
+        <location filename="../src/gui/shareuserline.ui" line="52"/>
         <source>can share</source>
         <translation>може да споделя</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareuserline.ui" line="72"/>
+        <location filename="../src/gui/shareuserline.ui" line="66"/>
         <source>...</source>
         <translation>...</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="365"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="349"/>
         <source>create</source>
         <translation>създаване</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="368"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="352"/>
         <source>change</source>
         <translation>промяна</translation>
     </message>
     <message>
-        <location filename="../src/gui/shareusergroupwidget.cpp" line="371"/>
+        <location filename="../src/gui/shareusergroupwidget.cpp" line="355"/>
         <source>delete</source>
         <translation>изтриване</translation>
     </message>
@@ -3594,7 +3132,7 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 <context>
     <name>OCC::ShareeModel</name>
     <message>
-        <location filename="../src/gui/sharee.cpp" line="151"/>
+        <location filename="../src/gui/sharee.cpp" line="157"/>
         <source>%1 (%2)</source>
         <comment>sharee (shareWithAdditionalInfo)</comment>
         <translation>%1 (%2)</translation>
@@ -3603,48 +3141,48 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 <context>
     <name>OCC::SocketApi</name>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="587"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="508"/>
         <source>Share with %1</source>
         <comment>parameter is ownCloud</comment>
         <translation>Споделяне с %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="620"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="541"/>
         <source>Context menu share</source>
         <translation>Контекстно меню за споделяне</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="625"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="546"/>
         <source>Context menu share %1</source>
-        <translation>Контекстно меню за споделяне %1</translation>
+        <translation>Контекстно меню за споделяне на %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="793"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="727"/>
         <source>Confirm deletion</source>
         <translation>Потвърдете изтриването</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="795"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="729"/>
         <source>Do you want to delete the directory &lt;i&gt;%1&lt;/i&gt; and all its contents permanently?</source>
-        <translation>Искате ли да изтриете директорията &lt;i&gt;%1&lt;/i&gt; и цялото й съдържание за постоянно?</translation>
+        <translation>Искате ли да изтриете за постоянно директорията &lt;i&gt;%1&lt;/i&gt; и цялото и съдържание?</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="796"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="730"/>
         <source>Do you want to delete the file &lt;i&gt;%1&lt;/i&gt; permanently?</source>
-        <translation>Искате ли да изтриете файла &lt;i&gt;%1&lt;/i&gt; за постоянно?</translation>
+        <translation>Искате ли да изтриете за постоянно файла &lt;i&gt;%1&lt;/i&gt;?</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="838"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="772"/>
         <source>Select new location...</source>
-        <translation>Изберете ново местоположение ...</translation>
+        <translation>Избор на ново местоположение...</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="848"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="782"/>
         <source>Error</source>
         <translation>Грешка</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="849"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="783"/>
         <source>Moving file failed:
 
 %1</source>
@@ -3653,427 +3191,184 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="917"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="858"/>
         <source>I shared something with you</source>
-        <translation>Споделиха нещо с теб</translation>
+        <translation>Споделих нещо с теб</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="930"/>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="960"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="871"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="901"/>
         <source>Share...</source>
         <translation>Споделяне...</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="932"/>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="976"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="873"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="923"/>
         <source>Copy private link to clipboard</source>
         <translation>Копиране на поверителната връзка в клипборда</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="933"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="874"/>
         <source>Send private link by email...</source>
         <translation>Изпращане на поверителната връзка чрез имейл...</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="958"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="899"/>
         <source>Resharing this file is not allowed</source>
         <translation>Повторното споделяне на този файл не е позволено</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="958"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="899"/>
         <source>Resharing this folder is not allowed</source>
         <translation>Повторното споделяне на тази папка не е позволено</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="970"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="915"/>
         <source>Create and copy public link to clipboard</source>
+        <translation>Създаване и копиране на публична връзка в клипборда</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="918"/>
+        <source>Manage public links</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="972"/>
-        <source>Copy public link to clipboard</source>
-        <translation>Копиране на публичната връзка в клипборда</translation>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1003"/>
+        <source>Open in %1</source>
+        <translation>Отваряне в %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1060"/>
-        <source>Open in browser</source>
-        <translation>Отваряне в браузър</translation>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1014"/>
+        <source>Show file versions in web browser</source>
+        <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1068"/>
-        <source>Show file versions in browser</source>
-        <translation>Показване на версиите на файла в браузъра</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1091"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1036"/>
         <source>Rename...</source>
         <translation>Преименуване</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1094"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1039"/>
         <source>Rename and upload...</source>
         <translation>Преименуване и качване...</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1099"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1044"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1048"/>
         <source>Move and rename...</source>
         <translation>Преместване и преименуване...</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1102"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1051"/>
         <source>Move, rename and upload...</source>
         <translation>Преместване, преименуване и качване...</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1105"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1054"/>
         <source>Delete local changes</source>
         <translation>Изтриване на локалните промени</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1110"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1059"/>
         <source>Move and upload...</source>
         <translation>Преместване и качване...</translation>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketapi.cpp" line="1111"/>
+        <location filename="../src/gui/socketapi/socketapi.cpp" line="1060"/>
         <source>Delete</source>
         <translation>Изтриване</translation>
     </message>
 </context>
 <context>
-    <name>OCC::SocketUploadJob</name>
+    <name>OCC::SpacesPage</name>
     <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="65"/>
-        <source>Failed to rerieve tags</source>
+        <location filename="../src/gui/folderwizard/spacespage.cpp" line="29"/>
+        <source>Select a folder to sync it to your computer.</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="95"/>
-        <source>Backup of %1 started</source>
+        <location filename="../src/gui/folderwizard/spacespage.cpp" line="29"/>
+        <source>Select a Space to sync it to your computer.</source>
         <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="98"/>
-        <source>Failed to find %1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="103"/>
-        <source>Local path must be a an absolute path</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="108"/>
-        <source>Failed to create temporary database</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="137"/>
-        <source>Backup of %1 succeeded</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="140"/>
-        <source>Failed to set success tag</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="147"/>
-        <source>Failed to create backup: %1</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="177"/>
-        <source>Failed to file id tags</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="193"/>
-        <source>Backup of %1 failed with: %2</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/socketapi/socketuploadjob.cpp" line="209"/>
-        <source>%1 backup</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>OCC::SslButton</name>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="89"/>
-        <source>&lt;h3&gt;Certificate Details&lt;/h3&gt;</source>
-        <translation>&lt;h3&gt;Информация за Сертификата&lt;/h3&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="92"/>
-        <source>Common Name (CN):</source>
-        <translation>Common Name (CN):</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="93"/>
-        <source>Subject Alternative Names:</source>
-        <translation>Subject Alternative Names:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="94"/>
-        <source>Organization (O):</source>
-        <translation>Организация (O):</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="95"/>
-        <source>Organizational Unit (OU):</source>
-        <translation>Отдел (OU):</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="96"/>
-        <source>State/Province:</source>
-        <translation>Област/Община:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="97"/>
-        <source>Country:</source>
-        <translation>Държава:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="98"/>
-        <source>Serial:</source>
-        <translation>Сериен Номер:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="101"/>
-        <source>&lt;h3&gt;Issuer&lt;/h3&gt;</source>
-        <translation>&lt;h3&gt;Издател&lt;/h3&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="104"/>
-        <source>Issuer:</source>
-        <translation>Издател:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="105"/>
-        <source>Issued on:</source>
-        <translation>Издаден на:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="106"/>
-        <source>Expires on:</source>
-        <translation>Изтича на:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="109"/>
-        <source>&lt;h3&gt;Fingerprints&lt;/h3&gt;</source>
-        <translation>&lt;h3&gt;Отпечатъци&lt;/h3&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="113"/>
-        <source>SHA-256:</source>
-        <translation>SHA-256:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="114"/>
-        <source>SHA-1:</source>
-        <translation>SHA-1:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="118"/>
-        <source>&lt;p&gt;&lt;b&gt;Note:&lt;/b&gt; This certificate was manually approved&lt;/p&gt;</source>
-        <translation>&lt;p&gt;&lt;b&gt;Бележка:&lt;/b&gt; Този сертификат е бил ръчно одобрен&lt;/p&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="138"/>
-        <source>%1 (self-signed)</source>
-        <translation>%1 (самоподписан)</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="140"/>
-        <source>%1</source>
-        <translation>%1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="175"/>
-        <source>This connection is encrypted using %1 bit %2.
-</source>
-        <translation>Тази връзка е криптирана използвайки %1 битово %2.
-</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="192"/>
-        <source>Server version: %1</source>
-        <translation>Версия на сървъра: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="206"/>
-        <source>No support for SSL session tickets/identifiers</source>
-        <translation>Не се подържат SSL сесийни билети/идентификатори</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="216"/>
-        <source>Certificate information:</source>
-        <translation>Информация за сертификата:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="245"/>
-        <source>The connection is not secure</source>
-        <translation>Връзката не е защитена</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslbutton.cpp" line="178"/>
-        <source>This connection is NOT secure as it is not encrypted.
-</source>
-        <translation>Тази връзка НЕ Е сигурна, тъй като не е криптирана.
-</translation>
-    </message>
-</context>
-<context>
-    <name>OCC::SslErrorDialog</name>
-    <message>
-        <location filename="../src/gui/sslerrordialog.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.ui" line="32"/>
-        <source>Trust this certificate anyway</source>
-        <translation>Довери се на сертификата въпреки това</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="69"/>
-        <source>Untrusted Certificate</source>
-        <translation>Ненадежден сертификат</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="136"/>
-        <source>Cannot connect securely to &lt;i&gt;%1&lt;/i&gt;:</source>
-        <translation>Неуспешно установяване на сигурна връзка с &lt;i&gt;%1&lt;/i&gt;:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="170"/>
-        <source>with Certificate %1</source>
-        <translation>със Сертификат %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="179"/>
-        <location filename="../src/gui/sslerrordialog.cpp" line="181"/>
-        <location filename="../src/gui/sslerrordialog.cpp" line="183"/>
-        <source>&amp;lt;not specified&amp;gt;</source>
-        <translation>&amp;lt;непосочен&amp;gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="184"/>
-        <location filename="../src/gui/sslerrordialog.cpp" line="204"/>
-        <source>Organization: %1</source>
-        <translation>Организация: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="185"/>
-        <location filename="../src/gui/sslerrordialog.cpp" line="205"/>
-        <source>Unit: %1</source>
-        <translation>Отдел: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="186"/>
-        <location filename="../src/gui/sslerrordialog.cpp" line="206"/>
-        <source>Country: %1</source>
-        <translation>Държава: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="193"/>
-        <source>Fingerprint (MD5): &lt;tt&gt;%1&lt;/tt&gt;</source>
-        <translation>Fingerprint (MD5): &lt;tt&gt;%1&lt;/tt&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="194"/>
-        <source>Fingerprint (SHA1): &lt;tt&gt;%1&lt;/tt&gt;</source>
-        <translation>Fingerprint (SHA1): &lt;tt&gt;%1&lt;/tt&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="196"/>
-        <source>Effective Date: %1</source>
-        <translation>Валиден от: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="197"/>
-        <source>Expiration Date: %1</source>
-        <translation>Дата на изтичане: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/sslerrordialog.cpp" line="201"/>
-        <source>Issuer: %1</source>
-        <translation>Издател: %1</translation>
     </message>
 </context>
 <context>
     <name>OCC::SyncEngine</name>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="188"/>
+        <location filename="../src/libsync/syncengine.cpp" line="154"/>
         <source>%1 (skipped due to earlier error, trying again in %2)</source>
-        <translation>%1 (пропусна поради по-ранна грешка, опита се отоново в %2)</translation>
+        <translation>%1 (пропуснато поради предишна грешка, опитайте отново в %2)</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="392"/>
+        <location filename="../src/libsync/syncengine.cpp" line="336"/>
         <source>Only %1 are available, need at least %2 to start</source>
         <comment>Placeholders are postfixed with file sizes using Utility::octetsToString()</comment>
-        <translation>На разположение са само %1, минимум %2 са нужни</translation>
+        <translation>Налични са само %1, необходими са поне %2 за стартиране</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="420"/>
+        <location filename="../src/libsync/syncengine.cpp" line="364"/>
         <source>Unable to open or create the local sync database. Make sure you have write access in the sync folder.</source>
-        <translation>Не може да се отвори или създаде локална база данни за синхронизация. Уверете се, че имате достъп за запис в папката за синхронизиране.</translation>
+        <translation>Не може да се отвори или създаде локална база данни за синхронизация. Проверете дали имате достъп за запис в папката за синхронизиране.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="1012"/>
+        <location filename="../src/libsync/syncengine.cpp" line="824"/>
+        <source>Aborted due to %1</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/syncengine.cpp" line="842"/>
         <source>Disk space is low: Downloads that would reduce free space below %1 were skipped.</source>
         <translation>Дисковото пространство е малко: Ограничени са изтеглянията, които биха намалили свободното пространство под %1.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="1019"/>
+        <location filename="../src/libsync/syncengine.cpp" line="849"/>
         <source>There is insufficient space available on the server for some uploads.</source>
         <translation>На сървъра няма достатъчно място за някои качвания.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="318"/>
+        <location filename="../src/libsync/syncengine.cpp" line="276"/>
         <source>Unresolved conflict.</source>
         <translation>Нерешен конфликт.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="436"/>
+        <location filename="../src/libsync/syncengine.cpp" line="82"/>
+        <source>application exit</source>
+        <comment>abort reason</comment>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/libsync/syncengine.cpp" line="380"/>
         <source>Using virtual files with suffix, but suffix is not set</source>
         <translation>Използване на виртуални файлове със суфикс, но суфиксът не е зададен</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="448"/>
+        <location filename="../src/libsync/syncengine.cpp" line="392"/>
         <source>Unable to read the blacklist from the local database</source>
         <translation>Не може да се прочете черния списък от локалната база данни</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="479"/>
+        <location filename="../src/libsync/syncengine.cpp" line="419"/>
         <source>Unable to read from the sync journal.</source>
         <translation>Не може да се прочете дневника за синхронизиране.</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncengine.cpp" line="567"/>
+        <location filename="../src/libsync/syncengine.cpp" line="493"/>
         <source>Cannot open the sync journal</source>
-        <translation>Не може да се отвори дневника за синхронизиране</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/syncengine.cpp" line="994"/>
-        <source>Aborted</source>
-        <translation>Преустановено</translation>
+        <translation>Неуспешно отваряне на дневника за синхронизиране</translation>
     </message>
 </context>
 <context>
     <name>OCC::SyncJournalDb</name>
     <message>
-        <location filename="../src/common/syncjournaldb.cpp" line="941"/>
+        <location filename="../src/common/syncjournaldb.cpp" line="906"/>
         <source>Failed to connect database.</source>
-        <translation type="unfinished"/>
+        <translation>Неуспешно свързване с базата данни.</translation>
     </message>
 </context>
 <context>
     <name>OCC::Systray</name>
     <message>
-        <location filename="../src/gui/systray.cpp" line="59"/>
+        <location filename="../src/gui/systray.cpp" line="91"/>
         <source>%1: %2</source>
         <translation>%1: %2</translation>
     </message>
@@ -4081,643 +3376,901 @@ This is a new, experimental mode. If you decide to use it, please report any iss
 <context>
     <name>OCC::Theme</name>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="460"/>
-        <source>&lt;p&gt;Version %1. For more information visit &lt;a href=&quot;%2&quot;&gt;https://%3&lt;/a&gt;&lt;/p&gt;&lt;p&gt;For known issues and help, please visit: &lt;a href=&quot;https://central.owncloud.org/c/desktop-client&quot;&gt;https://central.owncloud.org&lt;/a&gt;&lt;/p&gt;&lt;p&gt;&lt;small&gt;By Klaas Freitag, Daniel Molkentin, Olivier Goffart, Markus Götz,  Jan-Christoph Borchardt, Thomas Müller, Dominik Schmidt, Michael Stingl, Hannah von Reth, and others.&lt;/small&gt;&lt;/p&gt;&lt;p&gt;Copyright ownCloud GmbH&lt;/p&gt;&lt;p&gt;Distributed by %4 and licensed under the GNU General Public License (GPL) Version 2.0.&lt;br/&gt;%5 and the %5 logo are registered trademarks of %4 in the United States, other countries, or both.&lt;/p&gt;&lt;p&gt;&lt;small&gt;%6&lt;/small&gt;&lt;/p&gt;</source>
+        <location filename="../src/libsync/theme.cpp" line="327"/>
+        <source>&lt;p&gt;Version %1. For more information visit &lt;a href=&quot;%2&quot;&gt;https://%3&lt;/a&gt;&lt;/p&gt;&lt;p&gt;For known issues and help, please visit: &lt;a href=&quot;https://central.owncloud.com/c/desktop-client&quot;&gt;https://central.owncloud.com&lt;/a&gt;&lt;/p&gt;&lt;p&gt;&lt;small&gt;By Klaas Freitag, Daniel Molkentin, Olivier Goffart, Markus Götz,  Jan-Christoph Borchardt, Thomas Müller,&lt;br&gt;Dominik Schmidt, Michael Stingl, Hannah von Reth, Fabian Müller and others.&lt;/small&gt;&lt;/p&gt;&lt;p&gt;Copyright ownCloud GmbH (A Kiteworks Company)&lt;/p&gt;&lt;p&gt;Distributed by %4 and licensed under the GNU General Public License (GPL) Version 2.0.&lt;br/&gt;%5 and the %5 logo are registered trademarks of %4 in the United States, other countries, or both.&lt;/p&gt;&lt;p&gt;&lt;small&gt;%6&lt;/small&gt;&lt;/p&gt;</source>
         <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OCC::TlsErrorDialog</name>
+    <message>
+        <location filename="../src/gui/tlserrordialog.ui" line="14"/>
+        <source>TLS Certificate Error</source>
+        <translation>Грешка в TLS сертификата</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/tlserrordialog.ui" line="42"/>
+        <source>Do you want to trust this certificate anyway?</source>
+        <translation>Въпреки всичко, искате ли да се доверите на сертификата?</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/tlserrordialog.cpp" line="28"/>
+        <source>Cannot connect securely to %1</source>
+        <translation>Не може да се свърже сигурно с %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/tlserrordialog.cpp" line="66"/>
+        <source>&amp;lt;not specified&amp;gt;</source>
+        <translation>&amp;lt;не е посочено&amp;gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/tlserrordialog.cpp" line="72"/>
+        <source>&lt;div id=&quot;cert&quot;&gt;&lt;h3&gt;with Certificate %1&lt;/h3&gt;&lt;div id=&quot;ccert&quot;&gt;&lt;p&gt;Organization: %2&lt;br/&gt;Unit: %3&lt;br/&gt;Country: %4&lt;/p&gt;&lt;p&gt;Fingerprint (MD5): &lt;tt&gt;%5&lt;/tt&gt;&lt;br/&gt;Fingerprint (SHA1): &lt;tt&gt;%6&lt;/tt&gt;&lt;br/&gt;Fingerprint (SHA256): &lt;tt&gt;%7&lt;/tt&gt;&lt;br/&gt;&lt;br/&gt;Effective Date: %8Expiration Date: %9&lt;/div&gt;&lt;h3&gt;Issuer: %10&lt;/h3&gt;&lt;div id=&quot;issuer&quot;&gt;&lt;p&gt;Organization: %11&lt;br/&gt;Unit: %12&lt;br/&gt;Country: %13&lt;/p&gt;&lt;/div&gt;&lt;/div&gt;</source>
+        <translation>&lt;div id=&quot;cert&quot;&gt;&lt;h3&gt;със сертификат %1&lt;/h3&gt;&lt;div id=&quot;ccert&quot;&gt;&lt;p&gt;Организация: %2&lt;br/&gt;Отдел: %3&lt;br/&gt;Държава: %4&lt;/p&gt;&lt;p&gt;Отпечатък (MD5): &lt;tt&gt;%5&lt;/tt&gt;&lt;br/&gt;Първичен отпечатък (SHA1): &lt;tt&gt;%6&lt;/tt&gt;&lt;br/&gt;Отпечатък (SHA256): &lt;tt&gt;%7&lt;/tt&gt;&lt;br/&gt;&lt;br/&gt;Дата на влизане в сила: %8Дата на изтичане на срока на валидност: %9&lt;/div&gt;&lt;h3&gt;Издател: %10&lt;/h3&gt;&lt;div id=&quot;issuer&quot;&gt;&lt;p&gt;Организация: %11&lt;br/&gt;Отдел: %12&lt;br/&gt;Държава: %13&lt;/p&gt;&lt;/div&gt;&lt;/div&gt;</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::UpdateDownloadedWidget</name>
+    <message>
+        <location filename="../src/gui/updater/updatedownloadedwidget.cpp" line="41"/>
+        <source>Restart later</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/updatedownloadedwidget.cpp" line="43"/>
+        <source>Restart now</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OCC::UpdateUrlDialog</name>
+    <message>
+        <location filename="../src/gui/updateurldialog.cpp" line="39"/>
+        <source>Change URL permanently to %1</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/updateurldialog.cpp" line="40"/>
+        <source>Reject</source>
+        <translation>Отхвърляне</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updateurldialog.cpp" line="45"/>
+        <source>Url update requested for %1</source>
+        <translation>Поискана е актуализация на URL адреса за %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updateurldialog.cpp" line="46"/>
+        <source>The URL for %1 changed from %2 to %3, do you want to accept the changed URL?</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OCC::UpdaterScheduler</name>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="50"/>
+        <source>Update available</source>
+        <translation>Налична е актуализация</translation>
     </message>
 </context>
 <context>
     <name>OCC::ValidateChecksumHeader</name>
     <message>
-        <location filename="../src/common/checksums.cpp" line="339"/>
-        <source>The checksum header is malformed.</source>
-        <translation>Заглавката на контролната сума е неправилно оформена.</translation>
-    </message>
-    <message>
-        <location filename="../src/common/checksums.cpp" line="366"/>
-        <source>The checksum header contained an unknown checksum type &apos;%1&apos;</source>
-        <translation>Заглавката на контролната сума съдържа неизвестен тип контролна сума &apos;%1&apos;</translation>
-    </message>
-    <message>
-        <location filename="../src/common/checksums.cpp" line="370"/>
+        <location filename="../src/common/checksums.cpp" line="388"/>
         <source>The downloaded file does not match the checksum, it will be resumed. &apos;%1&apos; != &apos;%2&apos;</source>
-        <translation type="unfinished"/>
+        <translation>Изтегленият файл не съответства на контролната сума, той ще бъде възстановен. &apos;%1&apos; != &apos;%2&apos;</translation>
     </message>
 </context>
 <context>
     <name>OCC::Vfs</name>
     <message>
-        <location filename="../src/common/vfs.cpp" line="77"/>
+        <location filename="../src/common/vfs.cpp" line="86"/>
         <source>The Virtual filesystem feature does not support a drive as sync root</source>
-        <translation type="unfinished"/>
+        <translation>Функцията Виртуална файлова система не поддържа синхронизиране, като основно устройство</translation>
     </message>
     <message>
-        <location filename="../src/common/vfs.cpp" line="81"/>
+        <location filename="../src/common/vfs.cpp" line="90"/>
         <source>The Virtual filesystem feature requires a NTFS file system, %1 is using %2</source>
-        <translation type="unfinished"/>
+        <translation>Функцията Виртуална файлова система изисква файлова система NTFS, %1 използва %2</translation>
     </message>
     <message>
-        <location filename="../src/common/vfs.cpp" line="85"/>
+        <location filename="../src/common/vfs.cpp" line="94"/>
         <source>The Virtual filesystem feature is not supported on network drives</source>
-        <translation type="unfinished"/>
+        <translation>Функцията Виртуална файлова система не се поддържа на мрежови дискове</translation>
     </message>
 </context>
 <context>
     <name>OCC::VfsSuffix</name>
     <message>
-        <location filename="../src/libsync/vfs/suffix/vfs_suffix.cpp" line="104"/>
+        <location filename="../src/plugins/vfs/suffix/vfs_suffix.cpp" line="108"/>
         <source>Cannot create a placeholder because a file with the placeholder name already exist</source>
+        <translation>Не може да се създаде контейнер, защото вече съществува файл с името на контейнера</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::WindowsUpdater</name>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="380"/>
+        <source>&lt;p&gt;A new version of the %1 Client is available.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; is available for download. The installed version is %3.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;Налична е нова версия на клиента %1.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; е на разположение за изтегляне. Инсталираната версия е %3.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="426"/>
+        <source>Skip this version</source>
+        <translation>Пропускане на тази версия</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="407"/>
+        <source>Update Failed</source>
+        <translation>Актуализацията не е успешна</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="413"/>
+        <source>&lt;p&gt;A new version of the %1 Client is available but the updating process failed.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; has been downloaded. The installed version is %3.&lt;/p&gt;</source>
+        <translation>&lt;p&gt;Налична е нова версия на клиент %1, но процесът на актуализиране не бе успешен.&lt;/p&gt;&lt;p&gt;&lt;b&gt;%2&lt;/b&gt; беше изтеглена. Инсталираната версия е %3.&lt;/p&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="427"/>
+        <source>Ask again later</source>
+        <translation>Попитай отново по-късно</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="428"/>
+        <source>Restart and update</source>
+        <translation>Рестарт и актуализиране</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/updater/ocupdater.cpp" line="429"/>
+        <source>Update manually</source>
+        <translation>Ръчно актуализиране</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::AccountConfiguredSetupWizardState</name>
+    <message>
+        <location filename="../src/gui/newwizard/states/accountconfiguredsetupwizardstate.cpp" line="72"/>
+        <source>Invalid local download directory: %1</source>
+        <translation>Невалидна локална директория за изтегляне: %1</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::AccountConfiguredWizardPage</name>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.cpp" line="28"/>
+        <source>Use &amp;virtual files instead of downloading content immediately</source>
+        <translation>Използване на &amp;виртуални файлове вместо незабавно да се изтегля съдържанието</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.cpp" line="45"/>
+        <source>%1 (recommended)</source>
+        <translation>%1 (препоръчително)</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.cpp" line="63"/>
+        <source>The virtual filesystem feature is not available for this installation.</source>
+        <translation>Функцията Виртуална файлова система не е налична за тази инсталация.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/accountconfiguredwizardpage.cpp" line="67"/>
+        <source>Select the local folder</source>
+        <translation>Избор на локална папка.</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::BasicCredentialsSetupWizardState</name>
+    <message>
+        <location filename="../src/gui/newwizard/states/basiccredentialssetupwizardstate.cpp" line="41"/>
+        <source>Invalid credentials</source>
+        <translation>Невалидни идентификационни данни</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::LegacyWebFingerSetupWizardPage</name>
+    <message>
+        <location filename="../src/gui/newwizard/pages/legacywebfingersetupwizardpage.cpp" line="28"/>
+        <source>Connecting to &lt;a href=&apos;%1&apos; style=&apos;color: %2;&apos;&gt;%1&lt;/a&gt;</source>
+        <translation>Свързване с &lt;a href=&apos;%1&apos; style=&apos;color: %2;&apos;&gt;%1&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/legacywebfingersetupwizardpage.cpp" line="51"/>
+        <source>Please enter your %1:</source>
+        <comment>Please enter your [username, e-mail address, ...]:</comment>
+        <translation>Моля, въведете %1:</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::LegacyWebFingerSetupWizardState</name>
+    <message>
+        <location filename="../src/gui/newwizard/states/legacywebfingersetupwizardstate.cpp" line="39"/>
+        <source>Failed to parse WebFinger response: %1</source>
+        <translation>Неуспешен анализ на отговора на WebFinger: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/legacywebfingersetupwizardstate.cpp" line="44"/>
+        <source>WebFinger endpoint did not send href attribute</source>
+        <translation>Крайната точка на WebFinger не изпрати атрибута href</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::OAuthCredentialsSetupWizardState</name>
+    <message>
+        <location filename="../src/gui/newwizard/states/oauthcredentialssetupwizardstate.cpp" line="52"/>
+        <source>Error while trying to log in to OAuth2-enabled server.</source>
+        <translation>Грешка при опит за влизане в сървър с активиран OAuth2.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/oauthcredentialssetupwizardstate.cpp" line="57"/>
+        <source>Server reports that OAuth2 is not supported.</source>
+        <translation>Сървърът докладва, че OAuth2 не се поддържа.</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/oauthcredentialssetupwizardstate.cpp" line="61"/>
+        <source>Oauth2 authentication requires a secured connection.</source>
+        <translation>Удостоверяването чрез Oauth2 изисква защитена връзка.</translation>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::ServerUrlSetupWizardPage</name>
+    <message>
+        <location filename="../src/gui/newwizard/pages/serverurlsetupwizardpage.cpp" line="16"/>
+        <source>Welcome to %1</source>
+        <translation>Добре дошли в %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/serverurlsetupwizardpage.cpp" line="36"/>
+        <source>%1 logo</source>
+        <extracomment>This is the accessibility text for the logo in the setup wizard page. The parameter is the name for the (branded) application.</extracomment>
         <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::ServerUrlSetupWizardState</name>
+    <message>
+        <location filename="../src/gui/newwizard/states/serverurlsetupwizardstate.cpp" line="90"/>
+        <source>Invalid server URL</source>
+        <translation>Невалиден URL адрес на сървъра</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/serverurlsetupwizardstate.cpp" line="96"/>
+        <source>Insecure connection</source>
+        <translation>Незащитена връзка</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/serverurlsetupwizardstate.cpp" line="97"/>
+        <source>The connection to %1 is insecure.
+Are you sure you want to proceed?</source>
+        <translation>Връзката с %1 е незащитена.
+Сигурни ли сте, че искате да продължите?</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/serverurlsetupwizardstate.cpp" line="104"/>
+        <source>Confirm</source>
+        <translation>Потвърдете</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/serverurlsetupwizardstate.cpp" line="107"/>
+        <source>Insecure server rejected by user</source>
+        <translation>Несигурният сървър е отхвърлен от потребителя</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/states/serverurlsetupwizardstate.cpp" line="135"/>
+        <source>The requested URL failed with query value: %1</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::SetupWizardController</name>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardcontroller.cpp" line="191"/>
+        <source>Invalid credentials</source>
+        <translation>Невалидни идентификационни данни</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardcontroller.cpp" line="194"/>
+        <source>Failed to retrieve user information from server</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>OCC::Wizard::SetupWizardWidget</name>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="43"/>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="44"/>
+        <source>Back</source>
+        <translation>Назад</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="43"/>
+        <source>&lt; &amp;Back</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="49"/>
+        <source>Cancel Setup</source>
+        <translation>Анулиране на настройката</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="49"/>
+        <source>Do you really want to cancel the account setup?</source>
+        <translation>Наистина ли искате да нулирате настройката на профила?</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="107"/>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="108"/>
+        <source>Done</source>
+        <translation>Завършено</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="107"/>
+        <source>&amp;Finish</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="108"/>
+        <source>Finish</source>
+        <translation>Край</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="110"/>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="111"/>
+        <source>Continue</source>
+        <translation>Продължете</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="110"/>
+        <source>&amp;Next &gt;</source>
+        <translation>&amp;Напред &gt;</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.cpp" line="111"/>
+        <source>Next</source>
+        <translation>Напред</translation>
     </message>
 </context>
 <context>
     <name>OCC::ownCloudGui</name>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="253"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="298"/>
         <source>Please sign in</source>
         <translation>Моля, влезте в профила си</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="281"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="326"/>
         <source>Folder %1: %2</source>
-        <translation>Папка %1: %2</translation>
+        <translation>Папка на %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="290"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="335"/>
         <source>Unresolved %1 conflicts</source>
-        <translation type="unfinished"/>
+        <translation>Неразрешени %1 конфликти</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="292"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="338"/>
         <source>Ignored errors %1</source>
-        <translation type="unfinished"/>
+        <translation>Пренебрегнати грешки %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="306"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="353"/>
         <source>There are no sync folders configured.</source>
         <translation>Няма конфигурирани папки за синхронизиране.</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="317"/>
-        <source>Open in browser</source>
-        <translation>Отваряне в браузър</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="367"/>
-        <location filename="../src/gui/owncloudgui.cpp" line="691"/>
-        <location filename="../src/gui/owncloudgui.cpp" line="786"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="387"/>
         <source>Log in...</source>
-        <translation>Вписване...</translation>
+        <translation>Влезте...</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="371"/>
-        <location filename="../src/gui/owncloudgui.cpp" line="683"/>
-        <location filename="../src/gui/owncloudgui.cpp" line="788"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="389"/>
         <source>Log out</source>
-        <translation>Отписване</translation>
+        <translation>Излизане</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="477"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="486"/>
         <source>Recent Changes</source>
-        <translation>Последни Промени</translation>
+        <translation>Последни промени</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="345"/>
-        <source>Managed Folders:</source>
-        <translation>Управлявани Папки:</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="348"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="376"/>
         <source>Open folder &apos;%1&apos;</source>
-        <translation>Отвори папка &apos;%1&apos;</translation>
+        <translation>Отваряне на папка &apos;%1&apos;</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="319"/>
-        <source>Open %1 in browser</source>
-        <translation>Отвори %1 в браузър</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="183"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="227"/>
         <source>The server on account %1 runs an unsupported version %2. Using this client with unsupported server versions is untested and potentially dangerous. Proceed at your own risk.</source>
-        <translation>Сървърът в акаунт %1 изпълнява неподдържаната версия %2. Използването на този клиент с неподдържани версии на сървъра е непроверено и потенциално опасно. Продължете на свой риск.</translation>
+        <translation>Сървърът на профила %1 работи с неподдържана версия %2. Използването на този клиент с неподдържани версии на сървъра не е тествано и е потенциално опасно. Продължете на свой риск.</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="769"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="285"/>
+        <source>Account %1</source>
+        <translation>Профил %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/owncloudgui.cpp" line="383"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="616"/>
+        <source>Stop synchronization</source>
+        <translation>Спиране на синхронизацията</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/owncloudgui.cpp" line="611"/>
+        <source>Create a new account</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/owncloudgui.cpp" line="734"/>
         <source>Unknown status</source>
-        <translation>Неизвестно състояние</translation>
+        <translation>Неизвестен статус</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="771"/>
-        <source>Settings...</source>
-        <translation>Настройки...</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="773"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="750"/>
         <source>Details...</source>
-        <translation>Детайли...</translation>
+        <translation>Подробности...</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="779"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="661"/>
         <source>Help</source>
         <translation>Помощ</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="783"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="381"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="614"/>
+        <source>Resume synchronization</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/owncloudgui.cpp" line="668"/>
         <source>Quit %1</source>
-        <translation>Затвори %1</translation>
+        <translation>Излизане от %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="234"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="280"/>
         <source>Disconnected from %1</source>
-        <translation>Преустановена връзка с %1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="182"/>
-        <source>Unsupported Server Version</source>
-        <translation>Не поддържана сървърна версия</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="224"/>
-        <source>Disconnected</source>
-        <translation>Несвързан</translation>
+        <translation>Прекъсната връзка с %1</translation>
     </message>
     <message>
         <location filename="../src/gui/owncloudgui.cpp" line="226"/>
+        <source>Unsupported Server Version</source>
+        <translation>Неподдържана версия на сървъра</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/owncloudgui.cpp" line="270"/>
+        <source>Disconnected</source>
+        <translation>Прекъсната връзка</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/owncloudgui.cpp" line="272"/>
         <source>Disconnected from some accounts</source>
-        <translation>Преустановена връзка от някои профили</translation>
+        <translation>Прекъсната връзка с някои профили</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="237"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="283"/>
         <source>Disconnected from accounts:</source>
-        <translation>Преустановена връзка от профилите:</translation>
+        <translation>Прекъсната е връзката с някои от профилите:</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="239"/>
-        <source>Account %1: %2</source>
-        <translation>Профил %1: %2</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="254"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="299"/>
         <source>Signed out</source>
         <translation>Излизане</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="258"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="303"/>
         <source>Account synchronization is disabled</source>
         <translation>Синхронизирането на профила е деактивирано</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="259"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="304"/>
         <source>Synchronization is paused</source>
         <translation>Синхронизирането е на пауза</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="303"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="350"/>
         <source>Up to date (%1)</source>
-        <translation>Актуален (%1)</translation>
+        <translation>Към днешна дата (%1)</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="307"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="354"/>
         <source>No sync folders configured</source>
         <translation>Няма конфигурирани папки за синхронизация</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="356"/>
-        <source>Unpause all folders</source>
-        <translation>Отмяна на паузата за всички папки</translation>
+        <location filename="../src/gui/owncloudgui.cpp" line="607"/>
+        <source>Show %1</source>
+        <translation>Показване на %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="361"/>
-        <source>Pause all folders</source>
-        <translation>Пауза на всички папки</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="662"/>
-        <source>Unpause all synchronization</source>
-        <translation>Отмяна на паузата на синхронизация</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="664"/>
-        <source>Unpause synchronization</source>
-        <translation>Отмяна на паузата за синхронизация</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="672"/>
-        <source>Pause all synchronization</source>
-        <translation>Пауза на цялата синхронизация</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="674"/>
-        <source>Pause synchronization</source>
-        <translation>Пауза на синхронизацията</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="681"/>
-        <source>Log out of all accounts</source>
-        <translation>Отписване от всички профили</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="689"/>
-        <source>Log in to all accounts...</source>
-        <translation>Вписване във всички профили...</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="772"/>
-        <source>New account...</source>
-        <translation>Нов профил...</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="781"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="665"/>
         <source>About %1</source>
-        <translation>Около %1</translation>
+        <translation>Относно %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="814"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="747"/>
         <source>No items synced recently</source>
-        <translation>Няма скоро синхронизирани файлове</translation>
+        <translation>Няма наскоро синхронизирани елементи</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="836"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="764"/>
         <source>Checking for changes in remote &apos;%1&apos;</source>
-        <translation>Проверка за промени в отдалечената „%1“</translation>
+        <translation>Проверка за промени в отдалечената &apos;%1&apos;</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="839"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="767"/>
         <source>Checking for changes in local &apos;%1&apos;</source>
-        <translation>Проверка за промени в локалната „%1“</translation>
+        <translation>Проверка за промени в локалната &apos;%1&apos;</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="854"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="782"/>
         <source>Syncing %1 of %2  (%3 left)</source>
         <translation>Синхронизиране на %1 от %2 (остават %3)</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="859"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="787"/>
         <source>Syncing %1 of %2</source>
         <translation>Синхронизиране на %1 от %2</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="868"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="796"/>
         <source>Syncing %1 (%2 left)</source>
         <translation>Синхронизиране на %1 (остават %2)</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="871"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="799"/>
         <source>Syncing %1</source>
         <translation>Синхронизиране на %1</translation>
     </message>
     <message>
-        <location filename="../src/gui/owncloudgui.cpp" line="888"/>
+        <location filename="../src/gui/owncloudgui.cpp" line="808"/>
         <source>%1 (%2, %3)</source>
         <translation>%1 (%2, %3)</translation>
     </message>
-</context>
-<context>
-    <name>OwncloudAdvancedSetupPage</name>
     <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="108"/>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="207"/>
-        <source>TextLabel</source>
-        <translation>Текстов етикет</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="59"/>
-        <source>Server</source>
-        <translation>Сървър</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="469"/>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;If this box is checked, existing content in the local folder will be erased to start a clean sync from the server.&lt;/p&gt;&lt;p&gt;Do not check this if the local content should be uploaded to the servers folder.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Ако тази опция е избрана текущото съдържание на локалната папка ще бъде изтрито за да започне от начало синхронизация със сървъра.&lt;/p&gt;&lt;p&gt;Не избирайте тази опция ако искате локалното съдържание да бъде качено в папката в сървъра.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="165"/>
-        <source>Ask for confirmation before synchroni&amp;zing folders larger than</source>
-        <translation>Изискване на потвърждение преди сигнхронизиране на папки по-големи от</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="98"/>
-        <source>S&amp;ynchronize everything from server</source>
+        <location filename="../src/gui/owncloudgui.cpp" line="959"/>
+        <source>User paused sync for account &apos;%1&apos;</source>
         <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="182"/>
-        <source>MB</source>
-        <extracomment>Trailing part of &quot;Ask confirmation before syncing folder larger than&quot; </extracomment>
-        <translation>МБ</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="191"/>
-        <source>Ask for confirmation before synchronizing e&amp;xternal storages</source>
-        <translation>Изискване на потвърждение преди синхронизиране на външни дискови устройства</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="200"/>
-        <source>Choose what to sync</source>
-        <translation>Избери какво да се синхронизира</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="245"/>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="248"/>
-        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;When this option is selected, the wizard will close without synchronizing anything. You can use the &amp;quot;Add Folder Sync Connection&amp;quot; button from the account settings to choose which pair of local and remote folder you wish to synchronize&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Когато бъде избрана тази опция, съветникът ще се затвори, без да се синхронизира нищо. Можете да използвате &amp;quot;Добавете връзка за синхронизиране на папки&amp;quot; от настройките на акаунта за да изберете коя локална и отдалечена папка искате да синхронизирате&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="251"/>
-        <source>Manually create folder sync connections </source>
-        <translation>Ръчно създаване връзки за синхронизиране на папки</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="369"/>
-        <source>&amp;Local Folder</source>
-        <translation>&amp;Локална Папка</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="410"/>
-        <source>pbSelectLocalFolder</source>
-        <translation>pbSelectLocalFolder</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="459"/>
-        <source>&amp;Keep local data</source>
-        <translation>&amp;Запази локалните данни</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudadvancedsetuppage.ui" line="472"/>
-        <source>Start a &amp;clean sync (Create a backup and erases the local folder!)</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>OwncloudHttpCredsPage</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudhttpcredspage.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudhttpcredspage.ui" line="38"/>
-        <source>&amp;Username</source>
-        <translation>&amp;Потребителско Име</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudhttpcredspage.ui" line="48"/>
-        <source>&amp;Password</source>
-        <translation>&amp;Парола</translation>
-    </message>
-</context>
-<context>
-    <name>OwncloudOAuthCredsPage</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudoauthcredspage.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudoauthcredspage.ui" line="36"/>
-        <source>Please switch to your browser to proceed.</source>
-        <translation>Моля отидете в браузъра за да продължите.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudoauthcredspage.ui" line="46"/>
-        <source>An error occurred while connecting. Please try again.</source>
-        <translation>При свързването възникна грешка. Моля, опитайте отново.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudoauthcredspage.ui" line="56"/>
-        <source>Re-open Browser</source>
-        <translation>Отворете отново браузъра</translation>
-    </message>
-</context>
-<context>
-    <name>OwncloudSetupPage</name>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.ui" line="14"/>
-        <source>Form</source>
-        <translation>Формуляр</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.ui" line="58"/>
-        <source>Ser&amp;ver Address</source>
-        <translation>Сървърен адрес</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.ui" line="74"/>
-        <source>https://...</source>
-        <translation>https://...</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/wizard/owncloudsetuppage.ui" line="156"/>
-        <source>Error Label</source>
-        <translation>Грешен етикет</translation>
     </message>
 </context>
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/common/utility.cpp" line="458"/>
+        <location filename="../src/common/utility.cpp" line="309"/>
         <source>in the future</source>
         <translation>в бъдеще</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="454"/>
+        <location filename="../src/common/utility.cpp" line="304"/>
         <source>%n day(s) ago</source>
-        <translation><numerusform>преди %n ден(а) </numerusform><numerusform>преди %n ден(а) </numerusform></translation>
+        <translation><numerusform>преди %n ден</numerusform><numerusform>преди %n дни</numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="462"/>
+        <location filename="../src/common/utility.cpp" line="314"/>
         <source>%n hour(s) ago</source>
-        <translation><numerusform>преди %n час(а) </numerusform><numerusform>преди %n час(а) </numerusform></translation>
+        <translation><numerusform>преди %n час</numerusform><numerusform>преди %n часа</numerusform></translation>
     </message>
     <message>
-        <location filename="../src/common/utility.cpp" line="467"/>
+        <location filename="../src/common/utility.cpp" line="320"/>
         <source>now</source>
         <translation>сега</translation>
     </message>
     <message>
-        <location filename="../src/common/utility.cpp" line="469"/>
-        <source>Less than a minute ago</source>
-        <translation>Преди по-малко от минута</translation>
+        <location filename="../src/common/utility.cpp" line="322"/>
+        <source>less than a minute ago</source>
+        <translation type="unfinished"/>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="472"/>
+        <location filename="../src/common/utility.cpp" line="326"/>
         <source>%n minute(s) ago</source>
-        <translation><numerusform>преди %n минута(и) </numerusform><numerusform>преди %n минута(и) </numerusform></translation>
+        <translation><numerusform>преди %n минута</numerusform><numerusform>преди %n минути</numerusform></translation>
     </message>
     <message>
-        <location filename="../src/common/utility.cpp" line="475"/>
-        <source>Some time ago</source>
-        <translation>Преди време</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/syncresult.cpp" line="137"/>
+        <location filename="../src/libsync/syncresult.cpp" line="115"/>
         <source>%1: %2</source>
         <extracomment>this displays an error string (%2) for a file %1</extracomment>
         <translation>%1: %2</translation>
     </message>
 </context>
 <context>
+    <name>ResolveUrlJobFactory</name>
+    <message>
+        <location filename="../src/gui/newwizard/jobs/resolveurljobfactory.cpp" line="57"/>
+        <source>Could not detect compatible server at %1</source>
+        <translation>Не може да се открие съвместим сървър на %1</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/jobs/resolveurljobfactory.cpp" line="86"/>
+        <source>User rejected redirect from %1 to %2</source>
+        <translation>Потребителят отхвърли пренасочване от %1 към %2</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/jobs/resolveurljobfactory.cpp" line="108"/>
+        <source>SSL Error: %1</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/jobs/resolveurljobfactory.cpp" line="124"/>
+        <source>User rejected invalid SSL certificate</source>
+        <translation>Потребителят отхвърли невалиден SSL сертификат</translation>
+    </message>
+</context>
+<context>
+    <name>ServerUrlSetupWizardPage</name>
+    <message>
+        <location filename="../src/gui/newwizard/pages/serverurlsetupwizardpage.ui" line="14"/>
+        <source>Form</source>
+        <translation>Формуляр</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/pages/serverurlsetupwizardpage.ui" line="85"/>
+        <source>What is your server&apos;s address?</source>
+        <translation>Какъв е адресът на вашия сървър?</translation>
+    </message>
+</context>
+<context>
+    <name>SetupWizardState</name>
+    <message>
+        <location filename="../src/gui/newwizard/enums.cpp" line="29"/>
+        <source>Server URL</source>
+        <translation>URL адрес на сървъра</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/enums.cpp" line="31"/>
+        <source>Welcome</source>
+        <translation>Добре дошли</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/enums.cpp" line="34"/>
+        <source>Username</source>
+        <translation>Потребителско име</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/enums.cpp" line="36"/>
+        <source>Login</source>
+        <translation>Вход</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/enums.cpp" line="38"/>
+        <source>Sync Options</source>
+        <translation>Опции за синхронизиране</translation>
+    </message>
+</context>
+<context>
+    <name>SetupWizardWidget</name>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.ui" line="14"/>
+        <source>Add New Account</source>
+        <translation>Добавяне на нов профил</translation>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.ui" line="101"/>
+        <source>&amp;Dismiss</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.ui" line="116"/>
+        <source>&amp;Cancel</source>
+        <translation type="unfinished"/>
+    </message>
+    <message>
+        <location filename="../src/gui/newwizard/setupwizardwidget.ui" line="152"/>
+        <source>&lt; Back</source>
+        <translation>&lt; Назад</translation>
+    </message>
+</context>
+<context>
+    <name>SpacesBrowser</name>
+    <message>
+        <location filename="../src/gui/spaces/spacesbrowser.ui" line="14"/>
+        <source>Form</source>
+        <translation>Формуляр</translation>
+    </message>
+</context>
+<context>
+    <name>SpacesPage</name>
+    <message>
+        <location filename="../src/gui/folderwizard/spacespage.ui" line="36"/>
+        <source>Spaces list</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>SpacesView</name>
+    <message>
+        <location filename="../src/gui/spaces/qml/SpacesView.qml" line="31"/>
+        <source>Spaces</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
     <name>SyncFileItem::Status</name>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="83"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="96"/>
         <source>Undefined</source>
-        <translation type="unfinished"/>
+        <translation>Неопределено</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="85"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="98"/>
         <source>Fatal Error</source>
-        <translation type="unfinished"/>
+        <translation>Фатална грешка</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="87"/>
-        <location filename="../src/libsync/syncfileitem.cpp" line="99"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="100"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="112"/>
         <source>Error</source>
         <translation>Грешка</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="89"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="102"/>
         <source>Info</source>
         <translation>Информация</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="91"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="104"/>
         <source>Success</source>
         <translation>Успех</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="93"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="106"/>
         <source>Conflict</source>
         <translation>Конфликт</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="95"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="108"/>
         <source>File Ignored</source>
         <translation>Файлът е игнориран</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="97"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="110"/>
         <source>Restored</source>
-        <translation>Върнат</translation>
+        <translation>Възстановен</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="101"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="114"/>
         <source>Blacklisted</source>
-        <translation type="unfinished"/>
+        <translation>Черен списък</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="103"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="116"/>
         <source>Excluded</source>
-        <translation type="unfinished"/>
+        <translation>Изключено</translation>
     </message>
     <message>
-        <location filename="../src/libsync/syncfileitem.cpp" line="105"/>
+        <location filename="../src/libsync/syncfileitem.cpp" line="118"/>
         <source>Message</source>
         <translation>Съобщение</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/syncfileitem.cpp" line="120"/>
+        <source>Filename Reserved</source>
+        <translation type="unfinished"/>
+    </message>
+</context>
+<context>
+    <name>Type of user ID</name>
+    <message>
+        <location filename="../src/libsync/theme.cpp" line="587"/>
+        <source>Username</source>
+        <translation>Потребителско име</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/theme.cpp" line="589"/>
+        <source>E-mail address</source>
+        <translation>Имейл адрес</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateDownloadedWidget</name>
+    <message>
+        <location filename="../src/gui/updater/updatedownloadedwidget.ui" line="74"/>
+        <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-size:11pt; font-weight:700;&quot;&gt;Restart required&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="unfinished"/>
     </message>
 </context>
 <context>
     <name>Utility</name>
-    <message>
-        <location filename="../src/common/utility.cpp" line="133"/>
-        <source>%L1 GB</source>
-        <translation>%L1 ГБ</translation>
-    </message>
-    <message>
-        <location filename="../src/common/utility.cpp" line="137"/>
-        <source>%L1 MB</source>
-        <translation>%L1 МБ</translation>
-    </message>
-    <message>
-        <location filename="../src/common/utility.cpp" line="141"/>
-        <source>%L1 KB</source>
-        <translation>%L1 КБ</translation>
-    </message>
-    <message>
-        <location filename="../src/common/utility.cpp" line="144"/>
-        <source>%L1 B</source>
-        <translation>%L1 Б</translation>
-    </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="324"/>
+        <location filename="../src/common/utility.cpp" line="208"/>
         <source>%n year(s)</source>
-        <translation><numerusform>преди %n година(и) </numerusform><numerusform>преди %n година(и) </numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="325"/>
+        <location filename="../src/common/utility.cpp" line="209"/>
         <source>%n month(s)</source>
-        <translation><numerusform>преди %n месеца(и) </numerusform><numerusform>преди %n месеца(и) </numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="326"/>
+        <location filename="../src/common/utility.cpp" line="210"/>
         <source>%n day(s)</source>
-        <translation><numerusform>%n ден(а) </numerusform><numerusform>%n ден(а) </numerusform></translation>
+        <translation><numerusform>%n ден</numerusform><numerusform>%n дни</numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="327"/>
+        <location filename="../src/common/utility.cpp" line="211"/>
         <source>%n hour(s)</source>
-        <translation><numerusform>%n час(а) </numerusform><numerusform>%n час(а) </numerusform></translation>
+        <translation><numerusform>%n час</numerusform><numerusform>%n часа</numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="328"/>
+        <location filename="../src/common/utility.cpp" line="212"/>
         <source>%n minute(s)</source>
-        <translation><numerusform>%n минута(и) </numerusform><numerusform>%n минута(и) </numerusform></translation>
+        <translation><numerusform>%n минута</numerusform><numerusform>%n минути</numerusform></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/common/utility.cpp" line="329"/>
+        <location filename="../src/common/utility.cpp" line="213"/>
         <source>%n second(s)</source>
-        <translation><numerusform>%n секунда(и) </numerusform><numerusform>%n секунда(и) </numerusform></translation>
+        <translation type="unfinished"><numerusform></numerusform><numerusform></numerusform></translation>
     </message>
     <message>
-        <location filename="../src/common/utility.cpp" line="353"/>
+        <location filename="../src/common/utility.cpp" line="237"/>
         <source>%1 %2</source>
         <translation>%1 %2</translation>
     </message>
     <message>
-        <location filename="../src/gui/guiutility.cpp" line="92"/>
+        <location filename="../src/libsync/platform_win.cpp" line="111"/>
         <source>Shutting down %1</source>
-        <translation>Изключва се %1</translation>
+        <translation>Изключване на %1</translation>
     </message>
 </context>
 <context>
-    <name>main.cpp</name>
+    <name>WebFingerUserInfoJobFactory</name>
     <message>
-        <location filename="../src/gui/main.cpp" line="39"/>
-        <source>System Tray not available</source>
-        <translation>Липсва Системна Лента</translation>
+        <location filename="../src/gui/newwizard/jobs/webfingeruserinfojobfactory.cpp" line="59"/>
+        <source>Failed to retrieve user info</source>
+        <translation>Неуспешно извличане на информация за потребителя</translation>
+    </message>
+</context>
+<context>
+    <name>account loading</name>
+    <message>
+        <location filename="../src/gui/main.cpp" line="477"/>
+        <source>Error accessing the configuration file</source>
+        <translation>Грешка при достъп до конфигурационния файл</translation>
     </message>
     <message>
-        <location filename="../src/gui/main.cpp" line="40"/>
-        <source>%1 requires on a working system tray. If you are running XFCE, please follow &lt;a href=&quot;http://docs.xfce.org/xfce/xfce4-panel/systray&quot;&gt;these instructions&lt;/a&gt;. Otherwise, please install a system tray application such as &apos;trayer&apos; and try again.</source>
-        <translation>%1 изисква работещ системна лента. Ако използвате XFCE, моля следвайте &lt;a href=&quot;http://docs.xfce.org/xfce/xfce4-panel/systray&quot;&gt;тези инструкции&lt;/a&gt;. В противен случай инсталирайте приложение за системна лента, като &apos;trayer&apos; и опитайте отново.</translation>
+        <location filename="../src/gui/main.cpp" line="478"/>
+        <source>There was an error while accessing the configuration file at %1.</source>
+        <translation>Възникна грешка при достъп до конфигурационния файл в %1.</translation>
     </message>
 </context>
 <context>
     <name>ownCloudTheme::aboutVersions()</name>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="437"/>
-        <source>%1 %2 %3%8%9Libraries Qt %4, %5%8Using virtual files plugin: %6%8%7</source>
-        <translation type="unfinished"/>
+        <location filename="../src/libsync/theme.cpp" line="311"/>
+        <source>%1 %2%7%8Libraries Qt %3, %4%7Using virtual files plugin: %5%7%6</source>
+        <translation>%1 %2%7%8Библиотеки Qt %3, %4%7Използване на модул за виртуални файлове: %5%7%6</translation>
     </message>
 </context>
 <context>
     <name>ownCloudTheme::qtVer</name>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="427"/>
-        <source>%1 (Built against Qt %1)</source>
-        <translation type="unfinished"/>
+        <location filename="../src/libsync/theme.cpp" line="294"/>
+        <source>%1 (Built against Qt %2)</source>
+        <translation>%1 (Създаден срещу Qt %2)</translation>
     </message>
 </context>
 <context>
     <name>ownCloudTheme::versionWithSha</name>
     <message>
-        <location filename="../src/libsync/theme.cpp" line="432"/>
+        <location filename="../src/libsync/theme.cpp" line="299"/>
         <source>%1 %2</source>
         <translation>%1 %2</translation>
+    </message>
+</context>
+<context>
+    <name>pinstate</name>
+    <message>
+        <location filename="../src/common/pinstate.cpp" line="27"/>
+        <source>Always available locally</source>
+        <translation>Винаги налични на локално</translation>
+    </message>
+    <message>
+        <location filename="../src/common/pinstate.cpp" line="29"/>
+        <source>Currently available locally</source>
+        <translation>В момента е достъпно локално</translation>
+    </message>
+    <message>
+        <location filename="../src/common/pinstate.cpp" line="31"/>
+        <source>Some available online only</source>
+        <translation>Някои са налични само онлайн</translation>
+    </message>
+    <message>
+        <location filename="../src/common/pinstate.cpp" line="35"/>
+        <source>Available online only</source>
+        <translation>Достъпно само онлайн</translation>
     </message>
 </context>
 <context>
@@ -4743,188 +4296,116 @@ This is a new, experimental mode. If you decide to use it, please report any iss
         <translation>Качени</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="43"/>
-        <source>Server version downloaded, copied changed local file into conflict file</source>
-        <translation>Изтеглена е сървърната версия, копиран и променен е локалният файл към конфликтният файл</translation>
-    </message>
-    <message>
         <location filename="../src/libsync/progressdispatcher.cpp" line="45"/>
         <source>Deleted</source>
         <translation>Изтрити</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="48"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="47"/>
         <source>%1 moved to %2</source>
+        <translation>%1 е преместен в %2</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="49"/>
+        <source>Ignored</source>
+        <translation>Игнорирани</translation>
+    </message>
+    <message>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="43"/>
+        <source>Server version downloaded, local copy was backed up as conflict file</source>
         <translation type="unfinished"/>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="50"/>
-        <source>Ignored</source>
-        <translation>Игнориран</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="52"/>
-        <source>Filesystem access error</source>
-        <translation>Грешка при достъп на файловата система</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="54"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="51"/>
         <source>Error</source>
         <translation>Грешка</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="56"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="53"/>
         <source>Updated local metadata</source>
-        <translation>Обновена локална мета информация</translation>
+        <translation>Актуализирани локални метаданни</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="59"/>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="61"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="55"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="57"/>
         <source>Unknown</source>
         <translation>Неизвестно</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="72"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="68"/>
         <source>downloading</source>
-        <translation>теглене</translation>
+        <translation>изтегляне</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="74"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="70"/>
         <source>uploading</source>
         <translation>качване</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="76"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="72"/>
         <source>deleting</source>
         <translation>изтриване</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="79"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="74"/>
         <source>moving</source>
         <translation>преместване</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="81"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="76"/>
         <source>ignoring</source>
         <translation>игнориране</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="83"/>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="85"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="78"/>
         <source>error</source>
         <translation>грешка</translation>
     </message>
     <message>
-        <location filename="../src/libsync/progressdispatcher.cpp" line="87"/>
+        <location filename="../src/libsync/progressdispatcher.cpp" line="80"/>
         <source>updating local metadata</source>
-        <translation>обновяване на локалната мета информация</translation>
-    </message>
-</context>
-<context>
-    <name>theme</name>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="101"/>
-        <source>Status undefined</source>
-        <translation>Състояние неопределено</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="104"/>
-        <source>Waiting to start sync</source>
-        <translation>Изчкване за начало на синхронизацията...</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="107"/>
-        <source>Sync is running</source>
-        <translation>Синхронизаране</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="110"/>
-        <source>Sync Success</source>
-        <translation>Синхронизацията Успешна</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="113"/>
-        <source>Sync Success, some files were ignored.</source>
-        <translation>Успешна синхронизация, някои файлове бяха игнорирани.</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="116"/>
-        <source>Sync Error</source>
-        <translation>Грешка при Синхронизацията</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="119"/>
-        <source>Setup Error</source>
-        <translation>Грешка в Настройките</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="122"/>
-        <source>Preparing to sync</source>
-        <translation>Подготовка за синхронизация</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="125"/>
-        <source>Aborting...</source>
-        <translation>Прекратяване...</translation>
-    </message>
-    <message>
-        <location filename="../src/libsync/theme.cpp" line="128"/>
-        <source>Sync is paused</source>
-        <translation>Синхронизирането е на пауза.</translation>
+        <translation>актуализиране на локалните метаданни</translation>
     </message>
 </context>
 <context>
     <name>utility</name>
     <message>
-        <location filename="../src/gui/guiutility.cpp" line="137"/>
+        <location filename="../src/gui/guiutility.cpp" line="52"/>
         <source>Could not open browser</source>
         <translation>Браузърът не можа да се отвори</translation>
     </message>
     <message>
-        <location filename="../src/gui/guiutility.cpp" line="138"/>
+        <location filename="../src/gui/guiutility.cpp" line="53"/>
         <source>There was an error when launching the browser to go to URL %1. Maybe no default browser is configured?</source>
-        <translation>При стартирането на браузъра възникна грешка, за да отидете на URL %1. Може би не е конфигуриран браузър по подразбиране?</translation>
+        <translation>Възникна грешка при стартиране на браузъра за преминаване към URL %1. Може би не е зададен браузър по подразбиране?</translation>
     </message>
     <message>
-        <location filename="../src/gui/guiutility.cpp" line="161"/>
+        <location filename="../src/gui/guiutility.cpp" line="76"/>
         <source>Could not open email client</source>
         <translation>Неуспешно отваряне на имейл приложение</translation>
     </message>
     <message>
-        <location filename="../src/gui/guiutility.cpp" line="162"/>
+        <location filename="../src/gui/guiutility.cpp" line="77"/>
         <source>There was an error when launching the email client to create a new message. Maybe no default email client is configured?</source>
-        <translation>Възникна грешка при стартиране на имейл приложение за създаване на съобщение. Може би липсва зададено имейл приложение по подразбиране?</translation>
+        <translation>Възникна грешка при стартирането на имейл приложението за създаване на съобщение. Може би липсва зададено имейл приложение по подразбиране?</translation>
     </message>
     <message>
-        <location filename="../src/gui/guiutility.cpp" line="177"/>
-        <source>Always available locally</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <location filename="../src/gui/guiutility.cpp" line="181"/>
-        <source>Some available online only</source>
-        <translation>Винаги достъпно локално</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/guiutility.cpp" line="183"/>
-        <location filename="../src/gui/guiutility.cpp" line="185"/>
-        <source>Available online only</source>
-        <translation>Достъпно само онлайн</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/guiutility.cpp" line="179"/>
-        <source>Currently available locally</source>
-        <translation>В момента е достъпно локално</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/guiutility.cpp" line="192"/>
+        <location filename="../src/gui/guiutility.cpp" line="90"/>
         <source>Make always available locally</source>
         <translation>Изберете винаги да е достъпно локално</translation>
     </message>
     <message>
-        <location filename="../src/gui/guiutility.cpp" line="197"/>
+        <location filename="../src/gui/guiutility.cpp" line="95"/>
         <source>Free up local space</source>
-        <translation>Освободете локалното пространство</translation>
+        <translation>Освобождаване на локално пространство</translation>
+    </message>
+</context>
+<context>
+    <name>version check</name>
+    <message>
+        <location filename="../src/gui/main.cpp" line="184"/>
+        <source>Some settings were configured in newer versions of this client and use features that are not available in this version</source>
+        <translation type="unfinished"/>
     </message>
 </context>
 </TS>

@@ -1,7 +1,9 @@
-add_definitions(-DQT_NO_CAST_TO_ASCII
-                -DQT_NO_CAST_FROM_ASCII
-                -DQT_NO_URL_CAST_FROM_STRING
-                -DQT_NO_CAST_FROM_BYTEARRAY)
+find_package(LibreGraphAPI 1.0.4 REQUIRED)
+set_package_properties(LibreGraphAPI PROPERTIES
+        URL https://github.com/owncloud/libre-graph-api-cpp-qt-client.git
+        DESCRIPTION "Libre Graph is a free API for cloud collaboration inspired by the MS Graph API."
+        TYPE OPTIONAL
+)
 
 set(libsync_SRCS
     account.cpp
@@ -20,6 +22,7 @@ set(libsync_SRCS
     networkjobs.cpp
     owncloudpropagator.cpp
     owncloudtheme.cpp
+    platform.cpp
     progressdispatcher.cpp
     propagatorjobs.cpp
     propagatedownload.cpp
@@ -38,67 +41,94 @@ set(libsync_SRCS
     syncoptions.cpp
     theme.cpp
     creds/credentialmanager.cpp
-    creds/dummycredentials.cpp
     creds/abstractcredentials.cpp
-    creds/credentialscommon.cpp
     creds/oauth.cpp
+    creds/webfinger.cpp
+
+    networkjobs/fetchuserinfojobfactory.cpp
+    networkjobs/checkserverjobfactory.cpp
+    networkjobs/jsonjob.cpp
+    networkjobs/resources.cpp
+
+    abstractcorejob.cpp
+    determineauthtypejobfactory.cpp
+
+    appprovider.cpp
 )
 
-if(TOKEN_AUTH_ONLY)
-    set (libsync_SRCS ${libsync_SRCS} creds/tokencredentials.cpp)
-else()
-    set (libsync_SRCS ${libsync_SRCS} creds/httpcredentials.cpp)
+if(WIN32)
+    list(APPEND libsync_SRCS platform_win.cpp)
+elseif(UNIX)
+    if (APPLE)
+        list(APPEND libsync_SRCS platform_mac.mm platform_mac_deprecated.mm)
+    else()
+        list(APPEND libsync_SRCS platform_unix.cpp)
+    endif()
 endif()
 
+set(libsync_SRCS ${libsync_SRCS} creds/httpcredentials.cpp)
+
 # These headers are installed for libowncloudsync to be used by 3rd party apps
-set(owncloudsync_HEADERS
-    account.h
-    syncengine.h
-    configfile.h
-    networkjobs.h
-    progressdispatcher.h
-    syncfileitem.h
-    syncresult.h
+INSTALL(
+    FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/owncloudlib.h
+        logger.h
+        accessmanager.h
+    DESTINATION ${KDE_INSTALL_INCLUDEDIR}/${APPLICATION_SHORTNAME}/libsync
 )
-
-set(creds_HEADERS
-    creds/abstractcredentials.h
-    creds/httpcredentials.h
-)
-
-IF (NOT APPLE)
-    INSTALL(
-        FILES ${owncloudsync_HEADERS}
-        DESTINATION ${INCLUDE_INSTALL_DIR}/${synclib_NAME}/mirall
-    )
-    INSTALL(
-        FILES ${creds_HEADERS}
-        DESTINATION ${INCLUDE_INSTALL_DIR}/${synclib_NAME}/creds
-    )
-ENDIF(NOT APPLE)
 
 add_library(libsync SHARED ${libsync_SRCS})
-target_link_libraries(libsync PUBLIC
-    csync
-    Qt5::Core Qt5::Network
+set_target_properties(libsync PROPERTIES EXPORT_NAME SyncCore)
+
+target_link_libraries(libsync
+    PUBLIC
+        csync
+        owncloudResources
+        Qt::Core
+        Qt::Network
+        Qt::Widgets
+        Qt::QuickControls2
+
+    PRIVATE
+        Qt::Concurrent
+        ZLIB::ZLIB
+        Qt6Keychain::Qt6Keychain
 )
+
+apply_common_target_settings(libsync)
+ecm_add_qml_module(libsync
+        URI org.ownCloud.libsync
+        VERSION 1.0
+        NAMESPACE OCC
+        GENERATE_PLUGIN_SOURCE
+)
+
+ecm_finalize_qml_module(libsync DESTINATION ${KDE_INSTALL_QMLDIR})
+
+set_source_files_properties(configfile.cpp
+    PROPERTIES
+        COMPILE_DEFINITIONS EXCLUDE_FILE_NAME="${EXCLUDE_FILE_NAME}"
+)
+
+target_link_libraries(libsync PUBLIC $<BUILD_INTERFACE:OpenAPI::LibreGraphAPI>)
+add_subdirectory(graphapi)
 
 if ( APPLE )
     target_link_libraries(libsync PUBLIC
          /System/Library/Frameworks/CoreServices.framework
          /System/Library/Frameworks/Foundation.framework
          /System/Library/Frameworks/AppKit.framework
+         /System/Library/Frameworks/IOKit.framework
     )
-endif()
-
-if (NOT TOKEN_AUTH_ONLY)
-    find_package(Qt5 REQUIRED COMPONENTS Widgets)
-    target_link_libraries(libsync PUBLIC Qt5::Widgets qt5keychain)
 endif()
 
 if(Inotify_FOUND)
     target_include_directories(libsync PRIVATE ${Inotify_INCLUDE_DIRS})
-    target_link_libraries(libsync PUBLIC ${Inotify_LIBRARIES} )
+    target_link_libraries(libsync PUBLIC ${Inotify_LIBRARIES})
+endif()
+
+if(NO_MSG_HANDLER)
+    target_compile_definitions(libsync PRIVATE -DNO_MSG_HANDLER=1)
 endif()
 
 GENERATE_EXPORT_HEADER(libsync
@@ -108,11 +138,20 @@ GENERATE_EXPORT_HEADER(libsync
 )
 
 set_target_properties(libsync PROPERTIES
-        OUTPUT_NAME "${synclib_NAME}"
+        OUTPUT_NAME "ownCloudLibSync"
         VERSION ${MIRALL_VERSION}
         SOVERSION ${MIRALL_SOVERSION}
 )
-install(TARGETS libsync ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+
+if(WITH_CRASHREPORTER)
+    set_source_files_properties(platform.cpp PROPERTIES COMPILE_DEFINITIONS CRASHREPORTER_EXECUTABLE="${CRASHREPORTER_EXECUTABLE}")
+    target_link_libraries(libsync PRIVATE CrashReporterQt::Handler)
+
+    if(UNIX AND NOT MAC)
+        find_package(Threads REQUIRED)
+        target_link_libraries(libsync PUBLIC Threads::Threads)
+    endif()
+endif()
 
 
-add_subdirectory(vfs)
+install(TARGETS libsync EXPORT ${APPLICATION_SHORTNAME}Config ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

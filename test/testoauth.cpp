@@ -13,18 +13,21 @@
 #include "theme.h"
 #include "common/asserts.h"
 
+using namespace std::chrono_literals;
 using namespace OCC;
 
 class DesktopServiceHook : public QObject
 {
     Q_OBJECT
-signals:
+Q_SIGNALS:
     void hooked(const QUrl &);
+
 public:
-    DesktopServiceHook() { QDesktopServices::setUrlHandler("oauthtest", this, "hooked"); }
+    DesktopServiceHook() { QDesktopServices::setUrlHandler(QStringLiteral("oauthtest"), this, "hooked"); }
+    ~DesktopServiceHook() { QDesktopServices::unsetUrlHandler(QStringLiteral("oauthtest")); }
 };
 
-static const QUrl sOAuthTestServer("oauthtest://someserver/owncloud");
+static const QUrl sOAuthTestServer(QStringLiteral("oauthtest://someserver/owncloud"));
 
 
 class FakePostReply : public QNetworkReply
@@ -43,27 +46,35 @@ public:
         setOperation(op);
         open(QIODevice::ReadOnly);
         payload->open(QIODevice::ReadOnly);
-        QMetaObject::invokeMethod(this, "respond", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &FakePostReply::respond, Qt::QueuedConnection);
     }
 
     Q_INVOKABLE virtual void respond() {
         if (aborted) {
-            setError(OperationCanceledError, "Operation Canceled");
-            emit metaDataChanged();
-            emit finished();
+            setError(OperationCanceledError, QStringLiteral("Operation Canceled"));
+            Q_EMIT metaDataChanged();
+            checkedFinished();
             return;
         }
         setHeader(QNetworkRequest::ContentLengthHeader, payload->size());
         setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
-        emit metaDataChanged();
+        Q_EMIT metaDataChanged();
         if (bytesAvailable())
-            emit readyRead();
-        emit finished();
+            Q_EMIT readyRead();
+        checkedFinished();
     }
 
     void abort() override {
         aborted = true;
     }
+
+    void checkedFinished() {
+        if (!isFinished()) {
+            setFinished(true);
+            Q_EMIT finished();
+        }
+    }
+
     qint64 bytesAvailable() const override {
         if (aborted)
             return 0;
@@ -82,7 +93,7 @@ public:
     using FakePostReply::FakePostReply;
     void respond() override {
         // override of FakePostReply::respond, will call the real one with a delay.
-        QTimer::singleShot(100, this, [this] { this->FakePostReply::respond(); });
+        QTimer::singleShot(100ms, this, [this] { this->FakePostReply::respond(); });
     }
 };
 
@@ -91,11 +102,16 @@ class OAuthTestCase : public QObject
 {
     Q_OBJECT
     DesktopServiceHook desktopServiceHook;
+
+protected:
+    QString _expectedClientId = Theme::instance()->oauthClientId();
+
 public:
     enum State { StartState,
         StatusPhpState,
         BrowserOpened,
         TokenAsked,
+        UserInfoFetched,
         CustomState } state = StartState;
     Q_ENUM(State);
 
@@ -105,37 +121,54 @@ public:
     bool gotAuthOk = false;
     virtual bool done() const { return replyToBrowserOk && gotAuthOk; }
 
-    FakeQNAM *fakeQnam = nullptr;
+    FakeAM *fakeAm = nullptr;
     QNetworkAccessManager realQNAM;
     QPointer<QNetworkReply> browserReply = nullptr;
-    QString code = generateEtag();
+    QString code = QString::fromUtf8(generateEtag());
     OCC::AccountPtr account;
 
-    QScopedPointer<OAuth> oauth;
+    std::unique_ptr<AccountBasedOAuth> oauth;
 
-    virtual void test() {
-        fakeQnam = new FakeQNAM({});
-        account = OCC::Account::create();
+    virtual std::unique_ptr<AccountBasedOAuth> prepareOauth()
+    {
+        fakeAm = new FakeAM({}, nullptr);
+        account = Account::create(QUuid::createUuid());
         account->setUrl(sOAuthTestServer);
-        account->setCredentials(new FakeCredentials{fakeQnam});
-        fakeQnam->setParent(this);
-        fakeQnam->setOverride([this](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) {
-            if (req.url().path().endsWith(".well-known/openid-configuration")) {
+        // the account seizes ownership over the qnam in account->setCredentials(...) by keeping a shared pointer on it
+        // therefore, we should never call fakeAm->setThis(...)
+        account->setCredentials(new FakeCredentials { fakeAm });
+        fakeAm->setOverride([this](QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) {
+            if (req.url().path().endsWith(QLatin1String(".well-known/openid-configuration"))) {
                 return this->wellKnownReply(op, req);
-            } else if (req.url().path().endsWith("status.php")) {
+            } else if (req.url().path().endsWith(QLatin1String("status.php"))) {
                 return this->statusPhpReply(op, req);
+            } else if (req.url().path().endsWith(QLatin1String("ocs/v2.php/cloud/user")) && req.url().query() == QLatin1String("format=json")) {
+                return this->userInfoReply(op, req);
+            } else if (req.url().path().endsWith(QLatin1String("clients-registrations"))) {
+                return this->clientRegistrationReply(op, req);
             }
             OC_ASSERT(device);
             OC_ASSERT(device && device->bytesAvailable() > 0); // OAuth2 always sends around POST data.
-            return this->tokenReply(op, req);
+            return this->tokenReply(op, req, device);
         });
 
-        QObject::connect(&desktopServiceHook, &DesktopServiceHook::hooked,
-                         this, &OAuthTestCase::openBrowserHook);
+        QObject::connect(&desktopServiceHook, &DesktopServiceHook::hooked, this, &OAuthTestCase::openBrowserHook);
 
-        oauth.reset(new OAuth(account.data(), nullptr));
-        QObject::connect(oauth.data(), &OAuth::result, this, &OAuthTestCase::oauthResult);
+        auto out = std::make_unique<AccountBasedOAuth>(account);
+        QObject::connect(out.get(), &OAuth::result, this, &OAuthTestCase::oauthResult);
+        return out;
+    }
+
+    virtual void test()
+    {
+        oauth = prepareOauth();
         oauth->startAuthentication();
+
+        QSignalSpy spy(oauth.get(), &OCC::OAuth::authorisationLinkChanged);
+        if (spy.wait()) {
+            oauth->openBrowser();
+        }
+
         QTRY_VERIFY(done());
     }
 
@@ -146,7 +179,7 @@ public:
         QVERIFY(url.toString().startsWith(sOAuthTestServer.toString()));
         QUrlQuery query(url);
         QCOMPARE(query.queryItemValue(QStringLiteral("response_type")), QLatin1String("code"));
-        QCOMPARE(query.queryItemValue(QStringLiteral("client_id")), Theme::instance()->oauthClientId());
+        QCOMPARE(query.queryItemValue(QStringLiteral("client_id")), _expectedClientId);
         QUrl redirectUri(query.queryItemValue(QStringLiteral("redirect_uri")));
         QCOMPARE(redirectUri.host(), localHost);
         redirectUri.setQuery(QStringLiteral("code=%1&state=%2").arg(code, query.queryItemValue(QStringLiteral("state"))));
@@ -154,30 +187,33 @@ public:
     }
 
     virtual QNetworkReply *createBrowserReply(const QNetworkRequest &request) {
-        browserReply = realQNAM.get(request);
+        auto r = request;
+        // don't follow the redirect to owncloud://success
+        r.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+        browserReply = realQNAM.get(r);
         QObject::connect(browserReply, &QNetworkReply::finished, this, &OAuthTestCase::browserReplyFinished);
         return browserReply;
     }
 
     virtual void browserReplyFinished() {
         QCOMPARE(sender(), browserReply.data());
-        QCOMPARE(state, TokenAsked);
+        QCOMPARE(state, UserInfoFetched);
         browserReply->deleteLater();
         QCOMPARE(QNetworkReply::NoError, browserReply->error());
         QCOMPARE(browserReply->rawHeader("Location"), QByteArray("owncloud://success"));
         replyToBrowserOk = true;
     }
 
-    virtual QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req)
+    virtual QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req, [[maybe_unused]] QIODevice *device)
     {
         OC_ASSERT(state == BrowserOpened);
         state = TokenAsked;
         OC_ASSERT(op == QNetworkAccessManager::PostOperation);
         OC_ASSERT(req.url().toString().startsWith(sOAuthTestServer.toString()));
-        OC_ASSERT(req.url().path() == sOAuthTestServer.path() + "/index.php/apps/oauth2/api/v1/token");
-        std::unique_ptr<QBuffer> payload(new QBuffer());
+        OC_ASSERT(req.url().path() == sOAuthTestServer.path() + QStringLiteral("/index.php/apps/oauth2/api/v1/token"));
+        auto payload = std::make_unique<QBuffer>();
         payload->setData(tokenReplyPayload());
-        return new FakePostReply(op, req, std::move(payload), fakeQnam);
+        return new FakePostReply(op, req, std::move(payload), fakeAm);
     }
 
     virtual QNetworkReply *statusPhpReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req)
@@ -186,48 +222,73 @@ public:
         state = StatusPhpState;
         OC_ASSERT(op == QNetworkAccessManager::GetOperation);
         OC_ASSERT(req.url().toString().startsWith(sOAuthTestServer.toString()));
-        OC_ASSERT(req.url().path() == sOAuthTestServer.path() + "/status.php");
-        std::unique_ptr<QBuffer> payload(new QBuffer());
+        OC_ASSERT(req.url().path() == sOAuthTestServer.path() + QStringLiteral("/status.php"));
+        auto payload = std::make_unique<QBuffer>();
         payload->setData(statusPhpPayload());
-        return new FakePostReply(op, req, std::move(payload), fakeQnam);
+        return new FakePostReply(op, req, std::move(payload), fakeAm);
+    }
+
+    virtual QNetworkReply *userInfoReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req)
+    {
+        OC_ASSERT(state == TokenAsked);
+        state = UserInfoFetched;
+        OC_ASSERT(op == QNetworkAccessManager::GetOperation);
+        OC_ASSERT(req.url().toString().startsWith(sOAuthTestServer.toString()));
+        OC_ASSERT(req.url().path() == sOAuthTestServer.path() + QStringLiteral("/ocs/v2.php/cloud/user"));
+        OC_ASSERT(req.url().query() == QStringLiteral("format=json"));
+        auto payload = std::make_unique<QBuffer>();
+        payload->setData(userInfoPayload());
+        return new FakePostReply(op, req, std::move(payload), fakeAm);
     }
 
     virtual QNetworkReply *wellKnownReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req)
     {
-        return new FakeErrorReply(op, req, fakeQnam, 404);
+        return new FakeErrorReply(op, req, fakeAm, 404);
+    }
+
+    virtual QNetworkReply *clientRegistrationReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req)
+    {
+        return new FakeErrorReply(op, req, fakeAm, 404, {});
     }
 
     virtual QByteArray tokenReplyPayload() const {
         // the dummy server provides the user admin
-        QJsonDocument jsondata(QJsonObject{
-                { "access_token", "123" },
-                { "refresh_token" , "456" },
-                { "message_url",  "owncloud://success"},
-                { "user_id", "admin" },
-                { "token_type", "Bearer" }
-        });
+        QJsonDocument jsondata(QJsonObject{{QStringLiteral("access_token"), QStringLiteral("123")}, {QStringLiteral("refresh_token"), QStringLiteral("456")},
+            {QStringLiteral("message_url"), QStringLiteral("owncloud://success")}, {QStringLiteral("user_id"), QStringLiteral("admin")},
+            {QStringLiteral("token_type"), QStringLiteral("Bearer")}});
         return jsondata.toJson();
     }
 
     virtual QByteArray statusPhpPayload() const
     {
-        QJsonDocument jsondata(QJsonObject {
-            { "installed", true },
-            { "maintenance", false },
-            { "needsDbUpgrade", false },
-            { "version", "10.5.0.10" },
-            { "versionstring", "10.5.0" },
-            { "edition", "Enterprise" },
-            { "productname", "ownCloud" } });
+        QJsonDocument jsondata(
+            QJsonObject{{QStringLiteral("installed"), true}, {QStringLiteral("maintenance"), false}, {QStringLiteral("needsDbUpgrade"), false},
+                {QStringLiteral("version"), QStringLiteral("10.5.0.10")}, {QStringLiteral("versionstring"), QStringLiteral("10.5.0")},
+                {QStringLiteral("edition"), QStringLiteral("Enterprise")}, {QStringLiteral("productname"), QStringLiteral("ownCloud")}});
         return jsondata.toJson();
     }
 
-    virtual void oauthResult(OAuth::Result result, const QString &user, const QString &token , const QString &refreshToken) {
-        QCOMPARE(state, TokenAsked);
+    virtual QByteArray userInfoPayload() const
+    {
+        // the dummy server provides the user admin
+        // we don't provide "meta" at the moment, since it is not used
+        QJsonDocument jsonData(QJsonObject{{QStringLiteral("ocs"),
+            QJsonObject{{QStringLiteral("data"),
+                QJsonObject{
+                    {QStringLiteral("display-name"), QStringLiteral("Admin")},
+                    {QStringLiteral("id"), QStringLiteral("admin")},
+                    {QStringLiteral("email"), QStringLiteral("admin@admin.admin")},
+
+                }}}}});
+        return jsonData.toJson();
+    }
+
+    virtual void oauthResult(OAuth::Result result, const QString &token, const QString &refreshToken)
+    {
         QCOMPARE(result, OAuth::LoggedIn);
-        QCOMPARE(user, QString("admin"));
-        QCOMPARE(token, QString("123"));
-        QCOMPARE(refreshToken, QString("456"));
+        QCOMPARE(state, UserInfoFetched);
+        QCOMPARE(token, QStringLiteral("123"));
+        QCOMPARE(refreshToken, QStringLiteral("456"));
         gotAuthOk = true;
     }
 };
@@ -236,7 +297,7 @@ class TestOAuth: public QObject
 {
     Q_OBJECT
 
-private slots:
+private Q_SLOTS:
     void testBasic()
     {
         OAuthTestCase test;
@@ -249,13 +310,9 @@ private slots:
         struct Test : OAuthTestCase {
             QByteArray tokenReplyPayload() const override {
                 // the dummy server provides the user admin
-                QJsonDocument jsondata(QJsonObject{
-                    { "access_token", "123" },
-                    { "refresh_token" , "456" },
-                    { "message_url",  "owncloud://success"},
-                    { "user_id", "wrong_user" },
-                    { "token_type", "Bearer" }
-                });
+                QJsonDocument jsondata(QJsonObject{{QStringLiteral("access_token"), QStringLiteral("123")},
+                    {QStringLiteral("refresh_token"), QStringLiteral("456")}, {QStringLiteral("message_url"), QStringLiteral("owncloud://success")},
+                    {QStringLiteral("user_id"), QStringLiteral("wrong_user")}, {QStringLiteral("token_type"), QStringLiteral("Bearer")}});
                 return jsondata.toJson();
             }
 
@@ -278,21 +335,18 @@ private slots:
     void testCloseBrowserDontCrash()
     {
         struct Test : OAuthTestCase {
-            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest & req) override
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req, [[maybe_unused]] QIODevice *device) override
             {
                 OC_ASSERT(browserReply);
                 // simulate the fact that the browser is closing the connection
                 browserReply->abort();
-                // don't process network events, as it messes up the execution order and
-                // causes an Qt internal crash
-                QCoreApplication::processEvents(QEventLoop::ExcludeSocketNotifiers);
 
                 OC_ASSERT(state == BrowserOpened);
                 state = TokenAsked;
 
-                std::unique_ptr<QBuffer> payload(new QBuffer);
+                auto payload = std::make_unique<QBuffer>();
                 payload->setData(tokenReplyPayload());
-                return new SlowFakePostReply(op, req, std::move(payload), fakeQnam);
+                return new SlowFakePostReply(op, req, std::move(payload), fakeAm);
             }
 
             void browserReplyFinished() override
@@ -324,13 +378,13 @@ private slots:
                     };
                     for (const auto &x : payloads) {
                         auto socket = new QTcpSocket(this);
-                        socket->connectToHost("localhost", port);
+                        socket->connectToHost(QStringLiteral("localhost"), port);
                         QVERIFY(socket->waitForConnected());
                         socket->write(x);
                     }
 
                     // Do the actual request a bit later
-                    QTimer::singleShot(100, this, [this, request] {
+                    QTimer::singleShot(100ms, this, [this, request] {
                         QCOMPARE(state, CustomState);
                         state = BrowserOpened;
                         this->OAuthTestCase::createBrowserReply(request);
@@ -339,17 +393,18 @@ private slots:
                return nullptr;
             }
 
-            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req) override
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req, QIODevice *device) override
             {
                 if (state == CustomState)
                     return new FakeErrorReply{op, req, this, 500};
-                return OAuthTestCase::tokenReply(op, req);
+                return OAuthTestCase::tokenReply(op, req, device);
             }
 
-            void oauthResult(OAuth::Result result, const QString &user, const QString &token ,
-                             const QString &refreshToken) override {
-                if (state != CustomState)
-                    return OAuthTestCase::oauthResult(result, user, token, refreshToken);
+            void oauthResult(OAuth::Result result, const QString &token, const QString &refreshToken) override
+            {
+                if (state != CustomState) {
+                    return OAuthTestCase::oauthResult(result, token, refreshToken);
+                }
                 QCOMPARE(result, OAuth::Error);
             }
         } test;
@@ -360,34 +415,35 @@ private slots:
         struct Test : OAuthTestCase {
             Test()
             {
-                localHost = QLatin1String("127.0.0.1");
+                localHost = QStringLiteral("127.0.0.1");
             }
 
             QNetworkReply * wellKnownReply(QNetworkAccessManager::Operation op, const QNetworkRequest & req) override {
                 OC_ASSERT(op == QNetworkAccessManager::GetOperation);
                 QJsonDocument jsondata(QJsonObject{
-                    { "authorization_endpoint", QJsonValue(
-                            "oauthtest://openidserver" + sOAuthTestServer.path() + "/index.php/apps/oauth2/authorize") },
-                    { "token_endpoint" , "oauthtest://openidserver/token_endpoint" }
+                    {QStringLiteral("authorization_endpoint"),
+                        QJsonValue(QStringLiteral("oauthtest://openidserver") + sOAuthTestServer.path() + QStringLiteral("/index.php/apps/oauth2/authorize"))},
+                    {QStringLiteral("token_endpoint"), QStringLiteral("oauthtest://openidserver/token_endpoint")},
+                    {QStringLiteral("token_endpoint_auth_methods_supported"), QJsonArray{QStringLiteral("client_secret_post")}},
                 });
-                return new FakePayloadReply(op, req, jsondata.toJson(), fakeQnam);
+                return new FakePayloadReply(op, req, jsondata.toJson(), fakeAm);
             }
 
             void openBrowserHook(const QUrl & url) override {
-                OC_ASSERT(url.host() == "openidserver");
+                OC_ASSERT(url.host() == QStringLiteral("openidserver"));
                 QUrl url2 = url;
                 url2.setHost(sOAuthTestServer.host());
                 OAuthTestCase::openBrowserHook(url2);
             }
 
-            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest & request) override
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *device) override
             {
                 OC_ASSERT(browserReply);
-                OC_ASSERT(request.url().toString().startsWith("oauthtest://openidserver/token_endpoint"));
+                OC_ASSERT(request.url().toString().startsWith(QStringLiteral("oauthtest://openidserver/token_endpoint")));
                 auto req = request;
-                req.setUrl(request.url().toString().replace("oauthtest://openidserver/token_endpoint",
-                        sOAuthTestServer.toString() + "/index.php/apps/oauth2/api/v1/token"));
-                return OAuthTestCase::tokenReply(op, req);
+                req.setUrl(QUrl(request.url().toString().replace(QLatin1String("oauthtest://openidserver/token_endpoint"),
+                    sOAuthTestServer.toString() + QStringLiteral("/index.php/apps/oauth2/api/v1/token"))));
+                return OAuthTestCase::tokenReply(op, req, device);
             }
         } test;
         test.test();
@@ -398,24 +454,24 @@ private slots:
     {
         struct Test : OAuthTestCase
         {
-            QScopedValueRollback<int> rollback;
+            QScopedValueRollback<std::chrono::seconds> rollback;
 
             Test()
-                : rollback(AbstractNetworkJob::httpTimeout, 1)
+                : rollback(AbstractNetworkJob::httpTimeout, 1s)
             {
-                localHost = QLatin1String("127.0.0.1");
+                localHost = QStringLiteral("127.0.0.1");
             }
 
             QNetworkReply *statusPhpReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req) override
             {
                 OC_ASSERT(op == QNetworkAccessManager::GetOperation);
-                return new FakeHangingReply(op, req, fakeQnam);
+                return new FakeHangingReply(op, req, fakeAm);
             }
 
-            void oauthResult(OAuth::Result result, const QString &user, const QString &token, const QString &refreshToken) override
+            void oauthResult(OAuth::Result result, const QString &token, const QString &refreshToken) override
             {
-                Q_UNUSED(user);
                 Q_UNUSED(token);
+                Q_UNUSED(refreshToken);
 
                 QCOMPARE(state, StartState);
                 QCOMPARE(result, OAuth::Error);
@@ -425,8 +481,308 @@ private slots:
         } test;
         test.test();
     }
+
+    void testDynamicRegistrationFailFallback()
+    {
+        // similar to testWellKnown but the server announces dynamic client registration
+        // when this fails we fall back to the default client id and secret
+        struct Test : OAuthTestCase
+        {
+            Test()
+            {
+                localHost = QStringLiteral("127.0.0.1");
+            }
+
+            QNetworkReply *wellKnownReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req) override
+            {
+                OC_ASSERT(op == QNetworkAccessManager::GetOperation);
+                const QJsonDocument jsondata(QJsonObject{
+                    {QStringLiteral("authorization_endpoint"),
+                        QJsonValue(QStringLiteral("oauthtest://openidserver") + sOAuthTestServer.path() + QStringLiteral("/index.php/apps/oauth2/authorize"))},
+                    {QStringLiteral("token_endpoint"), QStringLiteral("oauthtest://openidserver/token_endpoint")},
+                    {QStringLiteral("registration_endpoint"), QStringLiteral("%1/clients-registrations").arg(localHost)},
+                    {QStringLiteral("token_endpoint_auth_methods_supported"), QJsonArray{QStringLiteral("client_secret_basic")}},
+                });
+                return new FakePayloadReply(op, req, jsondata.toJson(), fakeAm);
+            }
+
+            void openBrowserHook(const QUrl &url) override
+            {
+                OC_ASSERT(url.host() == QStringLiteral("openidserver"));
+                QUrl url2 = url;
+                url2.setHost(sOAuthTestServer.host());
+                OAuthTestCase::openBrowserHook(url2);
+            }
+
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *device) override
+            {
+                OC_ASSERT(browserReply);
+                OC_ASSERT(request.url().toString().startsWith(QStringLiteral("oauthtest://openidserver/token_endpoint")));
+                auto req = request;
+                qDebug() << request.url() << request.url().query();
+                req.setUrl(QUrl(request.url().toString().replace(QLatin1String("oauthtest://openidserver/token_endpoint"),
+                    sOAuthTestServer.toString() + QStringLiteral("/index.php/apps/oauth2/api/v1/token"))));
+                return OAuthTestCase::tokenReply(op, req, device);
+            }
+        } test;
+        test.test();
+    }
+
+    void testDynamicRegistrationFailFallback2()
+    {
+        // similar to testWellKnown but the server announces dynamic client registration
+        // when this fails we fall back to the default client id and secret
+        struct Test : OAuthTestCase
+        {
+            Test() { localHost = QStringLiteral("127.0.0.1"); }
+
+            QNetworkReply *wellKnownReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req) override
+            {
+                OC_ASSERT(op == QNetworkAccessManager::GetOperation);
+                const QJsonDocument jsondata(QJsonObject{
+                    {QStringLiteral("authorization_endpoint"),
+                        QJsonValue(QStringLiteral("oauthtest://openidserver") + sOAuthTestServer.path() + QStringLiteral("/index.php/apps/oauth2/authorize"))},
+                    {QStringLiteral("token_endpoint"), QStringLiteral("oauthtest://openidserver/token_endpoint")},
+                    {QStringLiteral("registration_endpoint"), QStringLiteral("%1/clients-registrations").arg(localHost)},
+                    {QStringLiteral("token_endpoint_auth_methods_supported"),
+                        QJsonArray{QStringLiteral("client_secret_basic"), QStringLiteral("client_secret_post")}},
+                });
+                return new FakePayloadReply(op, req, jsondata.toJson(), fakeAm);
+            }
+
+            void openBrowserHook(const QUrl &url) override
+            {
+                OC_ASSERT(url.host() == QStringLiteral("openidserver"));
+                QUrl url2 = url;
+                url2.setHost(sOAuthTestServer.host());
+                OAuthTestCase::openBrowserHook(url2);
+            }
+
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *device) override
+            {
+                OC_ASSERT(browserReply);
+                OC_ASSERT(request.url().toString().startsWith(QStringLiteral("oauthtest://openidserver/token_endpoint")));
+                auto req = request;
+                qDebug() << request.url() << request.url().query();
+                req.setUrl(QUrl(request.url().toString().replace(QLatin1String("oauthtest://openidserver/token_endpoint"),
+                    sOAuthTestServer.toString() + QStringLiteral("/index.php/apps/oauth2/api/v1/token"))));
+                return OAuthTestCase::tokenReply(op, req, device);
+            }
+
+            QNetworkReply *clientRegistrationReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request) override
+            {
+                return new FakePayloadReply(op, request, {}, fakeAm);
+            }
+
+        } test;
+        test.test();
+    }
+
+    void testDynamicRegistration()
+    {
+        // similar to testWellKnown but the server announces dynamic client registration
+        // this means that the client id and secret are provided by the server
+        struct Test : OAuthTestCase
+        {
+            Test()
+            {
+                localHost = QStringLiteral("127.0.0.1");
+                _expectedClientId = QStringLiteral("3e4ea0f3-59ea-434a-92f2-b0d3b54443e9");
+            }
+
+            QNetworkReply *wellKnownReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req) override
+            {
+                OC_ASSERT(op == QNetworkAccessManager::GetOperation);
+                const QJsonDocument jsondata(QJsonObject{
+                    {QStringLiteral("authorization_endpoint"),
+                        QJsonValue(QStringLiteral("oauthtest://openidserver") + sOAuthTestServer.path() + QStringLiteral("/index.php/apps/oauth2/authorize"))},
+                    {QStringLiteral("token_endpoint"), QStringLiteral("oauthtest://openidserver/token_endpoint")},
+                    {QStringLiteral("registration_endpoint"), QStringLiteral("%1/clients-registrations").arg(localHost)},
+                    {QStringLiteral("token_endpoint_auth_methods_supported"), QJsonArray{QStringLiteral("client_secret_basic")}},
+
+                });
+                return new FakePayloadReply(op, req, jsondata.toJson(), fakeAm);
+            }
+
+            void openBrowserHook(const QUrl &url) override
+            {
+                OC_ASSERT(url.host() == QStringLiteral("openidserver"));
+                QUrl url2 = url;
+                url2.setHost(sOAuthTestServer.host());
+                OAuthTestCase::openBrowserHook(url2);
+            }
+
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *device) override
+            {
+                OC_ASSERT(browserReply);
+                OC_ASSERT(request.url().toString().startsWith(QStringLiteral("oauthtest://openidserver/token_endpoint")));
+                auto req = request;
+                qDebug() << request.url() << request.url().query();
+                req.setUrl(QUrl(request.url().toString().replace(QStringLiteral("oauthtest://openidserver/token_endpoint"),
+                    sOAuthTestServer.toString() + QStringLiteral("/index.php/apps/oauth2/api/v1/token"))));
+                return OAuthTestCase::tokenReply(op, req, device);
+            }
+
+            QNetworkReply *clientRegistrationReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request) override
+            {
+                const QByteArray payload(QByteArrayLiteral("{\"redirect_uris\":[\"http://127.0.0.1\"],\"token_endpoint_auth_method\":\"client_secret_basic\",\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\",\"none\"],\"client_id\":\"3e4ea0f3-59ea-434a-92f2-b0d3b54443e9\",\"client_secret\":\"rmoEXFc1Z5tGTApxanBW7STlWODqRTYx\",\"client_name\":\"ownCloud 3.0.0.0\",\"scope\":\"web-origins address phone offline_access microprofile-jwt\",\"subject_type\":\"public\",\"request_uris\":[],\"tls_client_certificate_bound_access_tokens\":false,\"client_id_issued_at\":1663074650,\"client_secret_expires_at\":0,\"registration_client_uri\":\"https://someserver.de/auth/realms/ocis/clients-registrations/openid-connect/3e4ea0f3-59ea-434a-92f2-b0d3b54443e9\",\"registration_access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICIzYjQ2YWVkYi00Y2I3LTRiMGItODA5Ny1lNjRmOGQ5ZWY2YjQifQ.eyJleHAiOjAsImlhdCI6MTY2MzA3NDY1MCwianRpIjoiNTlkZWIzNTktNTBmZS00YTUyLWFmNTItZjFjNDg3ZTFlOWRmIiwiaXNzIjoiaHR0cHM6Ly9rZXljbG9hay5vd25jbG91ZC5jbG91ZHNwZWljaGVyLWJheWVybi5kZS9hdXRoL3JlYWxtcy9vY2lzIiwiYXVkIjoiaHR0cHM6Ly9rZXljbG9hay5vd25jbG91ZC5jbG91ZHNwZWljaGVyLWJheWVybi5kZS9hdXRoL3JlYWxtcy9vY2lzIiwidHlwIjoiUmVnaXN0cmF0aW9uQWNjZXNzVG9rZW4iLCJyZWdpc3RyYXRpb25fYXV0aCI6ImFub255bW91cyJ9.v1giSvpnKw1hTtBYZaqdp3JqnZ5mvCKYhQDKkT7x8Us\",\"backchannel_logout_session_required\":false,\"require_pushed_authorization_requests\":false}"));
+
+                auto *out = new FakePayloadReply(op, request, payload, fakeAm);
+                out->setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 201);
+                return out;
+            }
+
+        } test;
+        test.test();
+    }
+
+
+    void testDynamicTokenRefresh()
+    {
+        // simulate a token refresh with dynamic registration
+        struct Test : OAuthTestCase
+        {
+            QString _expectedClientSecret = QStringLiteral("rmoEXFc1Z5tGTApxanBW7STlWODqRTYx");
+            Test()
+            {
+                localHost = QStringLiteral("127.0.0.1");
+                _expectedClientId = QStringLiteral("3e4ea0f3-59ea-434a-92f2-b0d3b54443e9");
+            }
+
+            QNetworkReply *wellKnownReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req) override
+            {
+                OC_ASSERT(op == QNetworkAccessManager::GetOperation);
+                const QJsonDocument jsondata(QJsonObject{
+                    {QStringLiteral("authorization_endpoint"),
+                        QJsonValue(QStringLiteral("oauthtest://openidserver") + sOAuthTestServer.path() + QStringLiteral("/index.php/apps/oauth2/authorize"))},
+                    {QStringLiteral("token_endpoint"), QStringLiteral("oauthtest://openidserver/token_endpoint")},
+                    {QStringLiteral("registration_endpoint"), QStringLiteral("%1/clients-registrations").arg(localHost)},
+                    // this test explicitly check for the client secret in the post body
+                    {QStringLiteral("token_endpoint_auth_methods_supported"), QJsonArray{QStringLiteral("client_secret_post")}},
+                });
+                return new FakePayloadReply(op, req, jsondata.toJson(), fakeAm);
+            }
+
+            void openBrowserHook(const QUrl &) override { Q_UNREACHABLE(); }
+
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *device) override
+            {
+                OC_ASSERT(request.url().toString().startsWith(QStringLiteral("oauthtest://openidserver/token_endpoint")));
+                auto req = request;
+                const auto query = QUrlQuery(QString::fromUtf8(device->peek(device->size())));
+                OC_ASSERT(query.queryItemValue(QStringLiteral("refresh_token")) == QLatin1String("foo"));
+                OC_ASSERT(query.queryItemValue(QStringLiteral("client_id")) == _expectedClientId);
+                OC_ASSERT(query.queryItemValue(QStringLiteral("client_secret")) == _expectedClientSecret);
+
+                qDebug() << request.url() << request.url().query() << device->peek(device->size());
+                req.setUrl(QUrl(request.url().toString().replace(QStringLiteral("oauthtest://openidserver/token_endpoint"),
+                    sOAuthTestServer.toString() + QStringLiteral("/index.php/apps/oauth2/api/v1/token"))));
+
+                // OAuthTestCase::tokenReply expects BrowserOpened
+                state = BrowserOpened;
+
+                return OAuthTestCase::tokenReply(op, req, device);
+            }
+
+            QNetworkReply *clientRegistrationReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request) override
+            {
+                const QByteArray payload(QByteArrayLiteral("{\"redirect_uris\":[\"http://"
+                                                           "127.0.0.1\"],\"token_endpoint_auth_method\":\"client_secret_basic\",\"grant_types\":["
+                                                           "\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\",\"none\"],\"client_id\":\"")
+                    + _expectedClientId.toUtf8() + QByteArrayLiteral("\",\"client_secret\":\"") + _expectedClientSecret.toUtf8()
+                    + QByteArrayLiteral("\",\"client_name\":\"ownCloud 3.0.0.0\",\"scope\":\"web-origins address phone offline_access "
+                                        "microprofile-jwt\",\"subject_type\":\"public\",\"request_uris\":[],\"tls_client_certificate_bound_access_tokens\":"
+                                        "false,\"client_id_issued_at\":1663074650,\"client_secret_expires_at\":0,\"registration_client_uri\":\"https://"
+                                        "someserver.de/auth/realms/ocis/clients-registrations/openid-connect/"
+                                        "3e4ea0f3-59ea-434a-92f2-b0d3b54443e9\",\"registration_access_token\":"
+                                        "\"eyJhbGciOiJIUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICIzYjQ2YWVkYi00Y2I3LTRiMGItODA5Ny1lNjRmOGQ5ZWY2YjQifQ."
+                                        "eyJleHAiOjAsImlhdCI6MTY2MzA3NDY1MCwianRpIjoiNTlkZWIzNTktNTBmZS00YTUyLWFmNTItZjFjNDg3ZTFlOWRmIiwiaXNzIjoiaHR0cHM6Ly9rZX"
+                                        "ljbG9hay5vd25jbG91ZC5jbG91ZHNwZWljaGVyLWJheWVybi5kZS9hdXRoL3JlYWxtcy9vY2lzIiwiYXVkIjoiaHR0cHM6Ly9rZXljbG9hay5vd25jbG91"
+                                        "ZC5jbG91ZHNwZWljaGVyLWJheWVybi5kZS9hdXRoL3JlYWxtcy9vY2lzIiwidHlwIjoiUmVnaXN0cmF0aW9uQWNjZXNzVG9rZW4iLCJyZWdpc3RyYXRpb2"
+                                        "5fYXV0aCI6ImFub255bW91cyJ9.v1giSvpnKw1hTtBYZaqdp3JqnZ5mvCKYhQDKkT7x8Us\",\"backchannel_logout_session_required\":"
+                                        "false,\"require_pushed_authorization_requests\":false}"));
+
+                auto *out = new FakePayloadReply(op, request, payload, fakeAm);
+                out->setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 201);
+                return out;
+            }
+
+            virtual void test()
+            {
+                oauth = prepareOauth();
+                oauth->saveDynamicRegistrationDataForAccount(account, {});
+                QSignalSpy spy(oauth.get(), &OCC::AccountBasedOAuth::refreshFinished);
+                oauth->refreshAuthentication(QStringLiteral("foo"));
+
+                QVERIFY(spy.wait());
+            }
+
+        } test;
+        test.test();
+    }
+
+
+    void testDynamicTokenRefreshFailingRegistration()
+    {
+        // similar to testDynamicTokenRefresh but the dynamic registration fails and we fall back to the defaul
+        // client id and secret
+        struct Test : OAuthTestCase
+        {
+            Test() { localHost = QStringLiteral("127.0.0.1"); }
+
+            QNetworkReply *wellKnownReply(QNetworkAccessManager::Operation op, const QNetworkRequest &req) override
+            {
+                OC_ASSERT(op == QNetworkAccessManager::GetOperation);
+                const QJsonDocument jsondata(QJsonObject{
+                    {QStringLiteral("authorization_endpoint"),
+                        QJsonValue(QStringLiteral("oauthtest://openidserver") + sOAuthTestServer.path() + QStringLiteral("/index.php/apps/oauth2/authorize"))},
+                    {QStringLiteral("token_endpoint"), QStringLiteral("oauthtest://openidserver/token_endpoint")},
+                    {QStringLiteral("registration_endpoint"), QStringLiteral("%1/clients-registrations").arg(localHost)},
+                    // this test explicitly check for the client secret in the post body
+                    {QStringLiteral("token_endpoint_auth_methods_supported"), QJsonArray{QStringLiteral("client_secret_post")}},
+                });
+                return new FakePayloadReply(op, req, jsondata.toJson(), fakeAm);
+            }
+
+            void openBrowserHook(const QUrl &) override { Q_UNREACHABLE(); }
+
+            QNetworkReply *tokenReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request, QIODevice *device) override
+            {
+                OC_ASSERT(request.url().toString().startsWith(QStringLiteral("oauthtest://openidserver/token_endpoint")));
+                auto req = request;
+                const auto query = QUrlQuery(QString::fromUtf8(device->peek(device->size())));
+                OC_ASSERT(query.queryItemValue(QStringLiteral("refresh_token")) == QLatin1String("foo"));
+                OC_ASSERT(query.queryItemValue(QStringLiteral("client_id")) == _expectedClientId);
+                OC_ASSERT(query.queryItemValue(QStringLiteral("client_secret")) == Theme::instance()->oauthClientSecret());
+                req.setUrl(QUrl(request.url().toString().replace(QStringLiteral("oauthtest://openidserver/token_endpoint"),
+                    sOAuthTestServer.toString() + QStringLiteral("/index.php/apps/oauth2/api/v1/token"))));
+
+                // OAuthTestCase::tokenReply expects BrowserOpened
+                state = BrowserOpened;
+
+                return OAuthTestCase::tokenReply(op, req, device);
+            }
+
+            QNetworkReply *clientRegistrationReply(QNetworkAccessManager::Operation op, const QNetworkRequest &request) override
+            {
+                return new FakePayloadReply(op, request, {}, fakeAm);
+            }
+
+            virtual void test()
+            {
+                oauth = prepareOauth();
+                oauth->saveDynamicRegistrationDataForAccount(account, {});
+                QSignalSpy spy(oauth.get(), &OCC::AccountBasedOAuth::refreshFinished);
+                oauth->refreshAuthentication(QStringLiteral("foo"));
+
+                QVERIFY(spy.wait());
+            }
+
+        } test;
+        test.test();
+    }
 };
 
 
-QTEST_GUILESS_MAIN(TestOAuth)
+QTEST_MAIN(TestOAuth)
 #include "testoauth.moc"

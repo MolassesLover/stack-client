@@ -26,9 +26,10 @@
 #include "csync.h"
 
 #include <QObject>
+#include <QRegularExpression>
 #include <QSet>
 #include <QString>
-#include <QRegularExpression>
+#include <QVersionNumber>
 
 #include <functional>
 
@@ -65,8 +66,6 @@ class OCSYNC_EXPORT ExcludedFiles : public QObject
 {
     Q_OBJECT
 public:
-    typedef std::tuple<int, int, int> Version;
-
     ExcludedFiles();
     ~ExcludedFiles() override;
 
@@ -90,10 +89,7 @@ public:
      * @param filePath     the absolute path to the file
      * @param basePath     folder path from which to apply exclude rules, ends with a /
      */
-    bool isExcluded(
-        const QString &filePath,
-        const QString &basePath,
-        bool excludeHidden) const;
+    bool isExcluded(QStringView filePath, QStringView basePath, bool excludeHidden) const;
 
     /**
      * Checks whether a remote file or directory should be excluded.
@@ -101,8 +97,7 @@ public:
      * @param filePath     the absolute path to the file
      * @param basePath     folder path from which to apply exclude rules, ends with a /
      */
-    bool isExcludedRemote(const QString &filePath,
-        const QString &basePath, bool excludeHidden, ItemType type) const;
+    bool isExcludedRemote(QStringView filePath, QStringView basePath, bool excludeHidden, ItemType type) const;
 
     /**
      * Adds an exclude pattern.
@@ -127,7 +122,7 @@ public:
     /**
      * Sets the client version, only used for testing.
      */
-    void setClientVersion(Version version);
+    void setClientVersion(const QVersionNumber &version);
 
     /**
      * @brief Check if the given path should be excluded in a traversal situation.
@@ -144,9 +139,9 @@ public:
      * Note that this only matches patterns. It does not check whether the file
      * or directory pointed to is hidden (or whether it even exists).
      */
-    CSYNC_EXCLUDE_TYPE traversalPatternMatch(const QStringRef &path, ItemType filetype) const;
+    CSYNC_EXCLUDE_TYPE traversalPatternMatch(QStringView path, ItemType filetype) const;
 
-public slots:
+public Q_SLOTS:
     /**
      * Reloads the exclude patterns from the registered paths.
      */
@@ -178,7 +173,7 @@ private:
      * Note that this only matches patterns. It does not check whether the file
      * or directory pointed to is hidden (or whether it even exists).
      */
-    CSYNC_EXCLUDE_TYPE fullPatternMatch(const QStringRef &path, ItemType filetype) const;
+    CSYNC_EXCLUDE_TYPE fullPatternMatch(QStringView path, ItemType filetype) const;
 
     /**
      * Generate optimized regular expressions for the exclude patterns.
@@ -245,7 +240,7 @@ private:
      * The client version. Used to evaluate version-dependent excludes,
      * see versionDirectiveKeepNextLine().
      */
-    Version _clientVersion;
+    QVersionNumber _clientVersion;
 
     friend class TestExcludedFiles;
 };

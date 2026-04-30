@@ -13,40 +13,34 @@
  * for more details.
  */
 
-#include "application.h"
-#include "account.h"
-#include "common/asserts.h"
 #include "creds/httpcredentialsgui.h"
+#include "account.h"
+#include "accountmodalwidget.h"
+#include "application.h"
+#include "common/asserts.h"
+#include "creds/qmlcredentials.h"
+#include "gui/accountsettings.h"
 #include "networkjobs.h"
 #include "settingsdialog.h"
-#include "theme.h"
 
-#include <QBuffer>
+#include <QClipboard>
 #include <QDesktopServices>
-#include <QInputDialog>
-#include <QLabel>
-#include <QMessageBox>
-#include <QNetworkReply>
 #include <QTimer>
 
-
-using namespace QKeychain;
 
 namespace OCC {
 
 Q_LOGGING_CATEGORY(lcHttpCredentialsGui, "sync.credentials.http.gui", QtInfoMsg)
 
-void HttpCredentialsGui::openBrowser()
+HttpCredentialsGui::HttpCredentialsGui(const QString &loginUser, const QString &password)
+    : HttpCredentials(DetermineAuthTypeJob::AuthType::Basic, loginUser, password)
 {
-    OC_ASSERT(isUsingOAuth());
-    if (isUsingOAuth()) {
-        if (_asyncAuth) {
-            _asyncAuth->openBrowser();
-        } else {
-            qCWarning(lcHttpCredentialsGui) << "There is no authentication job running, did the previous attempt fail?";
-            askFromUserAsync();
-        }
-    }
+}
+
+HttpCredentialsGui::HttpCredentialsGui(const QString &davUser, const QString &password, const QString &refreshToken)
+    : HttpCredentials(DetermineAuthTypeJob::AuthType::OAuth, davUser, password)
+{
+    _refreshToken = refreshToken;
 }
 
 void HttpCredentialsGui::askFromUser()
@@ -55,138 +49,131 @@ void HttpCredentialsGui::askFromUser()
     // which (indirectly, through HttpCredentials::invalidateToken) schedules
     // a cache wipe of the qnam. We can only execute a network job again once
     // the cache has been cleared, otherwise we'd interfere with the job.
-    QTimer::singleShot(100, this, &HttpCredentialsGui::askFromUserAsync);
+    QTimer::singleShot(0, this, [this] {
+        if (isUsingOAuth()) {
+            startOAuth();
+        } else {
+            // First, we will check what kind of auth we need.
+            auto job = new DetermineAuthTypeJob(_account->sharedFromThis(), this);
+            QObject::connect(job, &DetermineAuthTypeJob::authType, this, [this](DetermineAuthTypeJob::AuthType type) {
+                _authType = type;
+                if (type == DetermineAuthTypeJob::AuthType::OAuth) {
+                    startOAuth();
+                } else if (type == DetermineAuthTypeJob::AuthType::Basic) {
+                    showDialog();
+                } else {
+                    qCWarning(lcHttpCredentialsGui) << "Bad http auth type:" << type;
+                    Q_EMIT fetched();
+                }
+            });
+            job->start();
+        }
+    });
 }
 
-void HttpCredentialsGui::askFromUserAsync()
-{
-    const auto updateOAuth = [this] {
-        _asyncAuth.reset(new OAuth(_account, this));
-        connect(_asyncAuth.data(), &OAuth::result,
-            this, &HttpCredentialsGui::asyncAuthResult);
-        connect(_asyncAuth.data(), &OAuth::destroyed,
-            this, &HttpCredentialsGui::authorisationLinkChanged);
-        _asyncAuth->startAuthentication();
-        emit authorisationLinkChanged();
-    };
-    if (isUsingOAuth()) {
-        updateOAuth();
-    } else {
-        // First, we will check what kind of auth we need.
-        auto job = new DetermineAuthTypeJob(_account->sharedFromThis(), this);
-        QObject::connect(job, &DetermineAuthTypeJob::authType, this, [updateOAuth, this](DetermineAuthTypeJob::AuthType type) {
-            _authType = type;
-            if (type == DetermineAuthTypeJob::AuthType::OAuth) {
-                updateOAuth();
-            } else if (type == DetermineAuthTypeJob::AuthType::Basic) {
-                showDialog();
-            } else {
-                qCWarning(lcHttpCredentialsGui) << "Bad http auth type:" << type;
-                emit asked();
-            }
-        });
-        job->start();
-    }
-}
-
-void HttpCredentialsGui::asyncAuthResult(OAuth::Result r, const QString &user,
-    const QString &token, const QString &refreshToken)
+void HttpCredentialsGui::asyncAuthResult(OAuth::Result r, const QString &token, const QString &refreshToken)
 {
     _asyncAuth.reset();
     switch (r) {
     case OAuth::NotSupported:
+        if (_modalWidget) {
+            _modalWidget->deleteLater();
+            _modalWidget.clear();
+        }
+        // show basic auth dialog for historic reasons
         showDialog();
         return;
+    case OAuth::ErrorInsecureUrl:
+        // should not happen after the initial setup
+        Q_ASSERT(false);
+        [[fallthrough]];
     case OAuth::Error:
-        emit asked();
+        Q_EMIT oAuthErrorOccurred();
         return;
     case OAuth::LoggedIn:
-        qCInfo(lcHttpCredentialsGui) << "Logged in " << _account->davUrl();
-        break;
-    case OAuth::LoggedInAppPassword:
-        // We received an app password, so set type accordingly
+        qCDebug(lcHttpCredentialsGui) << "STACK: Forcing auth type back to Basic";
+
         _authType = DetermineAuthTypeJob::AuthType::Basic;
-        _user = user;
-        _refreshToken.clear();
-        qCInfo(lcHttpCredentialsGui) << "Setting auth type for " << _account->davUrl() << " to " << _authType;
+        _password = token;
+
+        Q_EMIT oAuthLoginAccepted();
         break;
     }
-
-    OC_ASSERT(_user == user); // ensured by _asyncAuth
 
     _password = token;
     _refreshToken = refreshToken;
     _ready = true;
     persist();
-    emit asked();
+    Q_EMIT fetched();
 }
 
 void HttpCredentialsGui::showDialog()
 {
-    QString msg = tr("Please enter %1 password:<br>"
-                     "<br>"
-                     "User: %2<br>"
-                     "Account: %3<br>")
-                      .arg(Utility::escape(Theme::instance()->appNameGUI()),
-                          Utility::escape(_user),
-                          Utility::escape(_account->displayName()));
-
-    QString reqTxt = requestAppPasswordText(_account);
-    if (!reqTxt.isEmpty()) {
-        msg += QLatin1String("<br>") + reqTxt + QLatin1String("<br>");
-    }
-    if (!_fetchErrorString.isEmpty()) {
-        msg += QLatin1String("<br>")
-            + tr("Reading from keychain failed with error: '%1'")
-                  .arg(Utility::escape(_fetchErrorString))
-            + QLatin1String("<br>");
+    if (_modalWidget) {
+        return;
     }
 
-    QInputDialog *dialog = new QInputDialog(ocApp()->gui()->settingsDialog());
-    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-    dialog->setWindowTitle(tr("Enter Password"));
-    dialog->setLabelText(msg);
-    dialog->setTextValue(_previousPassword);
-    dialog->setTextEchoMode(QLineEdit::Password);
-    if (QLabel *dialogLabel = dialog->findChild<QLabel *>()) {
-        dialogLabel->setOpenExternalLinks(true);
-        dialogLabel->setTextFormat(Qt::RichText);
-    }
-
-    connect(dialog, &QDialog::finished, this, [this, dialog](int result) {
-        if (result == QDialog::Accepted) {
-            _password = dialog->textValue();
-            _refreshToken.clear();
-            _ready = true;
-            persist();
-        } else {
-            Q_EMIT requestLogout();
-        }
-        emit asked();
+    auto basicCredentials = new QmlBasicCredentials(_account->url(), _account->davDisplayName(), this);
+    basicCredentials->setReadOnlyName(user());
+    _modalWidget = new AccountModalWidget(tr("Login required"), QUrl(QStringLiteral("qrc:/qt/qml/org/ownCloud/gui/qml/credentials/BasicAuthCredentials.qml")),
+        basicCredentials, ocApp()->gui()->settingsDialog());
+    connect(basicCredentials, &QmlBasicCredentials::logOutRequested, _modalWidget, [basicCredentials, this] {
+        Q_EMIT requestLogout();
+        Q_EMIT fetched();
+        _modalWidget->reject();
+        basicCredentials->deleteLater();
     });
-    dialog->open();
-    ownCloudGui::raiseDialog(dialog);
+    connect(basicCredentials, &QmlBasicCredentials::loginRequested, _modalWidget, [basicCredentials, this] {
+        _password = basicCredentials->password();
+        basicCredentials->deleteLater();
+        _refreshToken.clear();
+        _ready = true;
+        persist();
+
+        Q_EMIT fetched();
+        _modalWidget->accept();
+    });
+
+
+    ocApp()->gui()->settingsDialog()->accountSettings(_account)->addModalWidget(_modalWidget);
 }
 
-QString HttpCredentialsGui::requestAppPasswordText(const Account *account)
+void HttpCredentialsGui::startOAuth()
 {
-    int version = account->serverVersionInt();
-    QString path;
-
-    // Version may not be available before login on new servers!
-    if (!version || version >= Account::makeServerVersion(10, 0, 0)) {
-        path = QLatin1String("/index.php/settings/personal?sectionid=security#apppasswords");
-    } else if (version >= Account::makeServerVersion(9, 1, 0)) {
-        path = QLatin1String("/index.php/settings/personal?section=apppasswords");
-    } else {
-        // Older server than 9.1 does not have the feature to request App Password
-        return QString();
+    qCDebug(lcHttpCredentialsGui) << "showing modal dialog asking user to log in again via OAuth2";
+    if (_asyncAuth) {
+        return;
     }
+    if (!OC_ENSURE_NOT(_modalWidget)) {
+        _modalWidget->deleteLater();
+    }
+    _asyncAuth.reset(new AccountBasedOAuth(_account->sharedFromThis(), this));
+    connect(_asyncAuth.data(), &OAuth::result, this, &HttpCredentialsGui::asyncAuthResult);
 
-    auto baseUrl = account->url().toString();
-    if (baseUrl.endsWith('/'))
-        baseUrl.chop(1);
-    return tr("<a href=\"%1\">Click here</a> to request an app password from the web interface.")
-        .arg(baseUrl + path);
+    auto *oauthCredentials = new QmlOAuthCredentials(_asyncAuth.data(), _account->url(), _account->davDisplayName());
+    _modalWidget = new AccountModalWidget(tr("Login required"), QUrl(QStringLiteral("qrc:/qt/qml/org/ownCloud/gui/qml/credentials/OAuthCredentials.qml")),
+        oauthCredentials, ocApp()->gui()->settingsDialog());
+
+    connect(oauthCredentials, &QmlOAuthCredentials::logOutRequested, _modalWidget, [this] {
+        _modalWidget->reject();
+        _modalWidget.clear();
+        _asyncAuth.reset();
+        requestLogout();
+    });
+    connect(oauthCredentials, &QmlOAuthCredentials::requestRestart, this, [this] {
+        _modalWidget->reject();
+        _modalWidget.clear();
+        _asyncAuth.reset();
+        startOAuth();
+    });
+    connect(this, &HttpCredentialsGui::oAuthLoginAccepted, _modalWidget, &AccountModalWidget::accept);
+    connect(this, &HttpCredentialsGui::oAuthErrorOccurred, oauthCredentials, [this]() {
+        Q_ASSERT(!ready());
+        ownCloudGui::raise();
+    });
+
+    ocApp()->gui()->settingsDialog()->accountSettings(_account)->addModalWidget(_modalWidget);
+    _asyncAuth->startAuthentication();
 }
+
 } // namespace OCC

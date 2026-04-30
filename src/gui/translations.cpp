@@ -17,13 +17,9 @@
 
 #include "translations.h"
 
-#include "config.h"
-#include "theme.h"
-
 #include <QApplication>
-#include <QLoggingCategory>
-#include <QDir>
 #include <QDirIterator>
+#include <QLoggingCategory>
 #include <QStandardPaths>
 
 namespace OCC {
@@ -52,7 +48,7 @@ namespace Translations {
         QSet<QString> availableTranslations;
 
         // calculate a glob pattern which can be used in the iterator below to match only translations files
-        QString pattern = translationsFilePrefix() + "*" + translationsFileSuffix();
+        const QString pattern = translationsFilePrefix() + QLatin1Char('*') + translationsFileSuffix();
 
         QDirIterator it(Translations::translationsDirectoryPath(), QStringList() << pattern);
 

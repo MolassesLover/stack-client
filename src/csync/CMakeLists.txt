@@ -1,24 +1,7 @@
-add_definitions(-DQT_NO_CAST_TO_ASCII
-                -DQT_NO_CAST_FROM_ASCII
-                -DQT_NO_URL_CAST_FROM_STRING
-                -DQT_NO_CAST_FROM_BYTEARRAY)
-
 # global needed variables
-set(APPLICATION_NAME "ocsync")
-
-set(LIBRARY_VERSION ${MIRALL_VERSION})
-set(LIBRARY_SOVERSION "0")
-
-# add definitions
-option(MEM_NULL_TESTS "Enable NULL memory testing" OFF)
-
 
 include(ConfigureChecks.cmake)
 include(../common/common.cmake)
-
-if (MEM_NULL_TESTS)
-  add_definitions(-DCSYNC_MEM_NULL_TESTS)
-endif (MEM_NULL_TESTS)
 
 set(csync_SRCS
   csync.cpp
@@ -41,11 +24,26 @@ endif()
 configure_file(csync_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/csync_version.h)
 
 add_library(csync SHARED ${common_SOURCES} ${csync_SRCS})
+set_target_properties(csync PROPERTIES EXPORT_NAME CSync)
 
-target_include_directories(
-  csync
-  PUBLIC ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/std
+target_include_directories(csync
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/std
+    PUBLIC
+        # include root source dir in order to make src/common available to the targets
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src>
+        $<INSTALL_INTERFACE:include>
 )
+
+apply_common_target_settings(csync)
+
+if(NO_MSG_HANDLER)
+    target_compile_definitions(csync PUBLIC -DNO_MSG_HANDLER=1)
+endif()
+
+if(MINGWS)
+    target_compile_definitions(csync PUBLIC __USE_MINGW_ANSI_STDIO=1)
+endif()
 
 generate_export_header(csync
   EXPORT_MACRO_NAME OCSYNC_EXPORT
@@ -53,33 +51,45 @@ generate_export_header(csync
 )
 
 target_link_libraries(csync
-  ${CSYNC_REQUIRED_LIBRARIES}
-  SQLite::SQLite3
-  Qt5::Core Qt5::Concurrent
+    PUBLIC
+        Qt::Core
+    PRIVATE
+        Qt::Concurrent
+        SQLite::SQLite3
+        ZLIB::ZLIB
 )
-
-if(ZLIB_FOUND)
-  target_link_libraries(csync ZLIB::ZLIB)
-endif(ZLIB_FOUND)
-
 
 # For src/common/utility_mac.cpp
 if (APPLE)
     find_library(FOUNDATION_LIBRARY NAMES Foundation)
     find_library(CORESERVICES_LIBRARY NAMES CoreServices)
-    target_link_libraries(csync ${FOUNDATION_LIBRARY} ${CORESERVICES_LIBRARY})
+    target_link_libraries(csync
+        PRIVATE
+            ${FOUNDATION_LIBRARY} ${CORESERVICES_LIBRARY})
 endif()
 
 set_target_properties(
   csync
     PROPERTIES
       OUTPUT_NAME
-        "${APPLICATION_EXECUTABLE}_csync"
+        "ownCloudCsync"
       VERSION
-        ${LIBRARY_VERSION}
+        ${MIRALL_VERSION}
       SOVERSION
-        ${LIBRARY_SOVERSION}
+        "0"
 )
-INSTALL(TARGETS csync ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+
+INSTALL(
+    FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/ocsynclib.h
+        ../common/filesystembase.h
+        ../common/utility.h
+    DESTINATION
+        ${KDE_INSTALL_INCLUDEDIR}/${APPLICATION_SHORTNAME}/common
+)
+
+INSTALL(TARGETS csync EXPORT ${APPLICATION_SHORTNAME}Config ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 configure_file(config_csync.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/config_csync.h)
+
+configure_file(config.h.in ${CMAKE_CURRENT_BINARY_DIR}/config.h)

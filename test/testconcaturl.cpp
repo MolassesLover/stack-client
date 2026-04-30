@@ -23,15 +23,15 @@ static QueryItems make()
     return QueryItems();
 }
 
-static QueryItems make(QString key, QString value)
+static QueryItems make(const QString &key, const QString &value)
 {
     QueryItems q;
     q.append(qMakePair(key, value));
     return q;
 }
 
-static QueryItems make(QString key1, QString value1,
-                       QString key2, QString value2)
+static QueryItems make(const QString &key1, const QString &value1,
+    const QString &key2, const QString &value2)
 {
     QueryItems q;
     q.append(qMakePair(key1, value1));
@@ -42,19 +42,19 @@ static QueryItems make(QString key1, QString value1,
 class TestConcatUrl: public QObject
 {
     Q_OBJECT
-private slots:
+private Q_SLOTS:
     void testFolder()
     {
         QFETCH(QString, base);
         QFETCH(QString, concat);
         QFETCH(QueryItems, query);
         QFETCH(QString, expected);
-        QUrl baseUrl("http://example.com" + base);
+        QUrl baseUrl(QStringLiteral("http://example.com") + base);
         QUrlQuery urlQuery;
         urlQuery.setQueryItems(query);
         QUrl resultUrl = Utility::concatUrlPath(baseUrl, concat, urlQuery);
         QString result = QString::fromUtf8(resultUrl.toEncoded());
-        QString expectedFull = "http://example.com" + expected;
+        QString expectedFull = QStringLiteral("http://example.com") + expected;
         QCOMPARE(result, expectedFull);
     }
 
@@ -88,16 +88,16 @@ private slots:
 
         // Tests about query args
         QTest::newRow("query1")
-                << "/baa"
-                << "/foo"
-                << make("a=a", "b=b",
-                        "c", "d")
-                << "/baa/foo?a%3Da=b%3Db&c=d";
+            << "/baa"
+            << "/foo"
+            << make(QStringLiteral("a=a"), QStringLiteral("b=b"),
+                   QStringLiteral("c"), QStringLiteral("d"))
+            << "/baa/foo?a%3Da=b%3Db&c=d";
         QTest::newRow("query2")
-                << ""
-                << ""
-                << make("foo", "bar")
-                << "?foo=bar";
+            << ""
+            << ""
+            << make(QStringLiteral("foo"), QStringLiteral("bar"))
+            << "?foo=bar";
     }
 
 };

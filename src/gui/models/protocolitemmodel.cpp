@@ -69,9 +69,9 @@ QVariant ProtocolItemModel::data(const QModelIndex &index, int role) const
         case ProtocolItemRole::File:
             return Utility::fileNameForGuiUse(item.path());
         case ProtocolItemRole::Account:
-            return item.folder()->accountState()->account()->displayName();
+            return item.folder()->accountState()->account()->displayNameWithHost();
         case ProtocolItemRole::Status:
-            return SyncFileItem::statusEnumDisplayName(item.status());
+            return Utility::enumToDisplayName(item.status());
         case ProtocolItemRole::ColumnCount:
             Q_UNREACHABLE();
             break;
@@ -84,11 +84,12 @@ QVariant ProtocolItemModel::data(const QModelIndex &index, int role) const
                 || status == SyncFileItem::FatalError
                 || status == SyncFileItem::DetailError
                 || status == SyncFileItem::BlacklistedError) {
-                return Theme::instance()->syncStateIcon(SyncResult::Error);
+                return Resources::getCoreIcon(QStringLiteral("states/error"));
+                ;
             } else if (Progress::isWarningKind(status) || status == SyncFileItem::Excluded) {
-                return Theme::instance()->syncStateIcon(SyncResult::Problem);
+                return Resources::getCoreIcon(QStringLiteral("states/information"));
             } else {
-                return Theme::instance()->syncStateIcon(SyncResult::Success);
+                return Resources::getCoreIcon(QStringLiteral("states/ok"));
             }
         }
         break;
@@ -105,7 +106,7 @@ QVariant ProtocolItemModel::data(const QModelIndex &index, int role) const
         case ProtocolItemRole::File:
             return item.path();
         case ProtocolItemRole::Account:
-            return item.folder()->accountState()->account()->displayName();
+            return item.folder()->accountState()->account()->displayNameWithHost();
         case ProtocolItemRole::Status:
             return item.status();
         case ProtocolItemRole::ColumnCount:

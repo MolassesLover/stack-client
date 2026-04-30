@@ -1,11 +1,8 @@
-find_package(Qt5 5.12 COMPONENTS Core Network Xml Concurrent REQUIRED)
-get_target_property (QT_QMAKE_EXECUTABLE Qt5::qmake IMPORTED_LOCATION)
-message(STATUS "Using Qt ${Qt5Core_VERSION} (${QT_QMAKE_EXECUTABLE})")
-
-
-if(NOT TOKEN_AUTH_ONLY)
-    find_package(Qt5Keychain REQUIRED)
+if(WITH_CRASHREPORTER)
+    find_package(CrashReporterQt REQUIRED)
 endif()
+
+find_package(Qt6Keychain 0.13 REQUIRED)
 
 # TODO: Mingw64 7.3 might also need to be excluded here as it seems to not automatically link libssp
 if(NOT WIN32)
@@ -37,16 +34,26 @@ elseif(UNIX AND NOT APPLE)
   set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,relro -Wl,-z,now")
 endif()
 
+add_subdirectory(resources)
 add_subdirectory(csync)
 add_subdirectory(libsync)
-if (NOT BUILD_LIBRARIES_ONLY)
-    if (BUILD_GUI)
-        add_subdirectory(gui)
-    endif()
-    add_subdirectory(cmd)
+if (BUILD_GUI)
+    add_subdirectory(gui)
+endif()
+add_subdirectory(cmd)
 
-    if (WITH_CRASHREPORTER)
-        add_subdirectory(3rdparty/libcrashreporter-qt EXCLUDE_FROM_ALL)
-        add_subdirectory(crashreporter)
-    endif()
-endif(NOT BUILD_LIBRARIES_ONLY)
+if (WITH_CRASHREPORTER)
+    add_subdirectory(crashreporter)
+endif()
+
+add_subdirectory(plugins)
+
+install(EXPORT ${APPLICATION_SHORTNAME}Config DESTINATION "${KDE_INSTALL_CMAKEPACKAGEDIR}/${APPLICATION_SHORTNAME}" NAMESPACE ownCloud::)
+
+ecm_setup_version(PROJECT
+    VARIABLE_PREFIX ${APPLICATION_SHORTNAME}
+    PACKAGE_VERSION_FILE "${CMAKE_CURRENT_BINARY_DIR}/${APPLICATION_SHORTNAME}ConfigVersion.cmake"
+    SOVERSION ${MIRALL_SOVERSION}
+)
+
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${APPLICATION_SHORTNAME}ConfigVersion.cmake" DESTINATION "${KDE_INSTALL_CMAKEPACKAGEDIR}/${APPLICATION_SHORTNAME}")

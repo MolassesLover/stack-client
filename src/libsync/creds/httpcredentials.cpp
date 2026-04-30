@@ -13,36 +13,29 @@
  * for more details.
  */
 #include "creds/httpcredentials.h"
-#include "creds/httpcredentials_p.h"
 
-#include "account.h"
 #include "accessmanager.h"
+#include "account.h"
 #include "configfile.h"
-#include "theme.h"
-#include "syncengine.h"
-#include "oauth.h"
-#include "creds/credentialscommon.h"
 #include "creds/credentialmanager.h"
+#include "oauth.h"
+#include "syncengine.h"
 
 #include <QAuthenticator>
-#include <QBuffer>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
-#include <QMutex>
+#include <QNetworkInformation>
 #include <QNetworkReply>
-#include <QSettings>
-#include <QSslKey>
 
 #include <chrono>
 
 using namespace std::chrono_literals;
 
 Q_LOGGING_CATEGORY(lcHttpCredentials, "sync.credentials.http", QtInfoMsg)
-Q_LOGGING_CATEGORY(lcHttpLegacyCredentials, "sync.credentials.http.legacy", QtInfoMsg)
 
 namespace {
 constexpr int TokenRefreshMaxRetries = 3;
+constexpr std::chrono::seconds TokenRefreshDefaultTimeout = 30s;
 constexpr int CredentialVersion = 1;
 const char authenticationFailedC[] = "owncloud-authentication-failed";
 
@@ -96,11 +89,6 @@ protected:
                     QByteArray credHash = QByteArray(_cred->user().toUtf8() + ":" + _cred->_password.toUtf8()).toBase64();
                     req.setRawHeader("Authorization", "Basic " + credHash);
                 }
-            } else if (!request.url().password().isEmpty()) {
-                // Typically the requests to get or refresh the OAuth access token. The client
-                // credentials are put in the URL from the code making the request.
-                QByteArray credHash = request.url().userInfo().toUtf8().toBase64();
-                req.setRawHeader("Authorization", "Basic " + credHash);
             }
         }
         return AccessManager::createRequest(op, req, outgoingData);
@@ -116,7 +104,6 @@ HttpCredentials::HttpCredentials(DetermineAuthTypeJob::AuthType authType, const 
     : _user(user)
     , _password(password)
     , _ready(true)
-    , _retryOnKeyChainError(false)
     , _authType(authType)
 {
 }
@@ -143,14 +130,14 @@ void HttpCredentials::setAccount(Account *account)
     }
 }
 
-QNetworkAccessManager *HttpCredentials::createQNAM() const
+AccessManager *HttpCredentials::createAM() const
 {
-    AccessManager *qnam = new HttpCredentialsAccessManager(this);
+    AccessManager *am = new HttpCredentialsAccessManager(this);
 
-    connect(qnam, &QNetworkAccessManager::authenticationRequired,
+    connect(am, &QNetworkAccessManager::authenticationRequired,
         this, &HttpCredentials::slotAuthentication);
 
-    return qnam;
+    return am;
 }
 
 bool HttpCredentials::ready() const
@@ -160,7 +147,13 @@ bool HttpCredentials::ready() const
 
 QString HttpCredentials::fetchUser()
 {
-    _user = _account->credentialSetting(userC()).toString();
+    // it makes no sense to overwrite an existing username with a config file value
+    if (_user.isEmpty()) {
+        qCDebug(lcHttpCredentials) << "user not set, populating from settings";
+        _user = _account->credentialSetting(userC()).toString();
+    } else {
+        qCDebug(lcHttpCredentials) << "user already set, no need to fetch from settings";
+    }
     return _user;
 }
 
@@ -187,18 +180,15 @@ void HttpCredentials::fetchFromKeychain()
 
 void HttpCredentials::fetchFromKeychainHelper()
 {
-    Q_ASSERT(!_user.isEmpty());
-    const int version = _account->credentialSetting(CredentialVersionKey()).toInt();
-    if (version < CredentialVersion && !_credentialMigration) {
-        auto migration = new HttpLegacyCredentials(this);
-        _credentialMigration = migration;
-        migration->fetchFromKeychainHelper();
+    if (_user.isEmpty()) {
+        _password.clear();
+        _ready = false;
+        Q_EMIT fetched();
         return;
     }
-
     auto job = _account->credentialManager()->get(isUsingOAuth() ? refreshTokenKeyC() : passwordKeyC());
     connect(job, &CredentialJob::finished, this, [job, this] {
-        if (job->error() != QKeychain::NoError) {
+        auto handleError = [job, this] {
             qCWarning(lcHttpCredentials) << "Could not retrieve client password from keychain" << job->errorString();
 
             // we come here if the password is empty or any other keychain
@@ -208,7 +198,10 @@ void HttpCredentials::fetchFromKeychainHelper()
 
             _password.clear();
             _ready = false;
-            emit fetched();
+            Q_EMIT fetched();
+        };
+        if (job->error() != QKeychain::NoError) {
+            handleError();
             return;
         }
         const auto data = job->data().toString();
@@ -219,24 +212,46 @@ void HttpCredentials::fetchFromKeychainHelper()
             } else {
                 _password = data;
                 _ready = true;
-                emit fetched();
+                Q_EMIT fetched();
             }
+        } else {
+            handleError();
         }
     });
 }
 
 bool HttpCredentials::stillValid(QNetworkReply *reply)
 {
-    // The function is called in order to determine whether we need to ask the user for a password
-    // if we are using oaut we already started a refresh in slotAuthentication.
-    // If the refresh fails we will emit authenticationFailed ourself.
     if (isUsingOAuth()) {
+        // The function is called in order to determine whether we need to ask the user for a password
+        // if we are using OAuth, we already started a refresh in slotAuthentication, at least in theory, ensure the auth is started.
+        // If the refresh fails, we are going to Q_EMIT authenticationFailed ourselves
+        if (reply->error() == QNetworkReply::AuthenticationRequiredError) {
+            slotAuthentication(reply, nullptr);
+        }
         return true;
     }
     return ((reply->error() != QNetworkReply::AuthenticationRequiredError)
         // returned if user or password is incorrect
         && (reply->error() != QNetworkReply::OperationCanceledError
                || !reply->property(authenticationFailedC).toBool()));
+}
+
+void HttpCredentials::slotAuthentication(QNetworkReply *reply, QAuthenticator *authenticator)
+{
+    qCDebug(lcHttpCredentials) << Q_FUNC_INFO << reply;
+    if (!_ready)
+        return;
+    Q_UNUSED(authenticator)
+    // Because of issue #4326, we need to set the login and password manually at every requests
+    // Thus, if we reach this signal, those credentials were invalid and we terminate.
+    qCWarning(lcHttpCredentials) << "Stop request: Authentication failed for " << reply->url().toString() << reply->request().rawHeader("Original-Request-ID");
+    reply->setProperty(authenticationFailedC, true);
+
+    if (!_oAuthJob && isUsingOAuth()) {
+        qCInfo(lcHttpCredentials) << "Refreshing token";
+        refreshAccessToken();
+    }
 }
 
 bool HttpCredentials::refreshAccessToken()
@@ -248,73 +263,98 @@ bool HttpCredentials::refreshAccessTokenInternal(int tokenRefreshRetriesCount)
 {
     if (_refreshToken.isEmpty())
         return false;
-    if (_isRenewingOAuthToken) {
+    if (_oAuthJob) {
         return true;
     }
-    _isRenewingOAuthToken = true;
 
     // don't touch _ready or the account state will start a new authentication
     // _ready = false;
 
-    OAuth *oauth = new OAuth(_account, this);
-    connect(oauth, &OAuth::refreshError, this, [oauth, tokenRefreshRetriesCount, this](QNetworkReply::NetworkError error, const QString &) {
-        oauth->deleteLater();
+    // parent with nam to ensure we reset when the nam is reset
+    _oAuthJob = new AccountBasedOAuth(_account->sharedFromThis(), _account->accessManager());
+    connect(_oAuthJob, &AccountBasedOAuth::refreshError, this, [tokenRefreshRetriesCount, this](QNetworkReply::NetworkError error, const QString &) {
+        _oAuthJob->deleteLater();
+
+        auto networkUnavailable = []() {
+            if (auto qni = QNetworkInformation::instance()) {
+                if (qni->reachability() == QNetworkInformation::Reachability::Disconnected) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
         int nextTry = tokenRefreshRetriesCount + 1;
         std::chrono::seconds timeout = {};
-        switch (error) {
-        case QNetworkReply::ContentNotFoundError:
-            // 404: bigip f5?
-            timeout = 0s;
-            break;
-        case QNetworkReply::HostNotFoundError:
-            Q_FALLTHROUGH();
-        case QNetworkReply::TimeoutError:
-            Q_FALLTHROUGH();
-        case QNetworkReply::TemporaryNetworkFailureError:
+
+        if (networkUnavailable()) {
             nextTry = 0;
-            Q_FALLTHROUGH();
-        default:
-            timeout = 30s;
+            timeout = TokenRefreshDefaultTimeout;
+        } else {
+            switch (error) {
+            case QNetworkReply::ContentNotFoundError:
+                // 404: bigip f5?
+                timeout = 0s;
+                break;
+            case QNetworkReply::HostNotFoundError:
+                [[fallthrough]];
+            case QNetworkReply::TimeoutError:
+                [[fallthrough]];
+            // Qt reports OperationCanceledError if the request timed out
+            case QNetworkReply::OperationCanceledError:
+                [[fallthrough]];
+            case QNetworkReply::TemporaryNetworkFailureError:
+                [[fallthrough]];
+            // VPN not ready?
+            case QNetworkReply::ConnectionRefusedError:
+                nextTry = 0;
+                [[fallthrough]];
+            default:
+                timeout = TokenRefreshDefaultTimeout;
+            }
         }
+
         if (nextTry >= TokenRefreshMaxRetries) {
-            qCWarning(lcHttpCredentials) << "Too many failed refreshs" << nextTry << "-> log out";
+            qCWarning(lcHttpCredentials) << "Too many failed refreshes" << nextTry << "-> log out";
             forgetSensitiveData();
-            Q_EMIT _account->invalidCredentials();
+            Q_EMIT authenticationFailed();
+            Q_EMIT fetched();
             return;
         }
         QTimer::singleShot(timeout, this, [nextTry, this] {
-            _isRenewingOAuthToken = false;
             refreshAccessTokenInternal(nextTry);
         });
         Q_EMIT authenticationFailed();
     });
 
-    connect(oauth, &OAuth::refreshFinished, this, [this, oauth](const QString &accessToken, const QString &refreshToken){
-        oauth->deleteLater();
-        _isRenewingOAuthToken = false;
-        if (refreshToken.isEmpty()) {
-            // an error occured, log out
-            forgetSensitiveData();
-            Q_EMIT _account->invalidCredentials();
-            Q_EMIT authenticationFailed();
-            return;
-        }
+    connect(_oAuthJob, &AccountBasedOAuth::refreshFinished, this, [this](const QString &accessToken, const QString &refreshToken) {
+        _oAuthJob->deleteLater();
+        // if (refreshToken.isEmpty()) {
+        //     // an error occured, log out
+        //     forgetSensitiveData();
+        //     Q_EMIT authenticationFailed();
+        //     Q_EMIT fetched();
+        //     return;
+        // }
         _refreshToken = refreshToken;
-        if (!accessToken.isNull())
-        {
+        if (!accessToken.isNull()) {
             _ready = true;
             _password = accessToken;
             persist();
         }
-        emit fetched();
+        Q_EMIT fetched();
     });
-    oauth->refreshAuthentication(_refreshToken);
     Q_EMIT authenticationStarted();
+    _oAuthJob->refreshAuthentication(_refreshToken);
+
     return true;
 }
 
 void HttpCredentials::invalidateToken()
 {
+    qCWarning(lcHttpCredentials) << "Invalidating the credentials";
+
     if (!_password.isEmpty()) {
         _previousPassword = _password;
     }
@@ -339,7 +379,7 @@ void HttpCredentials::invalidateToken()
     // indirectly) from QNetworkAccessManagerPrivate::authenticationRequired, which itself
     // is a called from a BlockingQueuedConnection from the Qt HTTP thread. And clearing the
     // cache needs to synchronize again with the HTTP thread.
-    QTimer::singleShot(0, _account, &Account::clearQNAMCache);
+    QTimer::singleShot(0, _account, &Account::clearAMCache);
 }
 
 void HttpCredentials::forgetSensitiveData()
@@ -364,25 +404,13 @@ void HttpCredentials::persist()
 
     // write secrets to the keychain
     if (isUsingOAuth()) {
-        _account->credentialManager()->set(refreshTokenKeyC(), _refreshToken);
-    } else {
-        _account->credentialManager()->set(passwordKeyC(), _password);
+        // _refreshToken should only be empty when we are logged out...
+        if (!_refreshToken.isEmpty()) {
+            _account->credentialManager()->set(refreshTokenKeyC(), _refreshToken);
+        }
     }
-}
-
-void HttpCredentials::slotAuthentication(QNetworkReply *reply, QAuthenticator *authenticator)
-{
-    if (!_ready)
-        return;
-    Q_UNUSED(authenticator)
-    // Because of issue #4326, we need to set the login and password manually at every requests
-    // Thus, if we reach this signal, those credentials were invalid and we terminate.
-    qCWarning(lcHttpCredentials) << "Stop request: Authentication failed for " << reply->url().toString() << reply->request().rawHeader("Original-Request-ID");
-    reply->setProperty(authenticationFailedC, true);
-
-    if (!_isRenewingOAuthToken && isUsingOAuth()) {
-        qCInfo(lcHttpCredentials) << "Refreshing token";
-        refreshAccessToken();
+    if (!_password.isEmpty()) {
+        _account->credentialManager()->set(passwordKeyC(), _password);
     }
 }
 

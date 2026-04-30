@@ -15,6 +15,8 @@
 #ifndef UPDATER_H
 #define UPDATER_H
 
+#include "gui/owncloudguilib.h"
+
 #include <QLoggingCategory>
 #include <QObject>
 
@@ -25,33 +27,29 @@ namespace OCC {
 
 Q_DECLARE_LOGGING_CATEGORY(lcUpdater)
 
-class Updater : public QObject
+class OWNCLOUDGUI_EXPORT Updater : public QObject
 {
     Q_OBJECT
 public:
-    struct Helper
-    {
-        static qint64 stringVersionToInt(const QString &version);
-        static qint64 currentVersionToInt();
-        static qint64 versionToInt(qint64 major, qint64 minor, qint64 patch, qint64 build);
-    };
-
     static Updater *instance();
     static QUrl updateUrl();
 
     virtual void checkForUpdate() = 0;
     virtual void backgroundCheckForUpdate() = 0;
-    virtual bool handleStartup() = 0;
+    virtual void validateUpdate();
+
+    /***
+     * This function will just restart on most platforms
+    */
+    virtual void applyUpdateAndRestart();
 
 protected:
-    static QString clientVersion();
     Updater()
         : QObject(nullptr)
     {
     }
 
 private:
-    static QString getSystemInfo();
     static QUrlQuery getQueryParams();
     static Updater *create();
     static Updater *_instance;

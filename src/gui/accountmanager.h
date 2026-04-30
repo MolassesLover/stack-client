@@ -14,20 +14,32 @@
 
 #pragma once
 
+#include "gui/owncloudguilib.h"
+
 #include "account.h"
 #include "accountstate.h"
 
+#include <QtQmlIntegration/QtQmlIntegration>
+
+
+class QJSEngine;
+class QQmlEngine;
 namespace OCC {
 
 /**
    @brief The AccountManager class
    @ingroup gui
 */
-class AccountManager : public QObject
+class OWNCLOUDGUI_EXPORT AccountManager : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QList<AccountState *> accounts READ accountsRaw() NOTIFY accountsChanged)
+    QML_SINGLETON
+    QML_ELEMENT
 public:
     static AccountManager *instance();
+
+    static AccountManager *create(QQmlEngine *qmlEngine, QJSEngine *);
     ~AccountManager() override {}
 
     /**
@@ -47,7 +59,7 @@ public:
      * Add this account in the list of saved accounts.
      * Typically called from the wizard
      */
-    AccountState *addAccount(const AccountPtr &newAccount);
+    AccountStatePtr addAccount(const AccountPtr &newAccount);
 
     /**
      * remove all accounts
@@ -55,10 +67,9 @@ public:
     void shutdown();
 
     /**
-     * Return a map of all accounts.
-     * (this is a map of QSharedPointer for internal reasons, one should normally not keep a copy of them)
+     * Return a list of all accounts.
      */
-    const QMap<QUuid, AccountStatePtr> &accounts() { return _accounts; }
+    const QList<AccountStatePtr> accounts() const;
 
     /**
      * Return the account state pointer for an account identified by its display name
@@ -66,27 +77,21 @@ public:
     Q_DECL_DEPRECATED_X("Please use the uuid to specify the account") AccountStatePtr account(const QString &name);
 
     /**
-     * Return the account state pointer for an account identified by its display name
+     * Return the accountState state pointer for an accountState identified by its display name
      */
-    AccountStatePtr account(const QUuid uuid);
+    AccountStatePtr accountState(const QUuid uuid);
 
     /**
      * Delete the AccountState
      */
-    void deleteAccount(AccountState *account);
+    void deleteAccount(AccountStatePtr account);
 
 
     /**
      * Creates an account and sets up some basic handlers.
      * Does *not* add the account to the account manager just yet.
      */
-    static AccountPtr createAccount();
-
-    /**
-     * Returns the list of settings keys that can't be read because
-     * they are from the future.
-     */
-    static void backwardMigrationSettingsKeys(QStringList *deleteKeys, QStringList *ignoreKeys);
+    static AccountPtr createAccount(const QUuid &uuid);
 
     /**
      * Returns a sorted list of displayNames
@@ -94,6 +99,9 @@ public:
     QStringList accountNames() const;
 
 private:
+    // expose raw pointers to qml
+    QList<AccountState *> accountsRaw() const;
+
     // saving and loading Account to settings
     void saveAccountHelper(Account *account, QSettings &settings, bool saveCredentials = true);
     AccountPtr loadAccountHelper(QSettings &settings);
@@ -104,23 +112,24 @@ private:
     QString generateFreeAccountId() const;
 
     // Adds an account to the tracked list, emitting accountAdded()
-    void addAccountState(AccountState *accountState);
+    AccountStatePtr addAccountState(std::unique_ptr<AccountState> &&accountState);
 
-public slots:
+public Q_SLOTS:
     /// Saves account data, not including the credentials
-    void saveAccount(Account *a);
-
-    /// Saves account state data, not including the account
-    void saveAccountState(AccountState *a);
-
+    void saveAccount(Account *account, bool saveCredentials);
 
 Q_SIGNALS:
-    void accountAdded(AccountState *account);
-    void accountRemoved(const AccountStatePtr &s);
+    void accountAdded(AccountStatePtr account);
+    void accountRemoved(AccountStatePtr account);
+
+    // this signal is not formally connected anywhere, but it's used on the Q_PROPERTY declared for "accounts" above
+    // the accountManager::accounts prop is used as a model in AccountsBar.qml so the accounts are reevaluated in that gui
+    // any time the accountsChanged signal is emitted.
+    void accountsChanged();
 
 private:
     AccountManager() {}
-    QMap<QUuid, AccountStatePtr> _accounts;
+    QMap<QUuid, AccountState *> _accounts;
     /// Account ids from settings that weren't read
     QSet<QString> _additionalBlockedAccountIds;
 };

@@ -17,6 +17,7 @@
 #define MIRALL_CREDS_HTTP_CREDENTIALS_H
 
 #include "creds/abstractcredentials.h"
+#include "creds/oauth.h"
 #include "networkjobs.h"
 
 #include <QMap>
@@ -27,13 +28,8 @@
 class QNetworkReply;
 class QAuthenticator;
 
-namespace QKeychain {
-class Job;
-class WritePasswordJob;
-class ReadPasswordJob;
-}
-
 namespace OCC {
+class OAuth;
 
 /*
    The authentication system is this way because of Shibboleth.
@@ -50,7 +46,6 @@ class OWNCLOUDSYNC_EXPORT HttpCredentials : public AbstractCredentials
 {
     Q_OBJECT
     friend class HttpCredentialsAccessManager;
-    friend class HttpLegacyCredentials;
 
 public:
     /// Don't add credentials if this is set on a QNetworkRequest
@@ -59,7 +54,7 @@ public:
     explicit HttpCredentials(DetermineAuthTypeJob::AuthType authType, const QString &user, const QString &password);
 
     QString authType() const override;
-    QNetworkAccessManager *createQNAM() const override;
+    AccessManager *createAM() const override;
     bool ready() const override;
     void fetchFromKeychain() override;
     bool stillValid(QNetworkReply *reply) override;
@@ -68,9 +63,8 @@ public:
     void invalidateToken() override;
     void forgetSensitiveData() override;
     QString fetchUser();
-    virtual bool sslIsTrusted() { return false; }
 
-    /* If we still have a valid refresh token, try to refresh it assynchronously and emit fetched()
+    /* If we still have a valid refresh token, try to refresh it assynchronously and Q_EMIT fetched()
      * otherwise return false
      */
     bool refreshAccessToken();
@@ -83,9 +77,6 @@ public:
 protected:
     HttpCredentials() = default;
 
-    /// Wipes legacy keychain locations
-    void deleteOldKeychainEntries();
-
     void slotAuthentication(QNetworkReply *reply, QAuthenticator *authenticator);
     void fetchFromKeychainHelper();
 
@@ -96,15 +87,12 @@ protected:
 
     QString _fetchErrorString;
     bool _ready = false;
-    bool _isRenewingOAuthToken = false;
-    bool _retryOnKeyChainError = true; // true if we haven't done yet any reading from keychain
+    QPointer<AccountBasedOAuth> _oAuthJob;
 
     DetermineAuthTypeJob::AuthType _authType = DetermineAuthTypeJob::AuthType::Unknown;
 
 private:
     bool refreshAccessTokenInternal(int tokenRefreshRetriesCount);
-    // HttpLegacyCredentials is incompelte
-    QPointer<QObject> _credentialMigration;
 };
 
 

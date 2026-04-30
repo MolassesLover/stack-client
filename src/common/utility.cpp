@@ -16,141 +16,70 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
-#include "config.h"
 
-#include "common/utility.h"
+#include "common/asserts.h"
 #include "common/filesystembase.h"
-#include "version.h"
+#include "common/utility.h"
+#include "common/version.h"
 
 // Note:  This file must compile without QtGui
+#include <QCollator>
 #include <QCoreApplication>
-#include <QSettings>
-#include <QTextStream>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QUrl>
-#include <QProcess>
 #include <QObject>
-#include <QThread>
-#include <QDateTime>
-#include <QSysInfo>
+#include <QProcess>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
-#include <QCollator>
 #include <QSysInfo>
-
+#include <QTextStream>
+#include <QThread>
+#include <QTimeZone>
+#include <QUrl>
 
 #ifdef Q_OS_UNIX
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <unistd.h>
 #endif
-
-#include <math.h>
-#include <stdarg.h>
-#include <cstring>
-
-#if defined(Q_OS_WIN)
-#include "utility_win.cpp"
-#elif defined(Q_OS_MAC)
-#include "utility_mac.cpp"
-#else
-#include "utility_unix.cpp"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
 #endif
 
-using namespace std::chrono;
+#include <cstring>
+#include <math.h>
+#include <stdarg.h>
 
+using namespace std::chrono;
+namespace {
+auto RFC1123PatternC()
+{
+    return QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'");
+}
+}
 namespace OCC {
 
-Q_LOGGING_CATEGORY(lcUtility, "sync.utility", QtInfoMsg)
-
-bool Utility::writeRandomFile(const QString &fname, int size)
-{
-    int maxSize = 10 * 10 * 1024;
-    qsrand(QDateTime::currentMSecsSinceEpoch());
-
-    if (size == -1)
-        size = qrand() % maxSize;
-
-    QString randString;
-    for (int i = 0; i < size; i++) {
-        int r = qrand() % 128;
-        randString.append(QChar(r));
-    }
-
-    QFile file(fname);
-    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QTextStream out(&file);
-        out << randString;
-        // optional, as QFile destructor will already do it:
-        file.close();
-        return true;
-    }
-    return false;
-}
-
-QString Utility::formatFingerprint(const QByteArray &fmhash, bool colonSeparated)
-{
-    QByteArray hash;
-    int steps = fmhash.length() / 2;
-    for (int i = 0; i < steps; i++) {
-        hash.append(fmhash[i * 2]);
-        hash.append(fmhash[i * 2 + 1]);
-        hash.append(' ');
-    }
-
-    QString fp = QString::fromLatin1(hash.trimmed());
-    if (colonSeparated) {
-        fp.replace(QLatin1Char(' '), QLatin1Char(':'));
-    }
-
-    return fp;
-}
-
-void Utility::setupFavLink(const QString &folder)
-{
-    setupFavLink_private(folder);
-}
+Q_LOGGING_CATEGORY(lcUtility, "sync.utility", QtMsgType::QtInfoMsg)
 
 QString Utility::octetsToString(qint64 octets)
 {
-#define THE_FACTOR 1024
-    static const qint64 kb = THE_FACTOR;
-    static const qint64 mb = THE_FACTOR * kb;
-    static const qint64 gb = THE_FACTOR * mb;
+    OC_ASSERT(octets >= 0)
 
-    QString s;
-    qreal value = octets;
+    using namespace FileSystem::SizeLiterals;
 
-    // Whether we care about decimals: only for GB/MB and only
-    // if it's less than 10 units.
-    bool round = true;
-
-    // do not display terra byte with the current units, as when
-    // the MB, GB and KB units were made, there was no TB,
-    // see the JEDEC standard
-    // https://en.wikipedia.org/wiki/JEDEC_memory_standards
-    if (octets >= gb) {
-        s = QCoreApplication::translate("Utility", "%L1 GB");
-        value /= gb;
-        round = false;
-    } else if (octets >= mb) {
-        s = QCoreApplication::translate("Utility", "%L1 MB");
-        value /= mb;
-        round = false;
-    } else if (octets >= kb) {
-        s = QCoreApplication::translate("Utility", "%L1 KB");
-        value /= kb;
-    } else {
-        s = QCoreApplication::translate("Utility", "%L1 B");
+    // We do what macOS 10.8 and above do: 0 fraction digits for bytes and KB; 1 fraction digits for MB; 2 for GB and above.
+    // See also https://developer.apple.com/documentation/foundation/nsbytecountformatter/1417887-adaptive
+    int precision = 0;
+    if (quint64(octets) >= 1_GiB) {
+        precision = 2;
+    } else if (quint64(octets) >= 1_MiB) {
+        precision = 1;
     }
 
-    if (value > 9.95)
-        round = true;
-
-    if (round)
-        return s.arg(qRound(value));
-
-    return s.arg(value, 0, 'g', 2);
+    return QLocale().formattedDataSize(octets, precision, QLocale::DataSizeTraditionalFormat);
 }
 
 // Qtified version of get_platforms() in csync_owncloud.c
@@ -180,36 +109,11 @@ static QLatin1String platform()
 QByteArray Utility::userAgentString()
 {
     return QStringLiteral("Mozilla/5.0 (%1) mirall/%2 (%3, %4-%5 ClientArchitecture: %6 OsArchitecture: %7)")
-        .arg(platform(),
-            QStringLiteral(MIRALL_VERSION_STRING),
+        .arg(platform(), OCC::Version::displayString(),
             // accessing the theme to fetch the string is rather difficult
             // since this is only needed server-side to identify clients, the app name (as of 2.9, the short name) is good enough
-            qApp->applicationName(),
-            QSysInfo::productType(),
-            QSysInfo::kernelVersion(),
-            QSysInfo::buildCpuArchitecture(),
-            QSysInfo::currentCpuArchitecture())
+            qApp->applicationName(), QSysInfo::productType(), QSysInfo::kernelVersion(), QSysInfo::buildCpuArchitecture(), Utility::currentCpuArch())
         .toLatin1();
-}
-
-bool Utility::hasSystemLaunchOnStartup(const QString &appName)
-{
-#if defined(Q_OS_WIN)
-    return hasSystemLaunchOnStartup_private(appName);
-#else
-    Q_UNUSED(appName)
-    return false;
-#endif
-}
-
-bool Utility::hasLaunchOnStartup(const QString &appName)
-{
-    return hasLaunchOnStartup_private(appName);
-}
-
-void Utility::setLaunchOnStartup(const QString &appName, const QString &guiName, bool enable)
-{
-    setLaunchOnStartup_private(appName, guiName, enable);
 }
 
 qint64 Utility::freeDiskSpace(const QString &path)
@@ -227,7 +131,7 @@ qint64 Utility::freeDiskSpace(const QString &path)
 #elif defined(Q_OS_WIN)
     ULARGE_INTEGER freeBytes;
     freeBytes.QuadPart = 0L;
-    if (GetDiskFreeSpaceEx(reinterpret_cast<const wchar_t *>(FileSystem::longWinPath(path).utf16()), &freeBytes, NULL, NULL)) {
+    if (GetDiskFreeSpaceEx(reinterpret_cast<const wchar_t *>(FileSystem::longWinPath(path).utf16()), &freeBytes, nullptr, nullptr)) {
         return freeBytes.QuadPart;
     }
 #endif
@@ -237,7 +141,7 @@ qint64 Utility::freeDiskSpace(const QString &path)
 QString Utility::compactFormatDouble(double value, int prec, const QString &unit)
 {
     QLocale locale = QLocale::system();
-    QChar decPoint = locale.decimalPoint();
+    const QString decPoint = locale.decimalPoint();
     QString str = locale.toString(value, 'f', prec);
     while (str.endsWith(QLatin1Char('0')) || str.endsWith(decPoint)) {
         if (str.endsWith(decPoint)) {
@@ -254,16 +158,6 @@ QString Utility::compactFormatDouble(double value, int prec, const QString &unit
 QString Utility::escape(const QString &in)
 {
     return in.toHtmlEscaped();
-}
-
-void Utility::sleep(int sec)
-{
-    QThread::sleep(sec);
-}
-
-void Utility::usleep(int usec)
-{
-    QThread::usleep(usec);
 }
 
 // This can be overriden from the tests
@@ -305,46 +199,36 @@ qint64 Utility::qDateTimeToTime_t(const QDateTime &t)
 }
 
 namespace {
-    struct Period
+    constexpr struct
     {
-        const char *name;
-        quint64 msec;
-
-        QString description(quint64 value) const
-        {
-            return QCoreApplication::translate("Utility", name, nullptr, value);
-        }
-    };
-// QTBUG-3945 and issue #4855: QT_TRANSLATE_NOOP does not work with plural form because lupdate
-// limitation unless we fake more arguments
-// (it must be in the form ("context", "source", "comment", n)
-#undef QT_TRANSLATE_NOOP
-#define QT_TRANSLATE_NOOP(ctx, str, ...) str
-    Q_DECL_CONSTEXPR Period periods[] = {
-        { QT_TRANSLATE_NOOP("Utility", "%n year(s)", 0, _), 365 * 24 * 3600 * 1000LL },
-        { QT_TRANSLATE_NOOP("Utility", "%n month(s)", 0, _), 30 * 24 * 3600 * 1000LL },
-        { QT_TRANSLATE_NOOP("Utility", "%n day(s)", 0, _), 24 * 3600 * 1000LL },
-        { QT_TRANSLATE_NOOP("Utility", "%n hour(s)", 0, _), 3600 * 1000LL },
-        { QT_TRANSLATE_NOOP("Utility", "%n minute(s)", 0, _), 60 * 1000LL },
-        { QT_TRANSLATE_NOOP("Utility", "%n second(s)", 0, _), 1000LL },
-        { nullptr, 0 }
+        const char *const name;
+        const std::chrono::milliseconds msec;
+        QString description(int value) const { return QCoreApplication::translate("Utility", name, nullptr, value); }
+    } periods[] = {
+        {QT_TRANSLATE_N_NOOP("Utility", "%n year(s)"), 24h * 365},
+        {QT_TRANSLATE_N_NOOP("Utility", "%n month(s)"), 24h * 30},
+        {QT_TRANSLATE_N_NOOP("Utility", "%n day(s)"), 24h},
+        {QT_TRANSLATE_N_NOOP("Utility", "%n hour(s)"), 1h},
+        {QT_TRANSLATE_N_NOOP("Utility", "%n minute(s)"), 1min},
+        {QT_TRANSLATE_N_NOOP("Utility", "%n second(s)"), 1s},
+        {nullptr, {}},
     };
 } // anonymous namespace
 
-QString Utility::durationToDescriptiveString2(quint64 msecs)
+QString Utility::durationToDescriptiveString2(std::chrono::milliseconds msecs)
 {
     int p = 0;
     while (periods[p + 1].name && msecs < periods[p].msec) {
         p++;
     }
 
-    auto firstPart = periods[p].description(int(msecs / periods[p].msec));
+    const QString firstPart = periods[p].description(static_cast<int>(msecs / periods[p].msec));
 
     if (!periods[p + 1].name) {
         return firstPart;
     }
 
-    quint64 secondPartNum = qRound(double(msecs % periods[p].msec) / periods[p + 1].msec);
+    const quint64 secondPartNum = qRound(static_cast<double>(msecs.count() % periods[p].msec.count()) / periods[p + 1].msec.count());
 
     if (secondPartNum == 0) {
         return firstPart;
@@ -353,15 +237,13 @@ QString Utility::durationToDescriptiveString2(quint64 msecs)
     return QCoreApplication::translate("Utility", "%1 %2").arg(firstPart, periods[p + 1].description(secondPartNum));
 }
 
-QString Utility::durationToDescriptiveString1(quint64 msecs)
+QString Utility::durationToDescriptiveString1(std::chrono::milliseconds msecs)
 {
     int p = 0;
     while (periods[p + 1].name && msecs < periods[p].msec) {
         p++;
     }
-
-    quint64 amount = qRound(double(msecs) / periods[p].msec);
-    return periods[p].description(amount);
+    return periods[p].description(qRound(static_cast<double>(msecs.count()) / periods[p].msec.count()));
 }
 
 QString Utility::fileNameForGuiUse(const QString &fName)
@@ -373,33 +255,35 @@ QString Utility::fileNameForGuiUse(const QString &fName)
     return fName;
 }
 
-QByteArray Utility::normalizeEtag(QByteArray etag)
+QString Utility::normalizeEtag(QStringView etag)
 {
-    /* strip "XXXX-gzip" */
-    if(etag.startsWith('"') && etag.endsWith("-gzip\"")) {
-        etag.chop(6);
-        etag.remove(0, 1);
+    if (etag.isEmpty()) {
+        return {};
     }
-    /* strip trailing -gzip */
-    if(etag.endsWith("-gzip")) {
-        etag.chop(5);
+
+    const auto unQuote = [&] {
+        if (etag.startsWith(QLatin1Char('"')) && etag.endsWith(QLatin1Char('"'))) {
+            etag = etag.mid(1);
+            etag.chop(1);
+        }
+    };
+
+    // Weak E-Tags can appear when gzip compression is on, see #3946
+    if (etag.startsWith(QLatin1String("W/"))) {
+        etag = etag.mid(2);
+    }
+    /* strip normal quotes and quotes around "XXXX-gzip" */
+    unQuote();
+
+    // https://github.com/owncloud/client/issues/1195
+    const QLatin1String gzipSuffix("-gzip");
+    if (etag.endsWith(gzipSuffix)) {
+        etag.chop(gzipSuffix.size());
     }
     /* strip normal quotes */
-    if (etag.startsWith('"') && etag.endsWith('"')) {
-        etag.chop(1);
-        etag.remove(0, 1);
-    }
-    etag.squeeze();
-    return etag;
+    unQuote();
+    return etag.toString();
 }
-
-#ifndef TOKEN_AUTH_ONLY
-bool Utility::hasDarkSystray()
-{
-    return hasDarkSystray_private();
-}
-#endif
-
 
 QString Utility::platformName()
 {
@@ -412,123 +296,34 @@ void Utility::crash()
     *a = 1;
 }
 
-// read the output of the owncloud --version command from the owncloud
-// version that is on disk. This works for most versions of the client,
-// because clients that do not yet know the --version flag return the
-// version in the first line of the help output :-)
-//
-// This version only delivers output on linux, as Mac and Win get their
-// restarting from the installer.
-QByteArray Utility::versionOfInstalledBinary(const QString &command)
-{
-    QByteArray re;
-    if (isLinux()) {
-        QString binary(command);
-        if (binary.isEmpty()) {
-            binary = qApp->arguments()[0];
-        }
-        QStringList params;
-        params << QStringLiteral("--version");
-        QProcess process;
-        process.start(binary, params);
-        process.waitForFinished(); // sets current thread to sleep and waits for pingProcess end
-        re = process.readAllStandardOutput();
-        int newline = re.indexOf('\n');
-        if (newline > 0) {
-            re.truncate(newline);
-        }
-    }
-    return re;
-}
-
 QString Utility::timeAgoInWords(const QDateTime &dt, const QDateTime &from)
 {
-    QDateTime now = QDateTime::currentDateTimeUtc();
-
-    if (from.isValid()) {
-        now = from;
-    }
+    const QDateTime now = from.isValid() ? from : QDateTime::currentDateTimeUtc();
 
     if (dt.daysTo(now) > 0) {
-        int dtn = dt.daysTo(now);
-        return QObject::tr("%n day(s) ago", "", dtn);
-    } else {
-        qint64 secs = dt.secsTo(now);
-        if (secs < 0) {
-            return QObject::tr("in the future");
-        }
-        if (floor(secs / 3600.0) > 0) {
-            int hours = floor(secs / 3600.0);
-            return (QObject::tr("%n hour(s) ago", "", hours));
+        return QObject::tr("%n day(s) ago", "", dt.daysTo(now));
+    }
+
+    const qint64 secs = dt.secsTo(now);
+    if (secs < 0) {
+        return QObject::tr("in the future");
+    }
+
+    if (floor(secs / 3600.0) > 0) {
+        const int hours = floor(secs / 3600.0);
+        return (QObject::tr("%n hour(s) ago", "", hours));
+    }
+
+    const int minutes = qRound(secs / 60.0);
+    if (minutes == 0) {
+        if (secs < 5) {
+            return QObject::tr("now");
         } else {
-            int minutes = qRound(secs / 60.0);
-            if (minutes == 0) {
-                if (secs < 5) {
-                    return QObject::tr("now");
-                } else {
-                    return QObject::tr("Less than a minute ago");
-                }
-            }
-            return (QObject::tr("%n minute(s) ago", "", minutes));
+            return QObject::tr("less than a minute ago");
         }
     }
-    return QObject::tr("Some time ago");
-}
 
-/* --------------------------------------------------------------------------- */
-
-static const char STOPWATCH_END_TAG[] = "_STOPWATCH_END";
-
-void Utility::StopWatch::start()
-{
-    _startTime = QDateTime::currentDateTimeUtc();
-    _timer.start();
-}
-
-quint64 Utility::StopWatch::stop()
-{
-    addLapTime(QLatin1String(STOPWATCH_END_TAG));
-    quint64 duration = _timer.elapsed();
-    _timer.invalidate();
-    return duration;
-}
-
-void Utility::StopWatch::reset()
-{
-    _timer.invalidate();
-    _startTime.setMSecsSinceEpoch(0);
-    _lapTimes.clear();
-}
-
-quint64 Utility::StopWatch::addLapTime(const QString &lapName)
-{
-    if (!_timer.isValid()) {
-        start();
-    }
-    quint64 re = _timer.elapsed();
-    _lapTimes[lapName] = re;
-    return re;
-}
-
-QDateTime Utility::StopWatch::startTime() const
-{
-    return _startTime;
-}
-
-QDateTime Utility::StopWatch::timeOfLap(const QString &lapName) const
-{
-    quint64 t = durationOfLap(lapName);
-    if (t) {
-        QDateTime re(_startTime);
-        return re.addMSecs(t);
-    }
-
-    return QDateTime();
-}
-
-quint64 Utility::StopWatch::durationOfLap(const QString &lapName) const
-{
-    return _lapTimes.value(lapName, 0);
+    return (QObject::tr("%n minute(s) ago", "", minutes));
 }
 
 void Utility::sortFilenames(QStringList &fileNames)
@@ -537,6 +332,16 @@ void Utility::sortFilenames(QStringList &fileNames)
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::sort(fileNames.begin(), fileNames.end(), collator);
+}
+
+QString Utility::concatUrlPathItems(QStringList &&items, const QLatin1Char delimiter)
+{
+    for (QString &item : items) {
+        while (item.endsWith(QLatin1Char('/'))) {
+            item.chop(1);
+        }
+    }
+    return items.join(delimiter);
 }
 
 QUrl Utility::concatUrlPath(const QUrl &url, const QString &concatPath,
@@ -553,11 +358,26 @@ QUrl Utility::concatUrlPath(const QUrl &url, const QString &concatPath,
         }
         path += concatPath; // put the complete path together
     }
-
+    Q_ASSERT(!path.contains(QStringLiteral("//")));
+    Q_ASSERT(url.query().isEmpty());
     QUrl tmpUrl = url;
     tmpUrl.setPath(path);
     tmpUrl.setQuery(queryItems);
     return tmpUrl;
+}
+
+bool Utility::urlEqual(QUrl url1, QUrl url2)
+{
+    // ensure https://demo.owncloud.org/ matches https://demo.owncloud.org
+    // the empty path was the legacy formating before 2.9
+    if (url1.path().isEmpty()) {
+        url1.setPath(QStringLiteral("/"));
+    }
+    if (url2.path().isEmpty()) {
+        url2.setPath(QStringLiteral("/"));
+    }
+
+    return url1.matches(url2, QUrl::StripTrailingSlash | QUrl::NormalizePathSegments);
 }
 
 QString Utility::makeConflictFileName(
@@ -584,7 +404,7 @@ QString Utility::makeConflictFileName(
     return conflictFileName;
 }
 
-bool Utility::isConflictFile(const QStringRef &name)
+bool Utility::isConflictFile(QStringView name)
 {
     auto bname = name.mid(name.lastIndexOf(QLatin1Char('/')) + 1);
 
@@ -633,16 +453,59 @@ QString Utility::sanitizeForFileName(const QString &name)
     QString result;
     result.reserve(name.size());
     for (const auto &c : name) {
-        if (!invalid.contains(c)
-            && c.category() != QChar::Other_Control
-            && c.category() != QChar::Other_Format) {
+        if (!invalid.contains(c) && c.category() != QChar::Other_Control && c.category() != QChar::Other_Format) {
             result.append(c);
         }
     }
     return result;
 }
 
-QDebug &operator<<(QDebug &debug, nanoseconds in)
+QString Utility::appImageLocation()
+{
+#ifdef Q_OS_LINUX
+    Q_ASSERT(Utility::runningInAppImage());
+    static const auto value = qEnvironmentVariable("APPIMAGE");
+    return value;
+#else
+    Q_UNREACHABLE();
+#endif
+}
+
+bool Utility::runningInAppImage()
+{
+#ifdef Q_OS_LINUX
+    return qEnvironmentVariableIsSet("APPIMAGE");
+#else
+    return false;
+#endif
+}
+
+QDateTime Utility::parseRFC1123Date(const QString &date)
+{
+    if (!date.isEmpty()) {
+        auto out = QDateTime::fromString(date, RFC1123PatternC());
+        Q_ASSERT(out.isValid());
+        out.setTimeZone(QTimeZone::utc());
+        return out;
+    }
+    return {};
+}
+
+QString Utility::formatRFC1123Date(const QDateTime &date)
+{
+    return date.toUTC().toString(RFC1123PatternC());
+}
+
+#ifndef Q_OS_MAC
+QString Utility::currentCpuArch()
+{
+    return QSysInfo::currentCpuArchitecture();
+}
+#endif
+
+} // namespace OCC
+
+QDebug operator<<(QDebug debug, nanoseconds in)
 {
     QDebugStateSaver save(debug);
     debug.nospace();
@@ -650,11 +513,9 @@ QDebug &operator<<(QDebug &debug, nanoseconds in)
     const auto min = duration_cast<minutes>(in -= h);
     const auto s = duration_cast<seconds>(in -= min);
     const auto ms = duration_cast<milliseconds>(in -= s);
-    return debug << "std::chrono::duration("
+    return debug << "duration("
                  << h.count() << "h, "
                  << min.count() << "min, "
                  << s.count() << "s, "
                  << ms.count() << "ms)";
 }
-
-} // namespace OCC

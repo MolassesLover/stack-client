@@ -13,20 +13,16 @@
  */
 
 #include "logger.h"
-
-#include "config.h"
+#include "configfile.h"
+#include "theme.h"
 
 #include <QCoreApplication>
-#include <QDir>
-#include <QStringList>
+#include <QtConcurrent>
 #include <QtGlobal>
-#include <qmetaobject.h>
 
 #include <iostream>
 
-#ifdef ZLIB_FOUND
 #include <zlib.h>
-#endif
 
 #ifdef Q_OS_WIN
 #include <io.h> // for stdout
@@ -35,7 +31,9 @@
 #endif
 
 namespace {
-constexpr int CrashLogSize = 20;
+constexpr int crashLogSizeC = 20;
+constexpr int maxLogSizeC = 1024 * 1024 * 100; // 100 MiB
+constexpr int minLogsToKeepC = 5;
 
 #ifdef Q_OS_WIN
 bool isDebuggerPresent()
@@ -54,21 +52,22 @@ namespace OCC {
 Logger *Logger::instance()
 {
     static auto *log = [] {
-        auto log = new Logger;
+        auto _log = new Logger;
         qAddPostRoutine([] {
             Logger::instance()->close();
             delete Logger::instance();
         });
-        return log;
+        return _log;
     }();
     return log;
 }
 
 Logger::Logger(QObject *parent)
     : QObject(parent)
+    , _maxLogFiles(std::max(ConfigFile().automaticDeleteOldLogs(), minLogsToKeepC))
 {
     qSetMessagePattern(loggerPattern());
-    _crashLog.resize(CrashLogSize);
+    _crashLog.resize(crashLogSizeC);
 #ifndef NO_MSG_HANDLER
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &ctx, const QString &message) {
             Logger::instance()->doLog(type, ctx, message);
@@ -79,19 +78,19 @@ Logger::Logger(QObject *parent)
 Logger::~Logger()
 {
 #ifndef NO_MSG_HANDLER
-    qInstallMessageHandler(0);
+    qInstallMessageHandler(nullptr);
 #endif
 }
 
 QString Logger::loggerPattern()
 {
-    return QStringLiteral("%{time MM-dd hh:mm:ss:zzz} [ %{type} %{category} ]%{if-debug}\t[ %{function} ]%{endif}:\t%{message}");
+    return QStringLiteral("%{time yy-MM-dd hh:mm:ss:zzz} [ %{type} %{category} ]%{if-debug}\t[ %{function} ]%{endif}:\t%{message}");
 }
 
 bool Logger::isLoggingToFile() const
 {
     QMutexLocker lock(&_mutex);
-    return _logstream;
+    return !_logstream.isNull();
 }
 
 void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString &message)
@@ -99,7 +98,7 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString 
     const QString msg = qFormatLogMessage(type, ctx, message) + QLatin1Char('\n');
     {
         QMutexLocker lock(&_mutex);
-        _crashLogIndex = (_crashLogIndex + 1) % CrashLogSize;
+        _crashLogIndex = (_crashLogIndex + 1) % crashLogSizeC;
         _crashLog[_crashLogIndex] = msg;
         if (_logstream) {
             (*_logstream) << msg;
@@ -119,7 +118,33 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString 
             Utility::crash();
 #endif
         }
+        if (!_logDirectory.isEmpty()) {
+            if (_logFile.size() > maxLogSizeC) {
+                rotateLog();
+            }
+        }
     }
+}
+
+void Logger::open(const QString &name)
+{
+    bool openSucceeded = false;
+    if (name == QLatin1Char('-')) {
+        attacheToConsole();
+        setLogFlush(true);
+        openSucceeded = _logFile.open(stdout, QIODevice::WriteOnly);
+    } else {
+        _logFile.setFileName(name);
+        openSucceeded = _logFile.open(QIODevice::WriteOnly);
+    }
+
+    if (!openSucceeded) {
+        std::cerr << "Failed to open the log file" << std::endl;
+        return;
+    }
+    _logstream.reset(new QTextStream(&_logFile));
+    _logstream->setEncoding(QStringConverter::Utf8);
+    (*_logstream) << Theme::instance()->aboutVersions(Theme::VersionFormat::OneLiner) << " " << qApp->applicationName() << Qt::endl;
 }
 
 void Logger::close()
@@ -144,33 +169,18 @@ void Logger::setLogFile(const QString &name)
         return;
     }
 
-    bool openSucceeded = false;
-    if (name == QLatin1Char('-')) {
-        attacheToConsole();
-        setLogFlush(true);
-        openSucceeded = _logFile.open(stdout, QIODevice::WriteOnly);
-    } else {
-        _logFile.setFileName(name);
-        openSucceeded = _logFile.open(QIODevice::WriteOnly);
-    }
-
-    if (!openSucceeded) {
-        std::cerr << "Failed to open the log file" << std::endl;
-        return;
-    }
-
-    _logstream.reset(new QTextStream(&_logFile));
-    _logstream->setCodec("UTF-8");
+    open(name);
 }
 
-void Logger::setLogExpire(std::chrono::hours expire)
+void Logger::setMaxLogFiles(int i)
 {
-    _logExpire = expire;
+    _maxLogFiles = std::max(i, std::max(ConfigFile().automaticDeleteOldLogs(), minLogsToKeepC));
 }
 
 void Logger::setLogDir(const QString &dir)
 {
     _logDirectory = dir;
+    rotateLog();
 }
 
 void Logger::setLogFlush(bool flush)
@@ -191,7 +201,7 @@ void Logger::setLogDebug(bool debug)
 
 QString Logger::temporaryFolderLogDirPath() const
 {
-    return QDir::temp().filePath(QStringLiteral(APPLICATION_SHORTNAME "-logdir"));
+    return QDir::temp().absoluteFilePath(QStringLiteral("%1-logdir").arg(QCoreApplication::applicationName()));
 }
 
 void Logger::setupTemporaryFolderLogDir()
@@ -208,8 +218,6 @@ void Logger::disableTemporaryFolderLogDir()
 {
     if (!_temporaryFolderLogDir)
         return;
-
-    enterNextLogFile();
     setLogDir(QString());
     setLogDebug(false);
     setLogFile(QString());
@@ -232,19 +240,18 @@ void Logger::setLogRules(const QSet<QString> &rules)
 
 void Logger::dumpCrashLog()
 {
-    QFile logFile(QDir::tempPath() + QStringLiteral("/" APPLICATION_NAME "-crash.log"));
+    QFile logFile(QStringLiteral("%1/%2-crash.log").arg(QDir::tempPath(), qApp->applicationName()));
     if (logFile.open(QFile::WriteOnly)) {
         QTextStream out(&logFile);
-        out.setCodec("UTF-8");
-        for (int i = 1; i <= CrashLogSize; ++i) {
-            out << _crashLog[(_crashLogIndex + i) % CrashLogSize];
+        out.setEncoding(QStringConverter::Utf8);
+        for (int i = 1; i <= crashLogSizeC; ++i) {
+            out << _crashLog[(_crashLogIndex + i) % crashLogSizeC];
         }
     }
 }
 
 static bool compressLog(const QString &originalName, const QString &targetName)
 {
-#ifdef ZLIB_FOUND
     QFile original(originalName);
     if (!original.open(QIODevice::ReadOnly))
         return false;
@@ -263,12 +270,9 @@ static bool compressLog(const QString &originalName, const QString &targetName)
     }
     gzclose(compressed);
     return true;
-#else
-    return false;
-#endif
 }
 
-void Logger::enterNextLogFile()
+void Logger::rotateLog()
 {
     if (!_logDirectory.isEmpty()) {
 
@@ -278,44 +282,53 @@ void Logger::enterNextLogFile()
         }
 
         // Tentative new log name, will be adjusted if one like this already exists
-        QDateTime now = QDateTime::currentDateTime();
-        QString newLogName = now.toString(QStringLiteral("yyyyMMdd_HHmm")) + QStringLiteral("_owncloud.log");
+        const QString logName = dir.filePath(QStringLiteral("%1.log").arg(qApp->applicationName()));
+        QString previousLog;
 
-        // Expire old log files and deal with conflicts
-        const auto &files = dir.entryList(QStringList(QStringLiteral("*owncloud.log.*")),
-            QDir::Files, QDir::Name);
-        QRegExp rx(QStringLiteral(R"(.*owncloud\.log\.(\d+).*)"));
-        int maxNumber = -1;
-        for (const auto &s : files) {
-            if (_logExpire.count() > 0) {
-                std::chrono::seconds expireSeconds(_logExpire);
-                QFileInfo fileInfo(dir.absoluteFilePath(s));
-                if (fileInfo.lastModified().addSecs(expireSeconds.count()) < now) {
-                    dir.remove(s);
+        if (_logFile.isOpen()) {
+            _logFile.close();
+        }
+        // rename previous log file if size != 0
+        const auto info = QFileInfo(logName);
+        if (info.exists(logName) && info.size() != 0) {
+            previousLog =
+                dir.filePath(QStringLiteral("%1-%2.log").arg(qApp->applicationName(), info.birthTime().toString(QStringLiteral("MMdd_hh.mm.ss.zzz"))));
+            if (!QFile(logName).rename(previousLog)) {
+                std::cerr << "Failed to rename: " << qPrintable(logName) << " to " << qPrintable(previousLog) << std::endl;
+            }
+        }
+
+        const auto now = QDateTime::currentDateTime();
+        open(logName);
+        // set the creation time to now
+        _logFile.setFileTime(now, QFileDevice::FileTime::FileBirthTime);
+
+        std::ignore = QtConcurrent::run([now, previousLog, dir, maxLogFiles = _maxLogFiles] {
+            // Compress the previous log file.
+            if (!previousLog.isEmpty() && QFileInfo::exists(previousLog)) {
+                QString compressedName = QStringLiteral("%1.gz").arg(previousLog);
+                if (compressLog(previousLog, compressedName)) {
+                    QFile::remove(previousLog);
+                } else {
+                    QFile::remove(compressedName);
                 }
             }
-            if (s.startsWith(newLogName) && rx.exactMatch(s)) {
-                maxNumber = qMax(maxNumber, rx.cap(1).toInt());
-            }
-        }
-        newLogName.append(QLatin1Char('.') + QString::number(maxNumber + 1));
 
-        auto previousLog = _logFile.fileName();
-        setLogFile(dir.filePath(newLogName));
+            // Expire old log files and deal with conflicts
+            {
+                auto oldLogFiles = dir.entryList(QStringList(QStringLiteral("*%1-*.log.gz").arg(qApp->applicationName())), QDir::Files, QDir::Name);
 
-        // Compress the previous log file. On a restart this can be the most recent
-        // log file.
-        auto logToCompress = previousLog;
-        if (logToCompress.isEmpty() && files.size() > 0 && !files.last().endsWith(QLatin1String(".gz")))
-            logToCompress = dir.absoluteFilePath(files.last());
-        if (!logToCompress.isEmpty()) {
-            QString compressedName = logToCompress + QStringLiteral(".gz");
-            if (compressLog(logToCompress, compressedName)) {
-                QFile::remove(logToCompress);
-            } else {
-                QFile::remove(compressedName);
+                // keeping the last maxLogFiles files in total (need to subtract one from maxLogFiles to ensure the limit)
+                std::sort(oldLogFiles.begin(), oldLogFiles.end(), std::greater<QString>());
+                oldLogFiles.erase(oldLogFiles.begin(), oldLogFiles.begin() + std::min<qsizetype>(maxLogFiles - 1, oldLogFiles.size()));
+
+                for (const auto &s : oldLogFiles) {
+                    if (!QFile::remove(dir.absoluteFilePath(s))) {
+                        std::cerr << "warning: failed to remove old log file" << qPrintable(s) << std::endl;
+                    }
+                }
             }
-        }
+        });
     }
 }
 

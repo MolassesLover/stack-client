@@ -25,12 +25,13 @@
 #include <QHash>
 #include <functional>
 
-#include "common/utility.h"
+#include "common/checksumalgorithms.h"
 #include "common/ownsql.h"
-#include "common/preparedsqlquerymanager.h"
-#include "common/syncjournalfilerecord.h"
-#include "common/result.h"
 #include "common/pinstate.h"
+#include "common/preparedsqlquerymanager.h"
+#include "common/result.h"
+#include "common/syncjournalfilerecord.h"
+#include "common/utility.h"
 
 namespace OCC {
 class SyncJournalFileRecord;
@@ -52,8 +53,7 @@ public:
     static QString makeDbName(const QString &localPath,
         const QString &infix = QStringLiteral("journal"));
 
-    /// Migrate a csync_journal to the new path, if necessary. Returns false on error
-    static bool maybeMigrateDb(const QString &localPath, const QString &absoluteJournalPath);
+    static bool dbIsTooNewForClient(const QString &dbFilePath);
 
     // To verify that the record could be found check with SyncJournalFileRecord::isValid()
     bool getFileRecord(const QString &filename, SyncJournalFileRecord *rec) { return getFileRecord(filename.toUtf8(), rec); }
@@ -62,12 +62,13 @@ public:
     bool getFileRecordsByFileId(const QByteArray &fileId, const std::function<void(const SyncJournalFileRecord &)> &rowCallback);
     bool getFilesBelowPath(const QByteArray &path, const std::function<void(const SyncJournalFileRecord&)> &rowCallback);
     bool listFilesInPath(const QByteArray &path, const std::function<void(const SyncJournalFileRecord&)> &rowCallback);
+    const QVector<SyncJournalFileRecord> getFileRecordsWithDirtyPlaceholders() const;
     Result<void, QString> setFileRecord(const SyncJournalFileRecord &record);
 
     bool deleteFileRecord(const QString &filename, bool recursively = false);
     bool updateFileRecordChecksum(const QString &filename,
         const QByteArray &contentChecksum,
-        const QByteArray &contentChecksumType);
+        CheckSums::Algorithm contentChecksumType);
 
     /// Return value for hasHydratedOrDehydratedFiles()
     struct HasHydratedDehydrated
@@ -107,27 +108,28 @@ public:
     };
     struct UploadInfo
     {
-        UploadInfo()
-            : _chunk(0)
-            , _transferid(0)
-            , _size(0)
-            , _errorCount(0)
-            , _valid(false)
-        {
-        }
-        int _chunk;
-        uint _transferid;
-        qint64 _size;
-        qint64 _modtime;
-        int _errorCount;
-        bool _valid;
+        int _chunk = 0;
+        uint _transferid = 0;
+        qint64 _size = 0;
+        qint64 _modtime = 0;
+        int _errorCount = 0;
+        bool _valid = false;
         QByteArray _contentChecksum;
+        QString _path; // stored as utf16
+        QUrl _url; // upload url (tus)
         /**
          * Returns true if this entry refers to a chunked upload that can be continued.
          * (As opposed to a small file transfer which is stored in the db so we can detect the case
          * when the upload succeeded, but the connection was dropped before we got the answer)
          */
         bool isChunked() const { return _transferid != 0; }
+
+        bool validate(qint64 size, qint64 modtime, const QByteArray &checksum) const
+        {
+            Q_ASSERT(!checksum.isEmpty());
+            Q_ASSERT(!_valid || !_contentChecksum.isEmpty());
+            return _valid && _size == size && _modtime == modtime && _contentChecksum == checksum;
+        }
     };
 
     DownloadInfo getDownloadInfo(const QString &file);
@@ -136,6 +138,8 @@ public:
     int downloadInfoCount();
 
     UploadInfo getUploadInfo(const QString &file);
+    std::vector<UploadInfo> getUploadInfos();
+
     void setUploadInfo(const QString &file, const UploadInfo &i);
     // Return the list of transfer ids that were removed.
     QVector<uint> deleteStaleUploadInfos(const QSet<QString> &keep);
@@ -162,10 +166,12 @@ public:
          * should notify about */
         SelectiveSyncUndecidedList = 3
     };
+    Q_ENUM(SelectiveSyncListType)
+
     /* return the specified list from the database */
-    QStringList getSelectiveSyncList(SelectiveSyncListType type, bool *ok);
+    QSet<QString> getSelectiveSyncList(SelectiveSyncListType type, bool *ok);
     /* Write the selective sync list (remove all other entries of that list */
-    void setSelectiveSyncList(SelectiveSyncListType type, const QStringList &list);
+    void setSelectiveSyncList(SelectiveSyncListType type, const QSet<QString> &list);
 
     /**
      * Make sure that on the next sync fileName and its parents are discovered from the server.
@@ -214,7 +220,7 @@ public:
     bool open();
 
     /** Returns whether the db is currently openend. */
-    bool isOpen();
+    bool isOpen() const;
 
     /** Close the database */
     void close();
@@ -381,18 +387,20 @@ private:
     QVector<QByteArray> tableColumns(const QByteArray &table);
     bool checkConnect();
 
+    bool createUploadInfo();
+
     // Same as forceRemoteDiscoveryNextSync but without acquiring the lock
     void forceRemoteDiscoveryNextSyncLocked();
 
     // Returns the integer id of the checksum type
     //
     // Returns 0 on failure and for empty checksum types.
-    int mapChecksumType(const QByteArray &checksumType);
+    int mapChecksumType(CheckSums::Algorithm checksumType);
 
     SqlDatabase _db;
     QString _dbFile;
-    QMutex _mutex; // Public functions are protected with the mutex.
-    QMap<QByteArray, int> _checksymTypeCache;
+    mutable QRecursiveMutex _mutex; // Public functions are protected with the mutex.
+    QMap<CheckSums::Algorithm, int> _checksymTypeCache;
     int _transaction;
     bool _metadataTableIsEmpty;
 
@@ -418,7 +426,7 @@ private:
      */
     QByteArray _journalMode;
 
-    PreparedSqlQueryManager _queryManager;
+    mutable PreparedSqlQueryManager _queryManager;
 
     /**
      * Whether the db was already closed, prevent recreation

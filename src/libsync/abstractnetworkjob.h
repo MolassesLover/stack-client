@@ -22,13 +22,17 @@
 
 #include "owncloudlib.h"
 
-#include <QObject>
-#include <QNetworkRequest>
-#include <QNetworkReply>
-#include <QPointer>
-#include <QElapsedTimer>
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QObject>
+#include <QPointer>
 #include <QTimer>
+#include <QUrlQuery>
+
+#include <chrono>
+#include <optional>
 
 class QUrl;
 
@@ -37,7 +41,7 @@ OWNCLOUDSYNC_EXPORT QDebug operator<<(QDebug debug, const OCC::AbstractNetworkJo
 
 namespace OCC {
 
-class AbstractSslErrorHandler;
+using HeaderMap = QMap<QByteArray, QByteArray>;
 
 /**
  * @brief The AbstractNetworkJob class
@@ -47,29 +51,51 @@ class OWNCLOUDSYNC_EXPORT AbstractNetworkJob : public QObject
 {
     Q_OBJECT
 public:
-    explicit AbstractNetworkJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
+    explicit AbstractNetworkJob(AccountPtr account, const QUrl &baseUrl, const QString &path, QObject *parent = nullptr);
     ~AbstractNetworkJob() override;
 
     virtual void start();
 
     AccountPtr account() const { return _account; }
-
-    void setPath(const QString &path);
     QString path() const { return _path; }
 
-    QUrl url() const { return _request.url(); }
+    /*
+     * A base Url, for most of the jobs this will be the WebDAV entry point.
+     */
+    QUrl baseUrl() const;
+
+    /*
+     * The absolute url: baseUrl() + path() + query()
+     */
+    QUrl url() const;
 
     QNetworkReply *reply() const;
 
-    void setIgnoreCredentialFailure(bool ignore);
-    bool ignoreCredentialFailure() const { return _ignoreCredentialFailure; }
+    void setForceIgnoreCredentialFailure(bool ignore);
+    bool ignoreCredentialFailure() const;
 
-    QByteArray responseTimestamp();
+    /**
+     * @brief Returns the timestamp from the reply
+     *
+     * @return Empty if the job was aborted, or an error occurred and no response was received.
+     *         Otherwise the timestamp from the reply header. Note that the timestamp might be
+     *         absent if the reply didn't contain one.
+     */
+    QByteArray responseTimestamp() const;
+    /**
+     * See responseTimestamp(), now converted to a QDateTime. If there was no response timestamp,
+     * return an invalid `QDateTime`.
+     */
+    QDateTime responseQTimeStamp() const;
+
+    int httpStatusCode() const;
+
     /* Content of the X-Request-ID header. (Only set after the request is sent) */
     QByteArray requestId();
 
-    qint64 timeoutMsec() const { return _timer.interval(); }
+    auto timeoutSec() const { return _timeout; }
     bool timedOut() const { return _timedout; }
+    bool aborted() const { return _aborted; }
 
     void setPriority(QNetworkRequest::Priority priority);
     QNetworkRequest::Priority priority() const;
@@ -95,9 +121,15 @@ public:
     /** Abort the job due to an error */
     void abort();
 
-    /** static variable the HTTP timeout (in seconds). If set to 0, the default will be used
+    /** static variable the HTTP timeout. If set to 0, the default will be used
      */
-    static int httpTimeout;
+    static std::chrono::seconds httpTimeout;
+
+    /**
+     * The default 5 minutes timeout if none is specified by the config.
+     * Qt's default would be 30s.
+     */
+    static constexpr std::chrono::seconds DefaultHttpTimeout { 5 * 60 };
 
     /** whether or noth this job should be restarted after authentication */
     bool  isAuthenticationJob() const;
@@ -109,16 +141,37 @@ public:
 
     virtual bool needsRetry() const;
 
-public slots:
-    void setTimeout(qint64 msec);
-    void resetTimeout();
-signals:
+    void setTimeout(const std::chrono::seconds sec);
+
+    /**
+     * Configure whether to store replies in a cache configured in the corresponding network access manager (if one is set there).
+     * By default, replies are not stored in the cache. Qt normally would store all eligible resources (as configured by server policies) in the cache.
+     * See also \ref setCacheLoadControl
+     * @param storeInCache whether to store replies in the cache
+     */
+    void setStoreInCache(bool storeInCache);
+
+    /**
+     * Configure whether to load data from the cache.
+     * We inherit Qt's default behavior (which in Qt 5.15 and 6.4 is to prefer a network response but provide a cached value if the server permits it in its
+     * cache policies when the server cannot be reached).
+     * See also \ref setStoreInCache
+     * @param cacheLoadControl a policy suitable for the current job
+     */
+    void setCacheLoadControl(QNetworkRequest::CacheLoadControl cacheLoadControl);
+
+Q_SIGNALS:
     /** Emitted on network error.
      *
      * \a reply is never null
      */
     void networkError(QNetworkReply *reply);
-    void networkActivity();
+
+    /**
+     * The job is done
+     */
+    void aboutToFinishSignal(QPrivateSignal);
+    void finishedSignal(QPrivateSignal);
 
 protected:
     /** Initiate a network request, returning a QNetworkReply.
@@ -127,20 +180,9 @@ protected:
      *
      * Takes ownership of the requestBody (to allow redirects).
      */
-    void sendRequest(const QByteArray &verb, const QUrl &url,
+    void sendRequest(const QByteArray &verb,
         const QNetworkRequest &req = QNetworkRequest(),
         QIODevice *requestBody = nullptr);
-
-    void setReply(QNetworkReply *reply);
-
-    /** Makes this job drive a pre-made QNetworkReply
-     *
-     * This reply cannot have a QIODevice request body because we can't get
-     * at it and thus not resend it in case of redirects.
-     */
-    void adoptRequest(QNetworkReply *reply);
-
-    void setupConnections(QNetworkReply *reply);
 
     /** Can be used by derived classes to set up the network reply.
      *
@@ -150,45 +192,47 @@ protected:
      */
     virtual void newReplyHook(QNetworkReply *) {}
 
-    /// Creates a url for the account from a relative path
-    QUrl makeAccountUrl(const QString &relativePath) const;
-
-    /// Like makeAccountUrl() but uses the account's dav base path
-    QUrl makeDavUrl(const QString &relativePath) const;
-
     /** Called at the end of QNetworkReply::finished processing.
-     *
-     * Returning true triggers a deleteLater() of this job.
      */
-    virtual bool finished() = 0;
-
-    /** Called on timeout.
-     *
-     * The default implementation aborts the reply.
-     */
-    virtual void onTimedOut();
+    virtual void finished() = 0;
 
     QByteArray _responseTimestamp;
-    bool _timedout; // set to true when the timeout slot is received
 
     QString replyStatusString();
 
-private slots:
-    void slotFinished();
-    void slotTimeout();
+    /*
+     * The url query appended to the url.
+     * The query will not be set as part of the body.
+     * The query must be fully encoded.
+     */
+    void setQuery(const QUrlQuery &query);
+    QUrlQuery query() const;
 
-protected:
     AccountPtr _account;
 
 private:
-    QNetworkReply *addTimer(QNetworkReply *reply);
-    bool _ignoreCredentialFailure;
+    /** Makes this job drive a pre-made QNetworkReply
+     *
+     * This reply cannot have a QIODevice request body because we can't get
+     * at it and thus not resend it in case of redirects.
+     */
+    void adoptRequest(QPointer<QNetworkReply> reply);
+    void slotFinished();
+
+    const QUrl _baseUrl;
+    const QString _path;
+
+    QUrlQuery _query;
+
+    std::chrono::seconds _timeout = httpTimeout;
+    bool _timedout = false; // set to true when the timeout slot is received
+    bool _aborted = false;
+    bool _finished = false;
+    bool _forceIgnoreCredentialFailure = false;
+
     QNetworkRequest _request;
     QByteArray _verb;
     QPointer<QNetworkReply> _reply; // (QPointer because the NetworkManager may be destroyed before the jobs at exit)
-    QString _path;
-    QTimer _timer;
-    int _http2ResendCount = 0;
 
     // Set by the xyzRequest() functions and needed to be able to redirect
     // requests, should it be required.
@@ -199,22 +243,14 @@ private:
     bool _isAuthenticationJob = false;
     int _retryCount = 0;
 
+    // by default, we don't intend to store responses in the cache (if one is set in the account's access manager)
+    bool _storeInCache = false;
+    // we use Qt's default cache load behavior unless the user explicitly requests a different behavior
+    std::optional<QNetworkRequest::CacheLoadControl> _cacheLoadControl = std::nullopt;
+
     QNetworkRequest::Priority _priority = QNetworkRequest::NormalPriority;
 
     friend QDebug(::operator<<)(QDebug debug, const AbstractNetworkJob *job);
-};
-
-/**
- * @brief Internal Helper class
- */
-class NetworkJobTimeoutPauser
-{
-public:
-    NetworkJobTimeoutPauser(QNetworkReply *reply);
-    ~NetworkJobTimeoutPauser();
-
-private:
-    QPointer<QTimer> _timer;
 };
 
 
@@ -242,4 +278,3 @@ QString OWNCLOUDSYNC_EXPORT errorMessage(const QString &baseError, const QByteAr
 QString OWNCLOUDSYNC_EXPORT networkReplyErrorString(const QNetworkReply &reply);
 
 } // namespace OCC
-

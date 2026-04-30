@@ -19,8 +19,8 @@
 
 using namespace OCC;
 
-SyncOptions::SyncOptions()
-    : _vfs(new VfsOff)
+SyncOptions::SyncOptions(QSharedPointer<Vfs> vfs)
+    : _vfs(vfs)
 {
 }
 
@@ -46,7 +46,7 @@ void SyncOptions::fillFromEnvironmentVariables()
     if (!targetChunkUploadDurationEnv.isEmpty())
         _targetChunkUploadDuration = std::chrono::milliseconds(targetChunkUploadDurationEnv.toUInt());
 
-    int maxParallel = qgetenv("OWNCLOUD_MAX_PARALLEL").toInt();
+    int maxParallel = qEnvironmentVariableIntValue("OWNCLOUD_MAX_PARALLEL");
     if (maxParallel > 0)
         _parallelNetworkJobs = maxParallel;
 }

@@ -15,46 +15,38 @@
  */
 
 #include "socketapi.h"
+#include "scheduling/syncscheduler.h"
 #include "socketapi_p.h"
 
-#include "socketapi/socketuploadjob.h"
+#include "gui/commonstrings.h"
 
-#include "config.h"
-#include "configfile.h"
-#include "folderman.h"
-#include "folder.h"
-#include "theme.h"
-#include "common/syncjournalfilerecord.h"
-#include "syncengine.h"
-#include "syncfileitem.h"
-#include "filesystem.h"
-#include "version.h"
-#include "account.h"
-#include "accountstate.h"
-#include "account.h"
 #include "accountmanager.h"
-#include "capabilities.h"
 #include "common/asserts.h"
+#include "common/depreaction.h"
+#include "common/syncjournalfilerecord.h"
+#include "common/version.h"
+#include "filesystem.h"
+#include "folder.h"
+#include "folderman.h"
 #include "guiutility.h"
 #include "sharemanager.h"
+#include "syncengine.h"
+#include "syncfileitem.h"
+#include "theme.h"
 
-#include <array>
-#include <QBitArray>
-#include <QUrl>
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QLocalSocket>
+#include <QMessageBox>
 #include <QMetaMethod>
 #include <QMetaObject>
-#include <QStringList>
 #include <QScopedPointer>
-#include <QFile>
-#include <QDir>
-#include <QApplication>
-#include <QLocalSocket>
-#include <QStringBuilder>
-#include <QMessageBox>
-#include <QFileDialog>
+#include <QUrl>
+#include <array>
 
 
-#include <QAction>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -62,9 +54,6 @@
 #include <QBuffer>
 
 #include <QClipboard>
-
-#include <QProcess>
-#include <QStandardPaths>
 
 #ifdef Q_OS_MAC
 #include <CoreFoundation/CoreFoundation.h>
@@ -78,6 +67,11 @@
 
 namespace {
 
+const QString unregisterpathMessageC()
+{
+    return QStringLiteral("UNREGISTER_PATH");
+}
+
 const QLatin1Char RecordSeparator()
 {
     return QLatin1Char('\x1e');
@@ -89,96 +83,16 @@ QStringList split(const QString &data)
     return data.split(RecordSeparator());
 }
 
-#if GUI_TESTING
-
-using namespace OCC;
-
-QList<QObject *> allObjects(const QList<QWidget *> &widgets)
-{
-    QList<QObject *> objects;
-    std::copy(widgets.constBegin(), widgets.constEnd(), std::back_inserter(objects));
-
-    objects << qApp;
-
-    return objects;
-}
-
-QObject *findWidget(const QString &queryString, const QList<QWidget *> &widgets = QApplication::allWidgets())
-{
-    auto objects = allObjects(widgets);
-
-    QList<QObject *>::const_iterator foundWidget;
-
-    if (queryString.contains('>')) {
-        qCDebug(lcSocketApi) << "queryString contains >";
-
-        auto subQueries = queryString.split('>', QString::SkipEmptyParts);
-        Q_ASSERT(subQueries.count() == 2);
-
-        auto parentQueryString = subQueries[0].trimmed();
-        qCDebug(lcSocketApi) << "Find parent: " << parentQueryString;
-        auto parent = findWidget(parentQueryString);
-
-        if (!parent) {
-            return nullptr;
-        }
-
-        auto childQueryString = subQueries[1].trimmed();
-        auto child = findWidget(childQueryString, parent->findChildren<QWidget *>());
-        qCDebug(lcSocketApi) << "found child: " << !!child;
-        return child;
-
-    } else if (queryString.startsWith('#')) {
-        auto objectName = queryString.mid(1);
-        qCDebug(lcSocketApi) << "find objectName: " << objectName;
-        foundWidget = std::find_if(objects.constBegin(), objects.constEnd(), [&](QObject *widget) {
-            return widget->objectName() == objectName;
-        });
-    } else {
-        QList<QObject *> matches;
-        std::copy_if(objects.constBegin(), objects.constEnd(), std::back_inserter(matches), [&](QObject *widget) {
-            return widget->inherits(queryString.toLatin1());
-        });
-
-        std::for_each(matches.constBegin(), matches.constEnd(), [](QObject *w) {
-            if (!w)
-                return;
-            qCDebug(lcSocketApi) << "WIDGET: " << w->objectName() << w->metaObject()->className();
-        });
-
-        if (matches.empty()) {
-            return nullptr;
-        }
-        return matches[0];
-    }
-
-    if (foundWidget == objects.constEnd()) {
-        return nullptr;
-    }
-
-    return *foundWidget;
-}
-#endif
-
-static inline QString removeTrailingSlash(QString path)
-{
-    Q_ASSERT(path.endsWith(QLatin1Char('/')));
-    path.truncate(path.length() - 1);
-    return path;
-}
-
 static QString buildMessage(const QString &verb, const QString &path, const QString &status = QString())
 {
     QString msg(verb);
 
     if (!status.isEmpty()) {
-        msg.append(QLatin1Char(':'));
-        msg.append(status);
+        msg += QLatin1Char(':') + status;
     }
     if (!path.isEmpty()) {
-        msg.append(QLatin1Char(':'));
-        QFileInfo fi(path);
-        msg.append(QDir::toNativeSeparators(fi.absoluteFilePath()));
+        const QFileInfo fi(path);
+        msg += QLatin1Char(':') + QDir::toNativeSeparators(fi.absoluteFilePath());
     }
     return msg;
 }
@@ -215,73 +129,37 @@ void SocketListener::sendMessage(const QString &message, bool doWait) const
 SocketApi::SocketApi(QObject *parent)
     : QObject(parent)
 {
-    QString socketPath;
-
     qRegisterMetaType<SocketListener *>("SocketListener*");
     qRegisterMetaType<QSharedPointer<SocketApiJob>>("QSharedPointer<SocketApiJob>");
     qRegisterMetaType<QSharedPointer<SocketApiJobV2>>("QSharedPointer<SocketApiJobV2>");
 
-    if (Utility::isWindows()) {
-        socketPath = QLatin1String("\\\\.\\pipe\\")
-            + QLatin1String("ownCloud-")
-            + QString::fromLocal8Bit(qgetenv("USERNAME"));
-        // TODO: once the windows extension supports multiple
-        // client connections, switch back to the theme name
-        // See issue #2388
-        // + Theme::instance()->appName();
-    } else if (Utility::isMac()) {
-        // This must match the code signing Team setting of the extension
-        // Example for developer builds (with ad-hoc signing identity): "" "com.owncloud.desktopclient" ".socketApi"
-        // Example for official signed packages: "9B5WD74GWJ." "com.owncloud.desktopclient" ".socketApi"
-        socketPath = SOCKETAPI_TEAM_IDENTIFIER_PREFIX APPLICATION_REV_DOMAIN ".socketApi";
-#ifdef Q_OS_MAC
-        CFURLRef url = (CFURLRef)CFAutorelease((CFURLRef)CFBundleCopyBundleURL(CFBundleGetMainBundle()));
-        QString bundlePath = QUrl::fromCFURL(url).path();
+    _socketPath = Utility::socketApiSocketPath();
 
-        auto _system = [](const QString &cmd, const QStringList &args) {
-            QProcess process;
-            process.setProcessChannelMode(QProcess::MergedChannels);
-            process.start(cmd, args);
-            if (!process.waitForFinished()) {
-                qCWarning(lcSocketApi) << "Failed to load shell extension:" << cmd << args.join(" ") << process.errorString();
-            } else {
-                qCInfo(lcSocketApi) << (process.exitCode() != 0 ? "Failed to load" : "Loaded") << "shell extension:" << cmd << args.join(" ") << process.readAll();
+    // Remove any old socket that might be lying around:
+    SocketApiServer::removeServer(_socketPath);
+
+    // Create the socket path:
+    if (!Utility::isMac()) {
+        // Not on macOS: there the directory is there, and created for us by the sandboxing
+        // environment, because we belong to an App Group.
+        QFileInfo info(_socketPath);
+        if (!info.dir().exists()) {
+            bool result = info.dir().mkpath(QStringLiteral("."));
+            qCDebug(lcSocketApi) << "creating" << info.dir().path() << result;
+            if (result) {
+                QFile::setPermissions(_socketPath, QFile::Permissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
             }
-        };
-        // Add it again. This was needed for Mojave to trigger a load.
-        _system(QStringLiteral("pluginkit"), { QStringLiteral("-a"), QStringLiteral("%1Contents/PlugIns/FinderSyncExt.appex/").arg(bundlePath) });
-        // Tell Finder to use the Extension (checking it from System Preferences -> Extensions)
-        _system(QStringLiteral("pluginkit"), { QStringLiteral("-e"), QStringLiteral("use"), QStringLiteral("-i"), QStringLiteral(APPLICATION_REV_DOMAIN ".FinderSyncExt") });
-
-#endif
-    } else if (Utility::isLinux() || Utility::isBSD()) {
-        QString runtimeDir;
-        runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-        socketPath = runtimeDir + "/" + Theme::instance()->appName() + "/socket";
-    } else {
-        qCWarning(lcSocketApi) << "An unexpected system detected, this probably won't work.";
-    }
-
-    SocketApiServer::removeServer(socketPath);
-    QFileInfo info(socketPath);
-    if (!info.dir().exists()) {
-        bool result = info.dir().mkpath(".");
-        qCDebug(lcSocketApi) << "creating" << info.dir().path() << result;
-        if (result) {
-            QFile::setPermissions(socketPath,
-                QFile::Permissions(QFile::ReadOwner + QFile::WriteOwner + QFile::ExeOwner));
         }
     }
-    if (!_localServer.listen(socketPath)) {
-        qCWarning(lcSocketApi) << "can't start server" << socketPath;
-    } else {
-        qCInfo(lcSocketApi) << "server started, listening at " << socketPath;
-    }
 
+    // Wire up the server instance to us, so we can accept new connections:
     connect(&_localServer, &SocketApiServer::newConnection, this, &SocketApi::slotNewConnection);
 
-    // folder watcher
-    connect(FolderMan::instance(), &FolderMan::folderSyncStateChange, this, &SocketApi::slotUpdateFolderView);
+    connect(AccountManager::instance(), &AccountManager::accountRemoved, this, [this](const auto &accountState) {
+        if (_registeredAccounts.contains(accountState->account())) {
+            unregisterAccount(accountState->account());
+        }
+    });
 }
 
 SocketApi::~SocketApi()
@@ -291,6 +169,19 @@ SocketApi::~SocketApi()
     // All remaining sockets will be destroyed with _localServer, their parent
     OC_ASSERT(_listeners.isEmpty() || _listeners.first()->socket->parent() == &_localServer);
     _listeners.clear();
+}
+
+void SocketApi::startShellIntegration()
+{
+    // Start listeneing:
+    if (_localServer.listen(_socketPath)) {
+        qCInfo(lcSocketApi) << "server started, listening at " << _socketPath;
+    } else {
+        qCWarning(lcSocketApi) << "can't start server" << _socketPath;
+    }
+
+    // Now we're ready to start the native shell integration:
+    Utility::startShellIntegration();
 }
 
 void SocketApi::slotNewConnection()
@@ -317,9 +208,14 @@ void SocketApi::slotNewConnection()
 
     auto listener = QSharedPointer<SocketListener>::create(socket);
     _listeners.insert(socket, listener);
-    for (Folder *f : FolderMan::instance()->map()) {
+    for (const auto &a : std::as_const(_registeredAccounts)) {
+        if (a->hasDefaultSyncRoot()) {
+            broadcastMessage(buildRegisterPathMessage(Utility::stripTrailingSlash(a->defaultSyncRoot())));
+        }
+    }
+    for (Folder *f : FolderMan::instance()->folders()) {
         if (f->canSync()) {
-            QString message = buildRegisterPathMessage(removeTrailingSlash(f->path()));
+            QString message = buildRegisterPathMessage(Utility::stripTrailingSlash(f->path()));
             listener->sendMessage(message);
         }
     }
@@ -338,27 +234,33 @@ void SocketApi::slotReadSocket()
     // a SocketListener that doesn't send any messages.
     static auto invalidListener = QSharedPointer<SocketListener>::create(nullptr);
     const auto listener = _listeners.value(socket, invalidListener);
-    while (socket->canReadLine()) {
-        // Make sure to normalize the input from the socket to
-        // make sure that the path will match, especially on OS X.
+    while (true) {
+        // listener->socket is a QPointer and will be null as soon as the socket is deleted in the read loop
+        auto listenerSocket = listener->socket;
+        if (listenerSocket.isNull()) {
+            break;
+        }
+        if (!socket->canReadLine()) {
+            break;
+        }
         QString line = QString::fromUtf8(socket->readLine()).normalized(QString::NormalizationForm_C);
         // Note: do NOT use QString::trimmed() here! That will also remove any trailing spaces (which _are_ part of the filename)!
         line.chop(1); // remove the '\n'
 
         qCInfo(lcSocketApi) << "Received SocketAPI message <--" << line << "from" << socket;
         const int argPos = line.indexOf(QLatin1Char(':'));
-        const QByteArray command = line.midRef(0, argPos).toUtf8().toUpper();
+        const QString command = line.mid(0, argPos).toUpper();
         const int indexOfMethod = [&] {
             QByteArray functionWithArguments = QByteArrayLiteral("command_");
-            if (command.startsWith("ASYNC_")) {
-                functionWithArguments += command + QByteArrayLiteral("(QSharedPointer<SocketApiJob>)");
-            } else if (command.startsWith("V2/")) {
-                functionWithArguments += QByteArrayLiteral("V2_") + command.mid(3) + QByteArrayLiteral("(QSharedPointer<SocketApiJobV2>)");
+            if (command.startsWith(QLatin1String("ASYNC_"))) {
+                functionWithArguments += command.toUtf8() + QByteArrayLiteral("(QSharedPointer<SocketApiJob>)");
+            } else if (command.startsWith(QLatin1String("V2/"))) {
+                functionWithArguments += QByteArrayLiteral("V2_") + command.mid(3).toUtf8() + QByteArrayLiteral("(QSharedPointer<SocketApiJobV2>)");
             } else {
-                functionWithArguments += command + QByteArrayLiteral("(QString,SocketListener*)");
+                functionWithArguments += command.toUtf8() + QByteArrayLiteral("(QString,SocketListener*)");
             }
-            Q_ASSERT(staticQtMetaObject.normalizedSignature(functionWithArguments) == functionWithArguments);
-            const auto out = staticMetaObject.indexOfMethod(functionWithArguments);
+            Q_ASSERT(staticMetaObject.normalizedSignature(functionWithArguments.constData()) == functionWithArguments);
+            const auto out = staticMetaObject.indexOfMethod(functionWithArguments.constData());
             if (out == -1) {
                 listener->sendError(QStringLiteral("Function %1 not found").arg(QString::fromUtf8(functionWithArguments)));
             }
@@ -366,9 +268,9 @@ void SocketApi::slotReadSocket()
             return out;
         }();
 
-        const auto argument = argPos != -1 ? line.midRef(argPos + 1) : QStringRef();
-        if (command.startsWith("ASYNC_")) {
-            auto arguments = argument.split('|');
+        const auto argument = argPos != -1 ? line.mid(argPos + 1) : QString();
+        if (command.startsWith(QLatin1String("ASYNC_"))) {
+            auto arguments = argument.split(QLatin1Char('|'));
             if (arguments.size() != 2) {
                 listener->sendError(QStringLiteral("argument count is wrong"));
                 return;
@@ -378,8 +280,7 @@ void SocketApi::slotReadSocket()
 
             auto jobId = arguments[0];
 
-            auto socketApiJob = QSharedPointer<SocketApiJob>(
-                new SocketApiJob(jobId.toString(), listener, json), &QObject::deleteLater);
+            auto socketApiJob = QSharedPointer<SocketApiJob>(new SocketApiJob(jobId, listener, json), &QObject::deleteLater);
             if (indexOfMethod != -1) {
                 staticMetaObject.method(indexOfMethod)
                     .invoke(this, Qt::QueuedConnection,
@@ -389,11 +290,11 @@ void SocketApi::slotReadSocket()
                                        << "with argument:" << argument;
                 socketApiJob->reject(QStringLiteral("command not found"));
             }
-        } else if (command.startsWith("V2/")) {
+        } else if (command.startsWith(QLatin1String("V2/"))) {
             QJsonParseError error;
             const auto json = QJsonDocument::fromJson(argument.toUtf8(), &error).object();
             if (error.error != QJsonParseError::NoError) {
-                qCWarning(lcSocketApi()) << "Invalid json" << argument.toString() << error.errorString();
+                qCWarning(lcSocketApi()) << "Invalid json" << argument << error.errorString();
                 listener->sendError(error.errorString());
                 return;
             }
@@ -411,38 +312,55 @@ void SocketApi::slotReadSocket()
             if (indexOfMethod != -1) {
                 // to ensure that listener is still valid we need to call it with Qt::DirectConnection
                 OC_ASSERT(thread() == QThread::currentThread())
-                staticMetaObject.method(indexOfMethod)
-                    .invoke(this, Qt::DirectConnection, Q_ARG(QString, argument.toString()),
-                        Q_ARG(SocketListener*, listener.data()));
+                staticMetaObject.method(indexOfMethod).invoke(this, Qt::DirectConnection, Q_ARG(QString, argument), Q_ARG(SocketListener *, listener.data()));
             }
         }
     }
 }
 
-void SocketApi::slotRegisterPath(const QString &alias)
+
+void SocketApi::registerAccount(const AccountPtr &a)
 {
     // Make sure not to register twice to each connected client
-    if (_registeredAliases.contains(alias))
+    if (_registeredAccounts.contains(a)) {
         return;
-
-    Folder *f = FolderMan::instance()->folder(alias);
-    if (f) {
-        broadcastMessage(buildRegisterPathMessage(removeTrailingSlash(f->path())));
     }
 
-    _registeredAliases.insert(alias);
+    if (a->hasDefaultSyncRoot()) {
+        broadcastMessage(buildRegisterPathMessage(Utility::stripTrailingSlash(a->defaultSyncRoot())));
+    }
+    _registeredAccounts.insert(a);
 }
 
-void SocketApi::slotUnregisterPath(const QString &alias)
+void SocketApi::unregisterAccount(const AccountPtr &a)
 {
-    if (!_registeredAliases.contains(alias))
+    if (!_registeredAccounts.contains(a)) {
+        return;
+    }
+
+    if (a->hasDefaultSyncRoot()) {
+        broadcastMessage(buildMessage(unregisterpathMessageC(), Utility::stripTrailingSlash(a->defaultSyncRoot())));
+    }
+    _registeredAccounts.remove(a);
+}
+
+void SocketApi::slotRegisterPath(Folder *folder)
+{
+    // Make sure not to register twice to each connected client
+    if (_registeredFolders.contains(folder))
         return;
 
-    Folder *f = FolderMan::instance()->folder(alias);
-    if (f)
-        broadcastMessage(buildMessage(QLatin1String("UNREGISTER_PATH"), removeTrailingSlash(f->path()), QString()), true);
+    broadcastMessage(buildRegisterPathMessage(Utility::stripTrailingSlash(folder->path())));
+    _registeredFolders.insert(folder);
+}
 
-    _registeredAliases.remove(alias);
+void SocketApi::slotUnregisterPath(Folder *folder)
+{
+    if (!_registeredFolders.contains(folder))
+        return;
+
+    broadcastMessage(buildMessage(unregisterpathMessageC(), Utility::stripTrailingSlash(folder->path()), QString()), true);
+    _registeredFolders.remove(folder);
 }
 
 void SocketApi::slotUpdateFolderView(Folder *f)
@@ -462,14 +380,15 @@ void SocketApi::slotUpdateFolderView(Folder *f)
             Q_FALLTHROUGH();
         case SyncResult::Problem:
             Q_FALLTHROUGH();
-        case SyncResult::Error:
-            Q_FALLTHROUGH();
-        case SyncResult::SetupError: {
-            const QString rootPath = removeTrailingSlash(f->path());
-            broadcastStatusPushMessage(rootPath, f->syncEngine().syncFileStatusTracker().fileStatus(""));
+        case SyncResult::Error: {
+            const QString rootPath = Utility::stripTrailingSlash(f->path());
+            broadcastStatusPushMessage(rootPath, f->syncEngine().syncFileStatusTracker().fileStatus(QString()));
 
             broadcastMessage(buildMessage(QStringLiteral("UPDATE_VIEW"), rootPath));
-        } break;
+            break;
+        }
+        case SyncResult::SetupError:
+            [[fallthrough]];
         case OCC::SyncResult::Undefined:
             Q_FALLTHROUGH();
         case OCC::SyncResult::NotYetStarted:
@@ -477,14 +396,16 @@ void SocketApi::slotUpdateFolderView(Folder *f)
         case OCC::SyncResult::SyncRunning:
             Q_FALLTHROUGH();
         case OCC::SyncResult::SyncAbortRequested:
-            qCDebug(lcSocketApi) << "Not sending UPDATE_VIEW for" << f->alias() << "because status() is" << f->syncResult().status();
+            [[fallthrough]];
+        case OCC::SyncResult::Offline:
+            qCDebug(lcSocketApi) << "Not sending UPDATE_VIEW for" << f->path() << "because status() is" << f->syncResult().status();
         }
     }
 }
 
 void SocketApi::broadcastMessage(const QString &msg, bool doWait)
 {
-    for (const auto &listener : qAsConst(_listeners)) {
+    for (const auto &listener : std::as_const(_listeners)) {
         listener->sendMessage(msg, doWait);
     }
 }
@@ -503,7 +424,7 @@ void SocketApi::processShareRequest(const QString &localFile, SocketListener *li
         const QString message = QLatin1String("SHARE:NOTCONNECTED:") + QDir::toNativeSeparators(localFile);
         // if the folder isn't connected, don't open the share dialog
         listener->sendMessage(message);
-    } else if (!theme->linkSharing() && (!theme->userGroupSharing() || shareFolder->accountState()->account()->serverVersionInt() < Account::makeServerVersion(8, 2, 0))) {
+    } else if (!theme->linkSharing() && !theme->userGroupSharing()) {
         const QString message = QLatin1String("SHARE:NOP:") + QDir::toNativeSeparators(localFile);
         listener->sendMessage(message);
     } else {
@@ -517,7 +438,7 @@ void SocketApi::processShareRequest(const QString &localFile, SocketListener *li
         auto &remotePath = fileData.serverRelativePath;
 
         // Can't share root folder
-        if (remotePath == "/") {
+        if (remotePath == QLatin1String("/")) {
             const QString message = QLatin1String("SHARE:CANNOTSHAREROOT:") + QDir::toNativeSeparators(localFile);
             listener->sendMessage(message);
             return;
@@ -526,16 +447,16 @@ void SocketApi::processShareRequest(const QString &localFile, SocketListener *li
         const QString message = QLatin1String("SHARE:OK:") + QDir::toNativeSeparators(localFile);
         listener->sendMessage(message);
 
-        emit shareCommandReceived(remotePath, fileData.localPath, startPage);
+        Q_EMIT shareCommandReceived(remotePath, fileData.localPath, startPage);
     }
 }
 
 void SocketApi::broadcastStatusPushMessage(const QString &systemPath, SyncFileStatus fileStatus)
 {
-    QString msg = buildMessage(QLatin1String("STATUS"), systemPath, fileStatus.toSocketAPIString());
-    Q_ASSERT(!systemPath.endsWith('/'));
-    uint directoryHash = qHash(systemPath.left(systemPath.lastIndexOf('/')));
-    for (const auto &listener : qAsConst(_listeners)) {
+    QString msg = buildMessage(QStringLiteral("STATUS"), systemPath, fileStatus.toSocketAPIString());
+    Q_ASSERT(!systemPath.endsWith(QLatin1Char('/')));
+    auto directoryHash = qHash(systemPath.left(systemPath.lastIndexOf(QLatin1Char('/'))));
+    for (const auto &listener : std::as_const(_listeners)) {
         listener->sendMessageIfDirectoryMonitored(msg, directoryHash);
     }
 }
@@ -557,7 +478,7 @@ void SocketApi::command_RETRIEVE_FILE_STATUS(const QString &argument, SocketList
     } else {
         // The user probably visited this directory in the file shell.
         // Let the listener know that it should now send status pushes for sibblings of this file.
-        QString directory = fileData.localPath.left(fileData.localPath.lastIndexOf('/'));
+        QString directory = fileData.localPath.left(fileData.localPath.lastIndexOf(QLatin1Char('/')));
         listener->registerMonitoredDirectory(qHash(directory));
 
         statusString = fileData.syncFileStatus().toSocketAPIString();
@@ -579,7 +500,7 @@ void SocketApi::command_MANAGE_PUBLIC_LINKS(const QString &localFile, SocketList
 
 void SocketApi::command_VERSION(const QString &, SocketListener *listener)
 {
-    listener->sendMessage(QLatin1String("VERSION:" MIRALL_VERSION_STRING ":" MIRALL_SOCKET_API_VERSION));
+    listener->sendMessage(QStringLiteral("VERSION:%1:%2").arg(OCC::Version::versionWithBuildNumber().toString(), QStringLiteral(MIRALL_SOCKET_API_VERSION)));
 }
 
 void SocketApi::command_SHARE_MENU_TITLE(const QString &, SocketListener *listener)
@@ -614,7 +535,7 @@ public:
         _shareManager.fetchShares(_serverPath);
     }
 
-private slots:
+private Q_SLOTS:
     void sharesFetched(const QList<QSharedPointer<Share>> &shares)
     {
         auto shareName = SocketApi::tr("Context menu share");
@@ -654,25 +575,25 @@ private slots:
     void linkShareCreationForbidden(const QString &message)
     {
         qCInfo(lcPublicLink) << "Could not create link share:" << message;
-        emit error(message);
+        Q_EMIT error(message);
         deleteLater();
     }
 
     void serverError(int code, const QString &message)
     {
         qCWarning(lcPublicLink) << "Share fetch/create error" << code << message;
-        emit error(message);
+        Q_EMIT error(message);
         deleteLater();
     }
 
-signals:
+Q_SIGNALS:
     void done(const QString &link);
     void error(const QString &message);
 
 private:
     void success(const QString &link)
     {
-        emit done(link);
+        Q_EMIT done(link);
         deleteLater();
     }
 
@@ -690,14 +611,14 @@ void SocketApi::command_COPY_PUBLIC_LINK(const QString &localFile, SocketListene
     AccountPtr account = fileData.folder->accountState()->account();
     auto job = new GetOrCreatePublicLinkShare(account, fileData.serverRelativePath, this);
     connect(job, &GetOrCreatePublicLinkShare::done, this,
-        [](const QString &url) { copyUrlToClipboard(url); });
+        [](const QString &url) { copyUrlToClipboard(QUrl(url)); });
     connect(job, &GetOrCreatePublicLinkShare::error, this,
-        [=]() { emit shareCommandReceived(fileData.serverRelativePath, fileData.localPath, ShareDialogStartPage::PublicLinks); });
+        [=]() { Q_EMIT shareCommandReceived(fileData.serverRelativePath, fileData.localPath, ShareDialogStartPage::PublicLinks); });
     job->run();
 }
 
 // Fetches the private link url asynchronously and then calls the target slot
-void SocketApi::fetchPrivateLinkUrlHelper(const QString &localFile, const std::function<void(const QString &url)> &targetFun)
+void SocketApi::fetchPrivateLinkUrlHelper(const QString &localFile, const std::function<void(const QUrl &url)> &targetFun)
 {
     auto fileData = FileData::get(localFile);
     if (!fileData.folder) {
@@ -705,12 +626,15 @@ void SocketApi::fetchPrivateLinkUrlHelper(const QString &localFile, const std::f
         return;
     }
 
-    auto record = fileData.journalRecord();
-    if (!record.isValid())
-        return;
+    if (!fileData.isSyncFolder()) {
+        auto record = fileData.journalRecord();
+        if (!record.isValid())
+            return;
+    }
 
     fetchPrivateLinkUrl(
         fileData.folder->accountState()->account(),
+        fileData.folder->webDavUrl(),
         fileData.serverRelativePath,
         this,
         targetFun);
@@ -733,19 +657,22 @@ void SocketApi::command_OPEN_PRIVATE_LINK(const QString &localFile, SocketListen
 
 void SocketApi::command_OPEN_PRIVATE_LINK_VERSIONS(const QString &localFile, SocketListener *)
 {
-    auto openVersionsLink = [](const QString &link) {
-        QUrl url(link);
-        QUrlQuery query(url);
-        query.addQueryItem(QStringLiteral("details"), QStringLiteral("versionsTabView"));
-        url.setQuery(query);
-        Utility::openBrowser(url, nullptr);
-    };
-    fetchPrivateLinkUrlHelper(localFile, openVersionsLink);
+    const auto fileData = FileData::get(localFile);
+    if (fileData.isValid() && fileData.folder->accountState()->account()->capabilities().filesSharing().sharing_roles) {
+        fetchPrivateLinkUrl(fileData.folder->accountState()->account(), fileData.folder->webDavUrl(), fileData.serverRelativePath, this, [](const QUrl &url) {
+            const auto queryUrl = Utility::concatUrlPath(url, QString(), {{QStringLiteral("details"), QStringLiteral("versions")}});
+            Utility::openBrowser(queryUrl, nullptr);
+        });
+    } else {
+        fetchPrivateLinkUrlHelper(localFile, [](const QUrl &link) {
+            Utility::openBrowser(Utility::concatUrlPath(link, {}, {{QStringLiteral("details"), QStringLiteral("versionsTabView")}}), nullptr);
+        });
+    }
 }
 
-void SocketApi::copyUrlToClipboard(const QString &link)
+void SocketApi::copyUrlToClipboard(const QUrl &link)
 {
-    QApplication::clipboard()->setText(link);
+    QApplication::clipboard()->setText(link.toString());
 }
 
 void SocketApi::command_MAKE_AVAILABLE_LOCALLY(const QString &filesArg, SocketListener *)
@@ -758,11 +685,11 @@ void SocketApi::command_MAKE_AVAILABLE_LOCALLY(const QString &filesArg, SocketLi
             continue;
 
         // Update the pin state on all items
-        data.folder->vfs().setPinState(data.folderRelativePath, PinState::AlwaysLocal);
+        std::ignore = data.folder->vfs().setPinState(data.folderRelativePath, PinState::AlwaysLocal);
 
         // Trigger sync
         data.folder->schedulePathForLocalDiscovery(data.folderRelativePath);
-        data.folder->scheduleThisFolderSoon();
+        FolderMan::instance()->scheduler()->enqueueFolder(data.folder, SyncScheduler::Priority::Medium);
     }
 }
 
@@ -777,17 +704,24 @@ void SocketApi::command_MAKE_ONLINE_ONLY(const QString &filesArg, SocketListener
             continue;
 
         // Update the pin state on all items
-        data.folder->vfs().setPinState(data.folderRelativePath, PinState::OnlineOnly);
+        std::ignore = data.folder->vfs().setPinState(data.folderRelativePath, PinState::OnlineOnly);
 
         // Trigger sync
         data.folder->schedulePathForLocalDiscovery(data.folderRelativePath);
-        data.folder->scheduleThisFolderSoon();
+        FolderMan::instance()->scheduler()->enqueueFolder(data.folder, SyncScheduler::Priority::Medium);
     }
 }
 
 void SocketApi::command_DELETE_ITEM(const QString &localFile, SocketListener *)
 {
     QFileInfo info(localFile);
+    // ensure the given path is under control by ownCloud
+    auto data = FileData::get(localFile);
+    if (!data.isValid() || !data.folder->isReady())
+        return;
+    // ensure the given path exists locally
+    if (!info.exists())
+        return;
 
     auto result = QMessageBox::question(
         nullptr, tr("Confirm deletion"),
@@ -819,7 +753,7 @@ void SocketApi::command_MOVE_ITEM(const QString &localFile, SocketListener *)
 
     // If it's a conflict, we want to save it under the base name by default
     if (Utility::isConflictFile(defaultDirAndName)) {
-        defaultDirAndName = fileData.folder->journalDb()->conflictFileBaseName(fileData.folderRelativePath.toUtf8());
+        defaultDirAndName = QString::fromUtf8(fileData.folder->journalDb()->conflictFileBaseName(fileData.folderRelativePath.toUtf8()));
     }
 
     // If the parent doesn't accept new files, go to the root of the sync folder
@@ -850,21 +784,28 @@ void SocketApi::command_MOVE_ITEM(const QString &localFile, SocketListener *)
     }
 }
 
+Q_INVOKABLE void OCC::SocketApi::command_OPEN_APP_LINK(const QString &localFile, [[maybe_unused]] SocketListener *listener)
+{
+    const auto data = FileData::get(localFile);
+    if (OC_ENSURE(data.folder)) {
+        const auto &provider = data.folder->accountState()->account()->appProvider();
+        const auto record = data.journalRecord();
+        if (record.isValid()) {
+            provider.open(data.folder->accountState()->account(), localFile, record._fileId);
+        }
+    }
+}
+
 void SocketApi::command_V2_LIST_ACCOUNTS(const QSharedPointer<SocketApiJobV2> &job) const
 {
     QJsonArray out;
     for (auto acc : AccountManager::instance()->accounts()) {
-        out << QJsonObject({ { QStringLiteral("name"), acc->account()->displayName() },
-            { QStringLiteral("id"), acc->account()->id() },
-            { QStringLiteral("uuid"), acc->account()->uuid().toString(QUuid::WithoutBraces) } });
+        OC_DISABLE_DEPRECATED_WARNING; // allow use of id
+        out << QJsonObject({{QStringLiteral("name"), acc->account()->displayNameWithHost()}, {QStringLiteral("id"), acc->account()->id()},
+            {QStringLiteral("uuid"), acc->account()->uuid().toString(QUuid::WithoutBraces)}});
+        OC_ENABLE_DEPRECATED_WARNING
     }
     job->success({ { QStringLiteral("accounts"), out } });
-}
-
-void SocketApi::command_V2_UPLOAD_FILES_FROM(const QSharedPointer<SocketApiJobV2> &job) const
-{
-    auto uploadJob = new SocketUploadJob(job);
-    uploadJob->start();
 }
 
 void SocketApi::command_V2_GET_CLIENT_ICON(const QSharedPointer<SocketApiJobV2> &job) const
@@ -872,7 +813,7 @@ void SocketApi::command_V2_GET_CLIENT_ICON(const QSharedPointer<SocketApiJobV2> 
     OC_ASSERT(job);
     const auto &arguments = job->arguments();
 
-    const auto size = arguments.value("size");
+    const auto size = arguments.value(QStringLiteral("size"));
     if (size.isUndefined()) {
         qCWarning(lcSocketApi) << "Icon size not given in " << Q_FUNC_INFO;
         job->failure(QStringLiteral("cannot get client icon"));
@@ -911,34 +852,34 @@ void SocketApi::command_V2_GET_CLIENT_ICON(const QSharedPointer<SocketApiJobV2> 
     job->success({ { QStringLiteral("png"), QString::fromUtf8(data) } });
 }
 
-void SocketApi::emailPrivateLink(const QString &link)
+void SocketApi::emailPrivateLink(const QUrl &link)
 {
     Utility::openEmailComposer(
         tr("I shared something with you"),
-        link,
+        link.toString(),
         nullptr);
 }
 
-void OCC::SocketApi::openPrivateLink(const QString &link)
+void OCC::SocketApi::openPrivateLink(const QUrl &link)
 {
     Utility::openBrowser(link, nullptr);
 }
 
 void SocketApi::command_GET_STRINGS(const QString &argument, SocketListener *listener)
 {
-    static std::array<std::pair<const char *, QString>, 5> strings { {
-        { "SHARE_MENU_TITLE", tr("Share...") },
-        { "CONTEXT_MENU_TITLE", Theme::instance()->appNameGUI() },
-        { "COPY_PRIVATE_LINK_MENU_TITLE", tr("Copy private link to clipboard") },
-        { "EMAIL_PRIVATE_LINK_MENU_TITLE", tr("Send private link by email...") },
+    static std::array<std::pair<QString, QString>, 5> strings { {
+        { QStringLiteral("SHARE_MENU_TITLE"), tr("Share...") },
+        { QStringLiteral("CONTEXT_MENU_TITLE"), Theme::instance()->appNameGUI() },
+        { QStringLiteral("COPY_PRIVATE_LINK_MENU_TITLE"), tr("Copy private link to clipboard") },
+        { QStringLiteral("EMAIL_PRIVATE_LINK_MENU_TITLE"), tr("Send private link by email...") },
     } };
-    listener->sendMessage(QString("GET_STRINGS:BEGIN"));
+    listener->sendMessage(QStringLiteral("GET_STRINGS:BEGIN"));
     for (auto key_value : strings) {
-        if (argument.isEmpty() || argument == QLatin1String(key_value.first)) {
-            listener->sendMessage(QString("STRING:%1:%2").arg(key_value.first, key_value.second));
+        if (argument.isEmpty() || argument == key_value.first) {
+            listener->sendMessage(QStringLiteral("STRING:%1:%2").arg(key_value.first, key_value.second));
         }
     }
-    listener->sendMessage(QString("GET_STRINGS:END"));
+    listener->sendMessage(QStringLiteral("GET_STRINGS:END"));
 }
 
 void SocketApi::sendSharingContextMenuOptions(const FileData &fileData, SocketListener *listener)
@@ -972,17 +913,20 @@ void SocketApi::sendSharingContextMenuOptions(const FileData &fileData, SocketLi
             && !capabilities.sharePublicLinkEnforcePasswordForReadOnly();
 
         if (canCreateDefaultPublicLink) {
-            listener->sendMessage(QStringLiteral("MENU_ITEM:COPY_PUBLIC_LINK") + flagString + tr("Create and copy public link to clipboard"));
+            if (fileData.folder->accountState()->supportsSpaces()) {
+                // TODO: See https://github.com/owncloud/client/issues/10845 : oCIS is getting a new sharing API, waiting for that before implementing a
+                // temporary solution.
+            } else {
+                listener->sendMessage(QStringLiteral("MENU_ITEM:COPY_PUBLIC_LINK") + flagString + tr("Create and copy public link to clipboard"));
+            }
         } else if (publicLinksEnabled) {
-            listener->sendMessage(QStringLiteral("MENU_ITEM:MANAGE_PUBLIC_LINKS") + flagString + tr("Copy public link to clipboard"));
+            listener->sendMessage(QStringLiteral("MENU_ITEM:MANAGE_PUBLIC_LINKS") + flagString + tr("Manage public links"));
         }
     }
 
-    listener->sendMessage(QStringLiteral("MENU_ITEM:COPY_PRIVATE_LINK") + flagString + tr("Copy private link to clipboard"));
-
-    // Disabled: only providing email option for private links would look odd,
-    // and the copy option is more general.
-    //listener->sendMessage(QLatin1String("MENU_ITEM:EMAIL_PRIVATE_LINK") + flagString + tr("Send private link by email..."));
+    if (capabilities.privateLinkPropertyAvailable()) {
+        listener->sendMessage(QStringLiteral("MENU_ITEM:COPY_PRIVATE_LINK") + flagString + tr("Copy private link to clipboard"));
+    }
 }
 
 SocketApi::FileData SocketApi::FileData::get(const QString &localFile)
@@ -1012,10 +956,16 @@ QString SocketApi::FileData::folderRelativePathNoVfsSuffix() const
     return folderRelativePath;
 }
 
+bool OCC::SocketApi::FileData::isSyncFolder() const
+{
+    return folderRelativePath.isEmpty();
+}
+
 SyncFileStatus SocketApi::FileData::syncFileStatus() const
 {
-    if (!folder)
+    if (!folder || !folder->canSync()) {
         return SyncFileStatus::StatusNone;
+    }
     return folder->syncEngine().syncFileStatusTracker().fileStatus(folderRelativePath);
 }
 
@@ -1030,14 +980,100 @@ SyncJournalFileRecord SocketApi::FileData::journalRecord() const
 
 SocketApi::FileData SocketApi::FileData::parentFolder() const
 {
-    return FileData::get(QFileInfo(localPath).dir().path().toUtf8());
+    return FileData::get(QFileInfo(localPath).dir().path());
+}
+
+bool SocketApi::FileData::isValid() const
+{
+    return folder;
 }
 
 void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListener *listener)
 {
-    listener->sendMessage(QString("GET_MENU_ITEMS:BEGIN"));
+    listener->sendMessage(QStringLiteral("GET_MENU_ITEMS:BEGIN"));
     const QStringList files = split(argument);
 
+    // Some options only show for single files
+    if (files.size() == 1) {
+        const FileData fileData = FileData::get(files.first());
+        if (fileData.isValid() && fileData.folder->accountState()->isConnected()) {
+            const auto &capabilities = fileData.folder->accountState()->account()->capabilities();
+            if (!fileData.isSyncFolder()) {
+                const auto record = fileData.journalRecord();
+                const bool isOnTheServer = record.isValid();
+                const auto flagString = isOnTheServer ? QLatin1String("::") : QLatin1String(":d:");
+
+                const auto app = fileData.folder->accountState()->account()->appProvider().app(fileData.localPath);
+                if (!app.defaultApplication.isEmpty()) {
+                    listener->sendMessage(QStringLiteral("MENU_ITEM:OPEN_APP_LINK") + flagString + tr("Open in %1").arg(app.defaultApplication));
+                }
+
+                sendSharingContextMenuOptions(fileData, listener);
+
+                if (capabilities.privateLinkPropertyAvailable()) {
+                    listener->sendMessage(QLatin1String("MENU_ITEM:OPEN_PRIVATE_LINK") + flagString + CommonStrings::showInWebBrowser());
+                }
+                // Add link to versions pane if possible
+                if (capabilities.versioningEnabled() && isOnTheServer && !record.isDirectory()) {
+                    if (capabilities.privateLinkDetailsParamAvailable() || capabilities.filesSharing().sharing_roles) {
+                        listener->sendMessage(QLatin1String("MENU_ITEM:OPEN_PRIVATE_LINK_VERSIONS") + flagString + tr("Show file versions in web browser"));
+                    }
+                }
+
+                // Conflict files get conflict resolution actions
+                const bool isConflict = Utility::isConflictFile(fileData.folderRelativePath);
+                if (isConflict || !isOnTheServer) {
+                    // Check whether this new file is in a read-only directory
+                    const QFileInfo fileInfo(fileData.localPath);
+                    const auto parentDir = fileData.parentFolder();
+                    const auto parentRecord = parentDir.journalRecord();
+                    const bool canAddToDir = !parentRecord._remotePerm.isNull()
+                        && ((fileInfo.isFile() && parentRecord._remotePerm.hasPermission(RemotePermissions::CanAddFile))
+                            || (fileInfo.isDir() && parentRecord._remotePerm.hasPermission(RemotePermissions::CanAddSubDirectories)));
+                    const bool canChangeFile = !isOnTheServer
+                        || (record._remotePerm.hasPermission(RemotePermissions::CanDelete) && record._remotePerm.hasPermission(RemotePermissions::CanMove)
+                            && record._remotePerm.hasPermission(RemotePermissions::CanRename));
+
+                    if (isConflict && canChangeFile) {
+                        if (canAddToDir) {
+                            if (isOnTheServer) {
+                                // Conflict file that is already uploaded
+                                listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Rename..."));
+                            } else {
+                                // Local-only conflict file
+                                listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Rename and upload..."));
+                            }
+                        } else {
+                            if (isOnTheServer) {
+                                // Uploaded conflict file in read-only directory
+                                listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Move and rename..."));
+                            } else {
+                                if (isOnTheServer) {
+                                    // Uploaded conflict file in read-only directory
+                                    listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Move and rename..."));
+                                } else {
+                                    // Local-only conflict file in a read-only dir
+                                    listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Move, rename and upload..."));
+                                }
+                            }
+                            listener->sendMessage(QLatin1String("MENU_ITEM:DELETE_ITEM::") + tr("Delete local changes"));
+                        }
+
+                        // File in a read-only directory?
+                        if (!isConflict && !isOnTheServer && !canAddToDir) {
+                            listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Move and upload..."));
+                            listener->sendMessage(QLatin1String("MENU_ITEM:DELETE_ITEM::") + tr("Delete"));
+                        }
+                    }
+                }
+            } else {
+                // we are a sync root
+                if (capabilities.privateLinkPropertyAvailable()) {
+                    listener->sendMessage(QLatin1String("MENU_ITEM:OPEN_PRIVATE_LINK::") + CommonStrings::showInWebBrowser());
+                }
+            }
+        }
+    }
     // Find the common sync folder.
     // syncFolder will be null if files are in different folders.
     Folder *folder = nullptr;
@@ -1052,73 +1088,6 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
             }
         }
     }
-
-    // Some options only show for single files
-    if (files.size() == 1) {
-        FileData fileData = FileData::get(files.first());
-        auto record = fileData.journalRecord();
-        bool isOnTheServer = record.isValid();
-        auto flagString = isOnTheServer ? QLatin1String("::") : QLatin1String(":d:");
-
-        if (fileData.folder && fileData.folder->accountState()->isConnected()) {
-            sendSharingContextMenuOptions(fileData, listener);
-            listener->sendMessage(QLatin1String("MENU_ITEM:OPEN_PRIVATE_LINK") + flagString + tr("Open in browser"));
-
-            // Add link to versions pane if possible
-            auto &capabilities = folder->accountState()->account()->capabilities();
-            if (capabilities.versioningEnabled()
-                && capabilities.privateLinkDetailsParamAvailable()
-                && isOnTheServer
-                && !record.isDirectory()) {
-                listener->sendMessage(QLatin1String("MENU_ITEM:OPEN_PRIVATE_LINK_VERSIONS") + flagString + tr("Show file versions in browser"));
-            }
-
-            // Conflict files get conflict resolution actions
-            bool isConflict = Utility::isConflictFile(fileData.folderRelativePath);
-            if (isConflict || !isOnTheServer) {
-                // Check whether this new file is in a read-only directory
-                QFileInfo fileInfo(fileData.localPath);
-                auto parentDir = fileData.parentFolder();
-                auto parentRecord = parentDir.journalRecord();
-                bool canAddToDir = parentRecord._remotePerm.isNull()
-                    || (fileInfo.isFile() && !parentRecord._remotePerm.hasPermission(RemotePermissions::CanAddFile))
-                    || (fileInfo.isDir() && !parentRecord._remotePerm.hasPermission(RemotePermissions::CanAddSubDirectories));
-                bool canChangeFile =
-                    !isOnTheServer
-                    || (record._remotePerm.hasPermission(RemotePermissions::CanDelete)
-                        && record._remotePerm.hasPermission(RemotePermissions::CanMove)
-                        && record._remotePerm.hasPermission(RemotePermissions::CanRename));
-
-                if (isConflict && canChangeFile) {
-                    if (canAddToDir) {
-                        if (isOnTheServer) {
-                            // Conflict file that is already uploaded
-                            listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Rename..."));
-                        } else {
-                            // Local-only conflict file
-                            listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Rename and upload..."));
-                        }
-                    } else {
-                        if (isOnTheServer) {
-                            // Uploaded conflict file in read-only directory
-                            listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Move and rename..."));
-                        } else {
-                            // Local-only conflict file in a read-only dir
-                            listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Move, rename and upload..."));
-                        }
-                    }
-                    listener->sendMessage(QLatin1String("MENU_ITEM:DELETE_ITEM::") + tr("Delete local changes"));
-                }
-
-                // File in a read-only directory?
-                if (!isConflict && !isOnTheServer && !canAddToDir) {
-                    listener->sendMessage(QLatin1String("MENU_ITEM:MOVE_ITEM::") + tr("Move and upload..."));
-                    listener->sendMessage(QLatin1String("MENU_ITEM:DELETE_ITEM::") + tr("Delete"));
-                }
-            }
-        }
-    }
-
     // File availability actions
     if (folder
         && folder->isReady()
@@ -1161,8 +1130,7 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
         // TODO: Should be a submenu, should use icons
         auto makePinContextMenu = [&](bool makeAvailableLocally, bool freeSpace) {
             listener->sendMessage(QStringLiteral("MENU_SEPARATOR:d::"));
-            listener->sendMessage(QStringLiteral("MENU_ITEM:CURRENT_PIN:d:")
-                + Utility::vfsCurrentAvailabilityText(*combined));
+            listener->sendMessage(QStringLiteral("MENU_ITEM:CURRENT_PIN:d:") + Utility::enumToDisplayName(combined.get()));
             listener->sendMessage(QStringLiteral("MENU_ITEM:MAKE_AVAILABLE_LOCALLY:")
                 + (makeAvailableLocally ? QStringLiteral(":") : QStringLiteral("d:"))
                 + Utility::vfsPinActionText());
@@ -1191,184 +1159,10 @@ void SocketApi::command_GET_MENU_ITEMS(const QString &argument, OCC::SocketListe
     listener->sendMessage(QStringLiteral("GET_MENU_ITEMS:END"));
 }
 
-#if GUI_TESTING
-void SocketApi::command_ASYNC_LIST_WIDGETS(const QSharedPointer<SocketApiJob> &job)
-{
-    QString response;
-    for (auto &widget : allObjects(QApplication::allWidgets())) {
-        auto objectName = widget->objectName();
-        if (!objectName.isEmpty()) {
-            response += objectName + ":" + widget->property("text").toString() + ", ";
-        }
-    }
-    job->resolve(response);
-}
-
-void SocketApi::command_ASYNC_INVOKE_WIDGET_METHOD(const QSharedPointer<SocketApiJob> &job)
-{
-    auto &arguments = job->arguments();
-
-    auto widget = findWidget(arguments["objectName"].toString());
-    if (!widget) {
-        job->reject(QLatin1String("widget not found"));
-        return;
-    }
-
-    QMetaObject::invokeMethod(widget, arguments["method"].toString().toUtf8().constData());
-    job->resolve();
-}
-
-void SocketApi::command_ASYNC_GET_WIDGET_PROPERTY(const QSharedPointer<SocketApiJob> &job)
-{
-    QString widgetName = job->arguments()[QLatin1String("objectName")].toString();
-    auto widget = findWidget(widgetName);
-    if (!widget) {
-        QString message = QString(QLatin1String("Widget not found: 2: %1")).arg(widgetName);
-        job->reject(message);
-        return;
-    }
-
-    auto propertyName = job->arguments()[QLatin1String("property")].toString();
-
-    auto segments = propertyName.split('.');
-
-    QObject *currentObject = widget;
-    QString value;
-    for (int i = 0; i < segments.count(); i++) {
-        auto segment = segments.at(i);
-        auto var = currentObject->property(segment.toUtf8().constData());
-
-        if (var.canConvert<QString>()) {
-            var.convert(QMetaType::QString);
-            value = var.value<QString>();
-            break;
-        }
-
-        auto tmpObject = var.value<QObject *>();
-        if (tmpObject) {
-            currentObject = tmpObject;
-        } else {
-            QString message = QString(QLatin1String("Widget not found: 3: %1")).arg(widgetName);
-            job->reject(message);
-            return;
-        }
-    }
-
-    job->resolve(value);
-}
-
-void SocketApi::command_ASYNC_SET_WIDGET_PROPERTY(const QSharedPointer<SocketApiJob> &job)
-{
-    auto &arguments = job->arguments();
-    QString widgetName = arguments["objectName"].toString();
-    auto widget = findWidget(widgetName);
-    if (!widget) {
-        QString message = QString(QLatin1String("Widget not found: 4: %1")).arg(widgetName);
-        job->reject(message);
-        return;
-    }
-    widget->setProperty(arguments["property"].toString().toUtf8().constData(),
-        arguments["value"]);
-
-    job->resolve();
-}
-
-void SocketApi::command_ASYNC_WAIT_FOR_WIDGET_SIGNAL(const QSharedPointer<SocketApiJob> &job)
-{
-    auto &arguments = job->arguments();
-    QString widgetName = arguments["objectName"].toString();
-    auto widget = findWidget(arguments["objectName"].toString());
-    if (!widget) {
-        QString message = QString(QLatin1String("Widget not found: 5: %1")).arg(widgetName);
-        job->reject(message);
-        return;
-    }
-
-    ListenerClosure *closure = new ListenerClosure([job]() { job->resolve("signal emitted"); });
-
-    auto signalSignature = arguments["signalSignature"].toString();
-    signalSignature.prepend("2");
-    auto utf8 = signalSignature.toUtf8();
-    auto signalSignatureFinal = utf8.constData();
-    connect(widget, signalSignatureFinal, closure, SLOT(closureSlot()), Qt::QueuedConnection);
-}
-
-void SocketApi::command_ASYNC_TRIGGER_MENU_ACTION(const QSharedPointer<SocketApiJob> &job)
-{
-    auto &arguments = job->arguments();
-
-    auto objectName = arguments["objectName"].toString();
-    auto widget = findWidget(objectName);
-    if (!widget) {
-        QString message = QString(QLatin1String("Object not found: 1: %1")).arg(objectName);
-        job->reject(message);
-        return;
-    }
-
-    auto children = widget->findChildren<QWidget *>();
-    for (auto childWidget : children) {
-        // foo is the popupwidget!
-        auto actions = childWidget->actions();
-        for (auto action : actions) {
-            if (action->objectName() == arguments["actionName"].toString()) {
-                action->trigger();
-
-                job->resolve("action found");
-                return;
-            }
-        }
-    }
-
-    QString message = QString(QLatin1String("Action not found: 1: %1")).arg(arguments["actionName"].toString());
-    job->reject(message);
-}
-
-void SocketApi::command_ASYNC_ASSERT_ICON_IS_EQUAL(const QSharedPointer<SocketApiJob> &job)
-{
-    auto widget = findWidget(job->arguments()[QLatin1String("queryString")].toString());
-    if (!widget) {
-        QString message = QString(QLatin1String("Object not found: 6: %1")).arg(job->arguments()["queryString"].toString());
-        job->reject(message);
-        return;
-    }
-
-    auto propertyName = job->arguments()[QLatin1String("propertyPath")].toString();
-
-    auto segments = propertyName.split('.');
-
-    QObject *currentObject = widget;
-    QIcon value;
-    for (int i = 0; i < segments.count(); i++) {
-        auto segment = segments.at(i);
-        auto var = currentObject->property(segment.toUtf8().constData());
-
-        if (var.canConvert<QIcon>()) {
-            var.convert(QMetaType::QIcon);
-            value = var.value<QIcon>();
-            break;
-        }
-
-        auto tmpObject = var.value<QObject *>();
-        if (tmpObject) {
-            currentObject = tmpObject;
-        } else {
-            job->reject(QString(QLatin1String("Icon not found: %1")).arg(propertyName));
-        }
-    }
-
-    auto iconName = job->arguments()[QLatin1String("iconName")].toString();
-    if (value.name() == iconName) {
-        job->resolve();
-    } else {
-        job->reject("iconName " + iconName + " does not match: " + value.name());
-    }
-}
-#endif
-
 QString SocketApi::buildRegisterPathMessage(const QString &path)
 {
     QFileInfo fi(path);
-    QString message = QLatin1String("REGISTER_PATH:");
+    QString message = QStringLiteral("REGISTER_PATH:");
     message.append(QDir::toNativeSeparators(fi.absoluteFilePath()));
     return message;
 }
@@ -1380,7 +1174,7 @@ void SocketApiJob::resolve(const QString &response)
 
 void SocketApiJob::resolve(const QJsonObject &response)
 {
-    resolve(QJsonDocument { response }.toJson());
+    resolve(QString::fromUtf8(QJsonDocument { response }.toJson()));
 }
 
 void SocketApiJob::reject(const QString &response)
@@ -1388,7 +1182,7 @@ void SocketApiJob::reject(const QString &response)
     _socketListener->sendMessage(QStringLiteral("REJECT|") + _jobId + QLatin1Char('|') + response);
 }
 
-SocketApiJobV2::SocketApiJobV2(const QSharedPointer<SocketListener> &socketListener, const QByteArray &command, const QJsonObject &arguments)
+SocketApiJobV2::SocketApiJobV2(const QSharedPointer<SocketListener> &socketListener, const QString &command, const QJsonObject &arguments)
     : _socketListener(socketListener)
     , _command(command)
     , _jobId(arguments[QStringLiteral("id")].toString())
@@ -1413,7 +1207,7 @@ void SocketApiJobV2::doFinish(const QJsonObject &obj) const
     if (!_warning.isEmpty()) {
         data[QStringLiteral("warning")] = _warning;
     }
-    _socketListener->sendMessage(_command + QStringLiteral("_RESULT:") + QJsonDocument(data).toJson(QJsonDocument::Compact));
+    _socketListener->sendMessage(_command + QStringLiteral("_RESULT:") + QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
     Q_EMIT finished();
 }
 

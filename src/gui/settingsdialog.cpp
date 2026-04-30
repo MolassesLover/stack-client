@@ -15,37 +15,19 @@
 #include "settingsdialog.h"
 #include "ui_settingsdialog.h"
 
-#include "application.h"
-#include "folderman.h"
-#include "theme.h"
-#include "generalsettings.h"
-#include "guiutility.h"
-#include "networksettings.h"
-#include "accountsettings.h"
-#include "configfile.h"
-#include "progressdispatcher.h"
-#include "owncloudgui.h"
-#include "activitywidget.h"
 #include "accountmanager.h"
-#include "protocolwidget.h"
-#include "owncloudsetupwizard.h"
+#include "accountsettings.h"
+#include "activitywidget.h"
+#include "application.h"
+#include "configfile.h"
+#include "generalsettings.h"
+#include "gui/qmlutils.h"
+#include "owncloudgui.h"
+#include "resources/qmlresources.h"
+#include "resources/resources.h"
+#include "theme.h"
 
-#include <QImage>
-#include <QLabel>
-#include <QLayout>
-#include <QMessageBox>
-#include <QPainter>
-#include <QPainterPath>
-#include <QPixmap>
-#include <QPushButton>
 #include <QScreen>
-#include <QSettings>
-#include <QStackedWidget>
-#include <QStandardItemModel>
-#include <QToolBar>
-#include <QToolButton>
-#include <QVBoxLayout>
-#include <QWidgetAction>
 #include <QWindow>
 
 #ifdef Q_OS_MAC
@@ -53,6 +35,8 @@
 
 void setActivationPolicy(ActivationPolicy policy);
 #endif
+
+Q_LOGGING_CATEGORY(lcSettingsDialog, "gui.settingsdialog", QtInfoMsg);
 
 namespace {
 auto minimumSizeHint(const QWidget *w)
@@ -75,207 +59,121 @@ auto minimumSizeHint(const QWidget *w)
     return min;
 }
 
-const QString TOOLBAR_CSS()
+
+class AvatarImageProvider : public QQuickImageProvider
 {
-    return QStringLiteral("QToolBar { background: %1; margin: 0; padding: 0; border: none; border-bottom: 1px solid %2; spacing: 0; } "
-                          "QToolBar QToolButton { background: %1; border: none; border-bottom: 1px solid %2; margin: 0; padding: 5px; } "
-                          "QToolBar QToolBarExtension { padding:0; } "
-                          "QToolBar QToolButton:checked { background: %3; color: %4; }");
-}
-
-const float BUTTONSIZERATIO = 1.618f; // golden ratio
-
-
-/** display name with two lines that is displayed in the settings
- */
-QString shortDisplayNameForSettings(OCC::Account *account)
-{
-    QString user = account->davDisplayName();
-    if (user.isEmpty()) {
-        user = account->credentials()->user();
+    Q_OBJECT
+public:
+    AvatarImageProvider()
+        : QQuickImageProvider(QQuickImageProvider::Pixmap, QQuickImageProvider::ForceAsynchronousImageLoading)
+    {
     }
-    QString host = account->url().host();
-    int port = account->url().port();
-    if (port > 0 && port != 80 && port != 443) {
-        host.append(QLatin1Char(':'));
-        host.append(QString::number(port));
+
+    QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requestedSize)
+    {
+        const auto qmlIcon = OCC::Resources::QMLResources::parseIcon(id);
+        const auto accountState = OCC::AccountManager::instance()->accountState(QUuid::fromString(qmlIcon.iconName));
+        return OCC::Resources::pixmap(requestedSize, accountState->account()->avatar(), qmlIcon.enabled ? QIcon::Normal : QIcon::Disabled, size);
     }
-    return QStringLiteral("%1\n%2").arg(user, host);
-}
+};
 }
 
 
 namespace OCC {
 
-class ToolButtonAction : public QWidgetAction
-{
-    Q_OBJECT
-public:
-    explicit ToolButtonAction(const QIcon &icon, const QString &text, QObject *parent)
-        : QWidgetAction(parent)
-    {
-        setIcon(icon);
-        setText(text);
-        setCheckable(true);
-    }
-
-    explicit ToolButtonAction(const QString &icon, const QString &text, QObject *parent)
-        : QWidgetAction(parent)
-    {
-        setText(text);
-        setIconName(icon);
-        setCheckable(true);
-    }
-
-
-    QWidget *createWidget(QWidget *parent) override
-    {
-        auto toolbar = qobject_cast<QToolBar *>(parent);
-        if (!toolbar) {
-            // this means we are in the extention menu, no special action here
-            return nullptr;
-        }
-
-        QToolButton *btn = new QToolButton(toolbar);
-        QString objectName = QLatin1String("settingsdialog_toolbutton_");
-        objectName += text();
-        btn->setObjectName(objectName);
-
-        btn->setDefaultAction(this);
-        btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        btn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::MinimumExpanding);
-        // icon size is fixed, we can't use the toolbars actual size hint as it might not be defined yet
-        btn->setMinimumWidth(toolbar->iconSize().height() * BUTTONSIZERATIO);
-        return btn;
-    }
-
-    QString iconName() const
-    {
-        return _iconName;
-    }
-
-    void setIconName(const QString &iconName)
-    {
-        if (_iconName != iconName) {
-            _iconName = iconName;
-            updateIcon();
-        }
-    }
-
-    void updateIcon()
-    {
-        if (!_iconName.isEmpty()) {
-            setIcon(Utility::getCoreIcon(_iconName));
-        }
-    }
-
-private:
-    QString _iconName;
-};
-
 SettingsDialog::SettingsDialog(ownCloudGui *gui, QWidget *parent)
-    : QMainWindow(parent, Qt::WindowFlags() & ~Qt::WindowContextHelpButtonHint)
+    : QMainWindow(parent)
     , _ui(new Ui::SettingsDialog)
     , _gui(gui)
 {
-    ConfigFile cfg;
+    setObjectName(QStringLiteral("Settings")); // required as group for saveGeometry call
+    setWindowTitle(Theme::instance()->appNameGUI());
     _ui->setupUi(this);
 
+    setMinimumSize(::minimumSizeHint(this));
+
     // People perceive this as a Window, so also make Ctrl+W work
-    QAction *closeWindowAction = new QAction(this);
-    closeWindowAction->setShortcut(QKeySequence("Ctrl+W"));
-    connect(closeWindowAction, &QAction::triggered, this, &SettingsDialog::hide);
-    addAction(closeWindowAction);
+    addAction(tr("Hide"), Qt::CTRL | Qt::Key_W, this, &SettingsDialog::hide);
 
-    setObjectName("Settings"); // required as group for saveGeometry call
-    setWindowTitle(Theme::instance()->appNameGUI());
+    // TODO: fix sizing
+    _ui->quickWidget->setFixedHeight(minimumHeight() * 0.13);
+    _ui->quickWidget->engine()->addImageProvider(QStringLiteral("avatar"), new AvatarImageProvider);
+    _ui->quickWidget->setOCContext(QUrl(QStringLiteral("qrc:/qt/qml/org/ownCloud/gui/qml/AccountBar.qml")), this);
+    connect(
+        _ui->quickWidget->engine(), &QQmlEngine::quit, QApplication::instance(),
+        [this] {
+            auto box = new QMessageBox(QMessageBox::Question, tr("Quit %1").arg(Theme::instance()->appNameGUI()),
+                tr("Are you sure you want to quit %1?").arg(Theme::instance()->appNameGUI()), QMessageBox::Yes | QMessageBox::No, this);
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            connect(box, &QMessageBox::accepted, this, [] {
+                // delay quit to prevent a Qt 6.6 crash in the destructor of the dialog
+                QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+            });
+            box->open();
+        },
+        Qt::QueuedConnection);
 
-    _actionGroup = new QActionGroup(this);
-    _actionGroup->setExclusive(true);
-
-
-    if (Theme::instance()->multiAccount()) {
-        _addAccountAction = createActionWithIcon(QStringLiteral("plus-solid"), tr("Add account"));
-        _addAccountAction->setCheckable(false);
-        connect(_addAccountAction, &QAction::triggered, this, []{
-            // don't directly connect here, ocApp might not be defined yet
-            ocApp()->gui()->runNewAccountWizard();
-        });
-        _ui->toolBar->addAction(_addAccountAction);
-    }
-
-    // Note: all the actions have a '\n' because the account name is in two lines and
-    // all buttons must have the same size in order to keep a good layout
-    _activityAction = createActionWithIcon(QStringLiteral("activity"), tr("Activity"));
-    _actionGroup->addAction(_activityAction);
-    _ui->toolBar->addAction(_activityAction);
     _activitySettings = new ActivitySettings;
     _ui->stack->addWidget(_activitySettings);
     connect(_activitySettings, &ActivitySettings::guiLog, _gui,
         [this](const QString &title, const QString &msg) {
             _gui->slotShowOptionalTrayMessage(title, msg);
         });
+    ConfigFile cfg;
     _activitySettings->setNotificationRefreshInterval(cfg.notificationRefreshInterval());
 
-    QAction *generalAction = createActionWithIcon(QStringLiteral("settings"), tr("Settings"));
-    _actionGroup->addAction(generalAction);
-    _ui->toolBar->addAction(generalAction);
-    GeneralSettings *generalSettings = new GeneralSettings;
-    _ui->stack->addWidget(generalSettings);
-    QObject::connect(generalSettings, &GeneralSettings::showAbout, gui, &ownCloudGui::slotAbout);
-
-    QWidget *spacer = new QWidget();
-    spacer->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Minimum);
-    _ui->toolBar->addWidget(spacer);
-
-    const auto appNameGui = Theme::instance()->appNameGUI();
-
-    QAction *quitAction = createActionWithIcon(QStringLiteral("quit"), tr("Quit %1").arg(appNameGui));
-    quitAction->setCheckable(false);
-    connect(quitAction, &QAction::triggered, this, [this, appNameGui] {
-        const auto reply = QMessageBox::question(this, tr("Quit %1").arg(appNameGui),
-            tr("Are you sure you want to quit %1?").arg(appNameGui),
-            QMessageBox::Yes | QMessageBox::No);
-        if (reply == QMessageBox::Yes) {
-            qApp->quit();
-        }
-    });
-    _ui->toolBar->addAction(quitAction);
-
-    _actionGroupWidgets.insert(_activityAction, _activitySettings);
-    _actionGroupWidgets.insert(generalAction, generalSettings);
-
-    connect(_actionGroup, &QActionGroup::triggered, this, &SettingsDialog::slotSwitchPage);
-
-    connect(AccountManager::instance(), &AccountManager::accountAdded,
-        this, &SettingsDialog::accountAdded);
-    connect(AccountManager::instance(), &AccountManager::accountRemoved,
-        this, &SettingsDialog::accountRemoved);
-    for (const auto &ai : AccountManager::instance()->accounts()) {
-        accountAdded(ai.data());
-    }
-
-    QTimer::singleShot(1, this, &SettingsDialog::showFirstPage);
-
-    connect(_ui->hideButton, &QPushButton::clicked, this, &SettingsDialog::hide);
-
-    QAction *showLogWindow = new QAction(this);
-    showLogWindow->setShortcut(QKeySequence("F12"));
-    connect(showLogWindow, &QAction::triggered, gui, &ownCloudGui::slotToggleLogBrowser);
-    addAction(showLogWindow);
-
-    QAction *showLogWindow2 = new QAction(this);
-    showLogWindow2->setShortcut(QKeySequence(Qt::CTRL + Qt::Key_L));
-    connect(showLogWindow2, &QAction::triggered, gui, &ownCloudGui::slotToggleLogBrowser);
-    addAction(showLogWindow2);
-
-    customizeStyle();
+    _generalSettings = new GeneralSettings;
+    _ui->stack->addWidget(_generalSettings);
+    connect(_generalSettings, &GeneralSettings::showAbout, gui, &ownCloudGui::slotAbout);
+    connect(_generalSettings, &GeneralSettings::syncOptionsChanged, FolderMan::instance(), &FolderMan::slotReloadSyncOptions);
 
     cfg.restoreGeometry(this);
-    setMinimumSize(::minimumSizeHint(this));
 #ifdef Q_OS_MAC
     setActivationPolicy(ActivationPolicy::Accessory);
 #endif
+
+    connect(_ui->dialogStack, &QStackedWidget::currentChanged, this, [this] {
+        auto *w = _ui->dialogStack->currentWidget();
+        if (!w->windowTitle().isEmpty()) {
+            setWindowTitle(tr("%1 - %2").arg(Theme::instance()->appNameGUI(), w->windowTitle()));
+        } else {
+            setWindowTitle(Theme::instance()->appNameGUI());
+        }
+    });
+
+    setCurrentPage(SettingsPage::Settings);
+    auto addAccount = [this](AccountStatePtr accountStatePtr) {
+        if (!accountStatePtr)
+            return;
+        auto accountSettings = new AccountSettings(accountStatePtr, this);
+        _ui->stack->addWidget(accountSettings);
+        _widgetForAccount.insert(accountStatePtr->account().data(), accountSettings);
+        // select the first added account
+        if (_widgetForAccount.size() == 1) {
+            setCurrentAccount(accountStatePtr->account().data());
+        }
+    };
+    for (const auto &accountState : AccountManager::instance()->accounts()) {
+        addAccount(accountState);
+    }
+    // Refactor todo: make these real functions. Naive abuse of lambdas obfuscates the responsibilities of the class as important
+    // functionality is hidden in the impl instead of being clearly visible in the interface. This is very bad practice and we
+    // need to start correcting that to support maintainability.
+    connect(AccountManager::instance(), &AccountManager::accountAdded, this, addAccount);
+    connect(AccountManager::instance(), &AccountManager::accountRemoved, this, [this](AccountStatePtr accountStatePtr) {
+        if (!accountStatePtr)
+            return;
+        Account *acc = accountStatePtr->account().data();
+        if (AccountSettings *asw = _widgetForAccount.value(acc)) {
+            _ui->stack->removeWidget(asw);
+            _widgetForAccount.remove(acc);
+            asw->deleteLater();
+            // go to the settings page if the last account was removed
+            if (_widgetForAccount.isEmpty()) {
+                _ui->stack->setCurrentWidget(_generalSettings);
+            }
+        }
+    });
 }
 
 SettingsDialog::~SettingsDialog()
@@ -283,35 +181,44 @@ SettingsDialog::~SettingsDialog()
     delete _ui;
 }
 
-QSize SettingsDialog::sizeHintForChild() const
+void SettingsDialog::addModalWidget(QWidget *w)
 {
-    return ::minimumSizeHint(this) * 0.9;
-}
-
-QWidget* SettingsDialog::currentPage()
-{
-    return _ui->stack->currentWidget();
-}
-
-void SettingsDialog::changeEvent(QEvent *e)
-{
-    switch (e->type()) {
-    case QEvent::StyleChange:
-    case QEvent::PaletteChange:
-    case QEvent::ThemeChange:
-        customizeStyle();
-        break;
-    default:
-        break;
+    ownCloudGui::raise();
+    if (_ui->dialogStack->indexOf(w) == -1) {
+        _ui->dialogStack->addWidget(w);
+        _ui->dialogStack->setCurrentWidget(w);
     }
+}
 
-    QMainWindow::changeEvent(e);
+void SettingsDialog::requestModality(Account *account)
+{
+    _ui->quickWidget->setEnabled(false);
+    if (_modalStack.isEmpty()) {
+        setCurrentAccount(account);
+    }
+    _modalStack.append(account);
+    ownCloudGui::raise();
+}
+
+void SettingsDialog::ceaseModality(Account *account)
+{
+    if (_modalStack.contains(account)) {
+        _modalStack.removeOne(account);
+        if (!_modalStack.isEmpty()) {
+            setCurrentAccount(_modalStack.first());
+        }
+    }
+    _ui->quickWidget->setEnabled(_modalStack.isEmpty());
+}
+
+AccountSettings *SettingsDialog::accountSettings(Account *account) const
+{
+    return _widgetForAccount.value(account, nullptr);
 }
 
 void SettingsDialog::setVisible(bool visible)
 {
-    if (!visible)
-    {
+    if (!visible) {
         ConfigFile cfg;
         cfg.saveGeometry(this);
     }
@@ -326,161 +233,51 @@ void SettingsDialog::setVisible(bool visible)
     QMainWindow::setVisible(visible);
 }
 
-void SettingsDialog::slotSwitchPage(QAction *action)
+void SettingsDialog::setCurrentPage(SettingsPage currentPage)
 {
-    _ui->stack->setCurrentWidget(_actionGroupWidgets.value(action));
-}
-
-void SettingsDialog::showFirstPage()
-{
-    const QList<QAction *> &actions = _ui->toolBar->actions();
-    if (!actions.empty()) {
-        actions.at(_addAccountAction ? 1 : 0)->trigger();
+    _currentPage = currentPage;
+    _currentAccount = nullptr;
+    switch (_currentPage) {
+    case SettingsPage::Activity:
+        _ui->stack->setCurrentWidget(_activitySettings);
+        break;
+    case SettingsPage::Settings:
+        _ui->stack->setCurrentWidget(_generalSettings);
+        break;
+    case SettingsPage::Account:
+        // handled by set account
+        [[fallthrough]];
+    case SettingsPage::None:
+        Q_UNREACHABLE();
     }
+    Q_EMIT currentAccountChanged();
+    Q_EMIT currentPageChanged();
 }
 
-void SettingsDialog::showActivityPage()
+SettingsDialog::SettingsPage SettingsDialog::currentPage() const
 {
-    if (_activityAction) {
-        _activityAction->trigger();
-    }
-}
-
-void SettingsDialog::showIssuesList()
-{
-    if (!_activityAction)
-        return;
-    _activityAction->trigger();
-    _activitySettings->slotShowIssuesTab();
-}
-
-void SettingsDialog::accountAdded(AccountState *s)
-{
-    bool brandingSingleAccount = !Theme::instance()->multiAccount();
-
-    QAction *accountAction;
-    const QPixmap avatar = s->account()->avatar();
-    const QString actionText = brandingSingleAccount ? tr("Account") : s->account()->displayName();
-    if (avatar.isNull()) {
-        accountAction = createActionWithIcon(QStringLiteral("account"),
-            actionText);
-    } else {
-        const QIcon icon(AvatarJob::makeCircularAvatar(avatar));
-        accountAction = new ToolButtonAction(icon, actionText, this);
-    }
-
-    if (!brandingSingleAccount) {
-        accountAction->setToolTip(s->account()->displayName());
-        accountAction->setIconText(shortDisplayNameForSettings(s->account().data()));
-    }
-    _ui->toolBar->insertAction(_addAccountAction ? _ui->toolBar->actions().at(1) : _ui->toolBar->actions().at(0), accountAction);
-    auto accountSettings = new AccountSettings(s, this);
-    QString objectName = QLatin1String("accountSettings_");
-    objectName += s->account()->displayName();
-    accountSettings->setObjectName(objectName);
-    _ui->stack->insertWidget(0 , accountSettings);
-
-    _actionGroup->addAction(accountAction);
-    _actionGroupWidgets.insert(accountAction, accountSettings);
-    _actionForAccount.insert(s->account().data(), accountAction);
-    accountAction->trigger();
-
-    connect(accountSettings, &AccountSettings::folderChanged, _gui, &ownCloudGui::slotFoldersChanged);
-    connect(accountSettings, &AccountSettings::showIssuesList, this, &SettingsDialog::showIssuesList);
-    connect(s->account().data(), &Account::accountChangedAvatar, this, &SettingsDialog::slotAccountAvatarChanged);
-    connect(s->account().data(), &Account::accountChangedDisplayName, this, &SettingsDialog::slotAccountDisplayNameChanged);
-
-    // Refresh immediatly when getting online
-    connect(s, &AccountState::isConnectedChanged, this, &SettingsDialog::slotRefreshActivityAccountStateSender);
-
-    slotRefreshActivity(s);
-}
-
-void SettingsDialog::slotAccountAvatarChanged()
-{
-    Account *account = static_cast<Account *>(sender());
-    if (account && _actionForAccount.contains(account)) {
-        QAction *action = _actionForAccount[account];
-        if (action) {
-            const QPixmap pix = account->avatar();
-            if (!pix.isNull()) {
-                action->setIcon(AvatarJob::makeCircularAvatar(pix));
-            }
-        }
-    }
-}
-
-void SettingsDialog::slotAccountDisplayNameChanged()
-{
-    Account *account = static_cast<Account *>(sender());
-    if (account && _actionForAccount.contains(account)) {
-        QAction *action = _actionForAccount[account];
-        if (action) {
-            QString displayName = account->displayName();
-            action->setText(displayName);
-            action->setIconText(shortDisplayNameForSettings(account));
-        }
-    }
-}
-
-void SettingsDialog::accountRemoved(const AccountStatePtr &s)
-{
-    for (auto it = _actionGroupWidgets.begin(); it != _actionGroupWidgets.end(); ++it) {
-        auto as = qobject_cast<AccountSettings *>(*it);
-        if (!as) {
-            continue;
-        }
-        if (as->accountsState() == s.data()) {
-            _ui->toolBar->removeAction(it.key());
-
-            if (_ui->stack->currentWidget() == it.value()) {
-                showFirstPage();
-            }
-
-            it.key()->deleteLater();
-            it.value()->deleteLater();
-            _actionGroupWidgets.erase(it);
-            break;
-        }
-    }
-
-    if (_actionForAccount.contains(s->account().data())) {
-        _actionForAccount.remove(s->account().data());
-    }
-    _activitySettings->slotRemoveAccount(s);
-}
-
-void SettingsDialog::customizeStyle()
-{
-    QString highlightColor(palette().highlight().color().name());
-    QString highlightTextColor(palette().highlightedText().color().name());
-    QString dark(palette().dark().color().name());
-    QString background(palette().base().color().name());
-    _ui->toolBar->setStyleSheet(TOOLBAR_CSS().arg(background, dark, highlightColor, highlightTextColor));
-
-    const auto &toolButtonActions = findChildren<ToolButtonAction *>();
-    for (auto *a : toolButtonActions) {
-        a->updateIcon();
-    }
+    return _currentPage;
 }
 
 
-QAction *SettingsDialog::createActionWithIcon(const QString &icon, const QString &text)
+void SettingsDialog::setCurrentAccount(Account *account)
 {
-    QAction *action = new ToolButtonAction(icon, text, this);
-    return action;
+    _currentAccount = account;
+    _ui->stack->setCurrentWidget(accountSettings(account));
+    _currentPage = SettingsPage::Account;
+
+    Q_EMIT currentAccountChanged();
+    Q_EMIT currentPageChanged();
 }
 
-void SettingsDialog::slotRefreshActivityAccountStateSender()
+Account *SettingsDialog::currentAccount() const
 {
-    slotRefreshActivity(qobject_cast<AccountState*>(sender()));
+    return _currentAccount;
 }
 
-void SettingsDialog::slotRefreshActivity(AccountState *accountState)
+void SettingsDialog::addAccount()
 {
-    if (accountState) {
-        _activitySettings->slotRefresh(accountState);
-    }
+    ocApp()->gui()->runNewAccountWizard();
 }
 
 } // namespace OCC

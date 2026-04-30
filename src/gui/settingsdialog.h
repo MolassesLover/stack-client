@@ -12,24 +12,17 @@
  * for more details.
  */
 
-#ifndef SETTINGSDIALOG_H
-#define SETTINGSDIALOG_H
+#pragma once
 
-#include <QDialog>
+#include "accountstate.h"
+#include "gui/qmlutils.h"
+#include "owncloudgui.h"
+#include "progressdispatcher.h"
+
 #include <QMainWindow>
 #include <QStyledItemDelegate>
 
-#include "progressdispatcher.h"
-#include "owncloudgui.h"
-
-class QAction;
-class QActionGroup;
-class QToolBar;
-class QStandardItemModel;
-
 namespace OCC {
-
-class AccountState;
 
 namespace Ui {
     class SettingsDialog;
@@ -39,6 +32,7 @@ class Application;
 class FolderMan;
 class ownCloudGui;
 class ActivitySettings;
+class GeneralSettings;
 
 /**
  * @brief The SettingsDialog class
@@ -47,56 +41,56 @@ class ActivitySettings;
 class SettingsDialog : public QMainWindow
 {
     Q_OBJECT
-    Q_PROPERTY(QWidget* currentPage READ currentPage)
-
+    Q_PROPERTY(SettingsPage currentPage READ currentPage WRITE setCurrentPage NOTIFY currentPageChanged)
+    Q_PROPERTY(Account *currentAccount READ currentAccount WRITE setCurrentAccount NOTIFY currentAccountChanged)
+    QML_ELEMENT
+    QML_UNCREATABLE("C++ only")
+    OC_DECLARE_WIDGET_FOCUS
 public:
+    enum class SettingsPage { None, Activity, Settings, Account };
+    Q_ENUM(SettingsPage)
     explicit SettingsDialog(ownCloudGui *gui, QWidget *parent = nullptr);
     ~SettingsDialog() override;
 
-    QSize sizeHintForChild() const;
+    void addModalWidget(QWidget *w);
 
-    QWidget* currentPage();
+    void requestModality(Account *account);
+    void ceaseModality(Account *account);
 
-public slots:
-    void showFirstPage();
-    void showActivityPage();
-    void showIssuesList();
-    void slotSwitchPage(QAction *action);
-    void slotRefreshActivity(AccountState *accountState);
-    void slotRefreshActivityAccountStateSender();
-    void slotAccountAvatarChanged();
-    void slotAccountDisplayNameChanged();
+    AccountSettings *accountSettings(Account *account) const;
+
+    SettingsPage currentPage() const;
+
+    void setCurrentPage(SettingsPage currentPage);
+
+    void setCurrentAccount(Account *account);
+
+    Account *currentAccount() const;
+
+public Q_SLOTS:
+    void addAccount();
+
+
+Q_SIGNALS:
+    void currentPageChanged();
+    void currentAccountChanged();
+
 
 protected:
-    void changeEvent(QEvent *) override;
     void setVisible(bool visible) override;
 
-private slots:
-    void accountAdded(AccountState *);
-    void accountRemoved(const AccountStatePtr &);
 
 private:
-    void customizeStyle();
-
-    QAction *createActionWithIcon(const QString &iconName, const QString &text);
-
     Ui::SettingsDialog *const _ui;
 
-    QActionGroup *_actionGroup;
-    // Maps the actions from the action group to the corresponding widgets
-    QHash<QAction *, QWidget *> _actionGroupWidgets;
-
-    // Maps the action in the dialog to their according account. Needed in
-    // case the account avatar changes
-    QHash<Account *, QAction *> _actionForAccount;
+    QHash<Account *, AccountSettings *> _widgetForAccount;
 
     ActivitySettings *_activitySettings;
-
-    QAction *_activityAction;
-    QAction *_addAccountAction = nullptr;
     ownCloudGui *_gui;
+    QList<Account *> _modalStack;
 
+    GeneralSettings *_generalSettings;
+    SettingsPage _currentPage = SettingsPage::None;
+    Account *_currentAccount = nullptr;
 };
 }
-
-#endif // SETTINGSDIALOG_H

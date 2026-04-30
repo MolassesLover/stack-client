@@ -28,18 +28,10 @@ namespace OCC {
 Q_LOGGING_CATEGORY(lcMoveJob, "sync.networkjob.move", QtInfoMsg)
 Q_LOGGING_CATEGORY(lcPropagateRemoteMove, "sync.propagator.remotemove", QtInfoMsg)
 
-MoveJob::MoveJob(AccountPtr account, const QString &path,
-    const QString &destination, QObject *parent)
-    : AbstractNetworkJob(account, path, parent)
+MoveJob::MoveJob(AccountPtr account, const QUrl &url, const QString &path, const QString &destination,
+    const HeaderMap &extraHeaders, QObject *parent)
+    : AbstractNetworkJob(account, url, path, parent)
     , _destination(destination)
-{
-}
-
-MoveJob::MoveJob(AccountPtr account, const QUrl &url, const QString &destination,
-    QMap<QByteArray, QByteArray> extraHeaders, QObject *parent)
-    : AbstractNetworkJob(account, QString(), parent)
-    , _destination(destination)
-    , _url(url)
     , _extraHeaders(extraHeaders)
 {
 }
@@ -51,22 +43,15 @@ void MoveJob::start()
     for (auto it = _extraHeaders.constBegin(); it != _extraHeaders.constEnd(); ++it) {
         req.setRawHeader(it.key(), it.value());
     }
-    if (_url.isValid()) {
-        sendRequest("MOVE", _url, req);
-    } else {
-        sendRequest("MOVE", makeDavUrl(path()), req);
-    }
+    sendRequest("MOVE", req);
     AbstractNetworkJob::start();
 }
 
 
-bool MoveJob::finished()
+void MoveJob::finished()
 {
     qCInfo(lcMoveJob) << "MOVE of" << reply()->request().url() << "FINISHED WITH STATUS"
                       << replyStatusString();
-
-    emit finishedSignal();
-    return true;
 }
 
 void PropagateRemoteMove::start()
@@ -83,7 +68,7 @@ void PropagateRemoteMove::start()
     }
 
     QString remoteSource = propagator()->fullRemotePath(origin);
-    QString remoteDestination = QDir::cleanPath(propagator()->account()->davUrl().path() + propagator()->fullRemotePath(_item->_renameTarget));
+    QString remoteDestination = QDir::cleanPath(propagator()->webDavUrl().path() + propagator()->fullRemotePath(_item->_renameTarget));
 
     auto &vfs = propagator()->syncOptions()._vfs;
     auto itype = _item->_type;
@@ -140,7 +125,7 @@ void PropagateRemoteMove::start()
                                           << folderTargetAlt << "to" << folderTarget;
         }
     }
-    _job = new MoveJob(propagator()->account(), remoteSource, remoteDestination, this);
+    _job = new MoveJob(propagator()->account(), propagator()->webDavUrl(), remoteSource, remoteDestination, {}, this);
     connect(_job.data(), &MoveJob::finishedSignal, this, &PropagateRemoteMove::slotMoveJobFinished);
     propagator()->_activeJobList.append(this);
     _job->start();
@@ -148,11 +133,11 @@ void PropagateRemoteMove::start()
 
 void PropagateRemoteMove::abort(PropagatorJob::AbortType abortType)
 {
-    if (_job && _job->reply())
-        _job->reply()->abort();
-
+    if (_job) {
+        _job->abort();
+    }
     if (abortType == AbortType::Asynchronous) {
-        emit abortFinished();
+        Q_EMIT abortFinished();
     }
 }
 
@@ -202,7 +187,7 @@ void PropagateRemoteMove::finalize()
 
     // Delete old db data.
     propagator()->_journal->deleteFileRecord(_item->_originalFile);
-    vfs->setPinState(_item->_originalFile, PinState::Inherited);
+    std::ignore = vfs->setPinState(_item->_originalFile, PinState::Inherited);
 
     SyncFileItem newItem(*_item);
     newItem._type = _item->_type;
@@ -246,7 +231,7 @@ bool PropagateRemoteMove::adjustSelectiveSync(SyncJournalDb *journal, const QStr
     bool ok;
     // We only care about preserving the blacklist.   The white list should anyway be empty.
     // And the undecided list will be repopulated on the next sync, if there is anything too big.
-    QStringList list = journal->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);
+    auto list = journal->getSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, &ok);
     if (!ok)
         return false;
 
@@ -256,15 +241,19 @@ bool PropagateRemoteMove::adjustSelectiveSync(SyncJournalDb *journal, const QStr
     QString from = from_ + QLatin1String("/");
     QString to = to_ + QLatin1String("/");
 
+    QSet<QString> out;
+    out.reserve(list.size());
     for (auto it = list.begin(); it != list.end(); ++it) {
         if (it->startsWith(from)) {
-            *it = it->replace(0, from.size(), to);
+            out.insert(QString(*it).replace(0, from.size(), to));
             changed = true;
+        } else {
+            out.insert(*it);
         }
     }
 
     if (changed) {
-        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, list);
+        journal->setSelectiveSyncList(SyncJournalDb::SelectiveSyncBlackList, out);
     }
     return true;
 }

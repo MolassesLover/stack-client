@@ -12,20 +12,17 @@
  * for more details.
  */
 
-#include <QtCore>
 #include <QAbstractListModel>
-#include <QWidget>
-#include <QIcon>
-#include <QJsonObject>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QtCore>
 
 #include "account.h"
-#include "accountstate.h"
 #include "accountmanager.h"
-#include "accessmanager.h"
+#include "accountstate.h"
 #include "folderman.h"
-#include "guiutility.h"
 #include "models.h"
+#include "networkjobs/jsonjob.h"
 
 #include "activitydata.h"
 #include "activitylistmodel.h"
@@ -37,6 +34,12 @@ Q_LOGGING_CATEGORY(lcActivity, "gui.activity", QtInfoMsg)
 ActivityListModel::ActivityListModel(QObject *parent)
     : QAbstractTableModel(parent)
 {
+    connect(AccountManager::instance(), &AccountManager::accountRemoved, this, [this](const AccountStatePtr &accountStatePtr) {
+        _activityLists.remove(accountStatePtr.get());
+        if (auto *job = _currentlyFetching.take(accountStatePtr.get())) {
+            job->abort();
+        }
+    });
 }
 
 QVariant ActivityListModel::data(const QModelIndex &index, int role) const
@@ -47,7 +50,7 @@ QVariant ActivityListModel::data(const QModelIndex &index, int role) const
     }
 
     const auto &a = _finalList.at(index.row());
-    const AccountStatePtr accountState = AccountManager::instance()->account(a.uuid());
+    const AccountStatePtr accountState = AccountManager::instance()->accountState(a.accountUuid());
     if (!accountState) {
         return {};
     }
@@ -89,11 +92,7 @@ QVariant ActivityListModel::data(const QModelIndex &index, int role) const
     case Qt::DecorationRole:
         switch (column) {
         case ActivityRole::Text:
-            if (!accountState->account()->avatar().isNull()) {
-                return QIcon(accountState->account()->avatar());
-            } else {
-                return Utility::getCoreIcon(QStringLiteral("account"));
-            }
+            return accountState->account()->avatar();
         default:
             return {};
         }
@@ -170,10 +169,10 @@ bool ActivityListModel::canFetchMore(const QModelIndex &) const
         return true;
 
     for (auto i = _activityLists.begin(); i != _activityLists.end(); ++i) {
-        AccountState *ast = i.key();
-        if (ast && ast->isConnected()) {
+        AccountStatePtr accountState = i.key();
+        if (accountState && accountState->isConnected()) {
             ActivityList activities = i.value();
-            if (activities.count() == 0 && !_currentlyFetching.contains(ast)) {
+            if (activities.count() == 0 && !_currentlyFetching.contains(accountState)) {
                 return true;
             }
         }
@@ -182,16 +181,17 @@ bool ActivityListModel::canFetchMore(const QModelIndex &) const
     return false;
 }
 
-void ActivityListModel::startFetchJob(AccountState *ast)
+void ActivityListModel::startFetchJob(AccountStatePtr ast)
 {
     if (!ast || !ast->isConnected()) {
         return;
     }
-    JsonApiJob *job = new JsonApiJob(ast->account(), QStringLiteral("ocs/v2.php/cloud/activity"), this);
-    QObject::connect(job, &JsonApiJob::jsonReceived,
-        this, [job, ast, this](const QJsonDocument &json, int statusCode) {
+    auto *job = new JsonApiJob(ast->account(), QStringLiteral("ocs/v2.php/cloud/activity"), { { QStringLiteral("page"), QStringLiteral("0") }, { QStringLiteral("pagesize"), QStringLiteral("100") } }, {}, this);
+
+    QObject::connect(
+        job, &JsonApiJob::finishedSignal, this, [job, ast, this] {
             _currentlyFetching.remove(ast);
-            const auto activities = json.object().value(QStringLiteral("ocs")).toObject().value(QStringLiteral("data")).toArray();
+            const auto activities = job->data().value(QStringLiteral("ocs")).toObject().value(QStringLiteral("data")).toArray();
 
             /*
              * in case the activity app is disabled or not installed, the server returns an empty 500 response instead of a response
@@ -200,7 +200,7 @@ void ActivityListModel::startFetchJob(AccountState *ast)
              * to support this new behavior, we have to fake the expected status code
              */
             if (job->reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-                emit activityJobStatusCode(ast, 999);
+                Q_EMIT activityJobStatusCode(ast, 999);
                 return;
             }
 
@@ -208,29 +208,21 @@ void ActivityListModel::startFetchJob(AccountState *ast)
             list.reserve(activities.size());
             for (const auto &activ : activities) {
                 const auto json = activ.toObject();
-                list.append(Activity { Activity::ActivityType,
-                    json.value(QStringLiteral("id")).toVariant().value<Activity::Identifier>(),
-                    ast->account(),
-                    json.value(QStringLiteral("subject")).toString(),
-                    json.value(QStringLiteral("message")).toString(),
-                    json.value(QStringLiteral("file")).toString(),
-                    QUrl(json.value(QStringLiteral("link")).toString()),
-                    QDateTime::fromString(json.value(QStringLiteral("date")).toString(), Qt::ISODate) });
+                list.append(Activity{Activity::ActivityType, json.value(QStringLiteral("id")).toString(), ast->account(),
+                    json.value(QStringLiteral("subject")).toString(), json.value(QStringLiteral("message")).toString(),
+                    json.value(QStringLiteral("file")).toString(), QUrl(json.value(QStringLiteral("link")).toString()),
+                    QDateTime::fromString(json.value(QStringLiteral("date")).toString(), Qt::ISODate)});
             }
 
             _activityLists[ast] = std::move(list);
 
-            emit activityJobStatusCode(ast, statusCode);
+            Q_EMIT activityJobStatusCode(ast, job->ocsStatus());
 
             combineActivityLists();
         });
-    QUrlQuery params;
-    params.addQueryItem(QStringLiteral("page"), QStringLiteral("0"));
-    params.addQueryItem(QStringLiteral("pagesize"), QStringLiteral("100"));
-    job->addQueryParams(params);
 
-    _currentlyFetching.insert(ast);
-    qCInfo(lcActivity) << "Start fetching activities for " << ast->account()->displayName();
+    _currentlyFetching.insert(ast, job);
+    qCInfo(lcActivity) << "Start fetching activities for " << ast->account()->displayNameWithHost();
     job->start();
 }
 
@@ -238,7 +230,7 @@ void ActivityListModel::startFetchJob(AccountState *ast)
 void ActivityListModel::combineActivityLists()
 {
     ActivityList resultList;
-    for (const ActivityList &list : qAsConst(_activityLists)) {
+    for (const ActivityList &list : std::as_const(_activityLists)) {
         resultList.append(list);
     }
     setActivityList(std::move(resultList));
@@ -254,14 +246,14 @@ void ActivityListModel::setActivityList(const ActivityList &&resultList)
 void ActivityListModel::fetchMore(const QModelIndex &)
 {
     for (const AccountStatePtr &asp : AccountManager::instance()->accounts()) {
-        if (!_activityLists.contains(asp.data()) && asp->isConnected()) {
-            _activityLists[asp.data()] = ActivityList();
-            startFetchJob(asp.data());
+        if (!_activityLists.contains(asp) && asp->isConnected()) {
+            _activityLists[asp] = ActivityList();
+            startFetchJob(asp);
         }
     }
 }
 
-void ActivityListModel::slotRefreshActivity(AccountState *ast)
+void ActivityListModel::slotRefreshActivity(const AccountStatePtr &ast)
 {
     if (ast && _activityLists.contains(ast)) {
         _activityLists.remove(ast);
@@ -269,9 +261,9 @@ void ActivityListModel::slotRefreshActivity(AccountState *ast)
     startFetchJob(ast);
 }
 
-void ActivityListModel::slotRemoveAccount(const AccountStatePtr &ast)
+void ActivityListModel::slotRemoveAccount(AccountStatePtr ast)
 {
-    if (_activityLists.contains(ast.data())) {
+    if (_activityLists.contains(ast)) {
         const auto accountToRemove = ast->account()->uuid();
 
         QMutableListIterator<Activity> it(_finalList);
@@ -279,7 +271,7 @@ void ActivityListModel::slotRemoveAccount(const AccountStatePtr &ast)
         int i = 0;
         while (it.hasNext()) {
             Activity activity = it.next();
-            if (activity.uuid() == accountToRemove) {
+            if (activity.accountUuid() == accountToRemove) {
                 beginRemoveRows(QModelIndex(), i, i);
                 it.remove();
                 endRemoveRows();
@@ -287,8 +279,8 @@ void ActivityListModel::slotRemoveAccount(const AccountStatePtr &ast)
                 ++i;
             }
         }
-        _activityLists.remove(ast.data());
-        _currentlyFetching.remove(ast.data());
+        _activityLists.remove(ast);
+        _currentlyFetching.remove(ast);
     }
 }
 }

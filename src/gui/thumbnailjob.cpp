@@ -19,20 +19,28 @@
 namespace OCC {
 
 ThumbnailJob::ThumbnailJob(const QString &path, AccountPtr account, QObject *parent)
-    : AbstractNetworkJob(account, QLatin1String("index.php/apps/files/api/v1/thumbnail/150/150/") + path, parent)
+    : AbstractNetworkJob(account, account->url(), QStringLiteral("index.php/apps/files/api/v1/thumbnail/150/150") + path, parent)
 {
-    setIgnoreCredentialFailure(true);
+    Q_ASSERT(path.startsWith(QLatin1Char('/')));
+    setForceIgnoreCredentialFailure(true);
 }
 
 void ThumbnailJob::start()
 {
-    sendRequest("GET", makeAccountUrl(path()));
+    sendRequest("GET");
     AbstractNetworkJob::start();
 }
 
-bool ThumbnailJob::finished()
+void ThumbnailJob::finished()
 {
-    emit jobFinished(reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), reply()->readAll());
-    return true;
+    const auto result = reply()->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    QPixmap p;
+    if (result == 200) {
+        p.loadFromData(reply()->readAll());
+        if (p.isNull()) {
+            qWarning() << Q_FUNC_INFO << "Invalid thumbnail";
+        }
+    }
+    Q_EMIT jobFinished(result, p);
 }
 }

@@ -1,1 +1,1 @@
-{ pkgs ? import <nixpkgs> { } }: pkgs.callPackage ./stack-client.nix { }
+{ pkgs ? import <nixpkgs> { } }: pkgs.callPackage ./misc/nix/stack-client.nix { }

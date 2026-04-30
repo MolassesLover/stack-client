@@ -15,13 +15,14 @@
 #ifndef MIRALL_FOLDERWATCHER_WIN_H
 #define MIRALL_FOLDERWATCHER_WIN_H
 
-#include <QThread>
 #include <QAtomicInt>
-#include <windows.h>
+#include <QThread>
+#include <qt_windows.h>
 
 namespace OCC {
 
 class FolderWatcher;
+class FolderWatcherPrivate;
 
 /**
  * @brief The WatcherThread class
@@ -31,37 +32,34 @@ class WatcherThread : public QThread
 {
     Q_OBJECT
 public:
-    WatcherThread(const QString &path)
-        : QThread()
-        , _path(path + (path.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")))
-        , _directory(0)
-        , _resultEvent(0)
-        , _stopEvent(0)
-        , _done(false)
-    {
-    }
-
-    ~WatcherThread();
+    WatcherThread(FolderWatcherPrivate *parent, const QString &path);
+    ~WatcherThread() override;
 
     void stop();
 
 protected:
-    void run();
-    void watchChanges(size_t fileNotifyBufferSize,
-        bool *increaseBufferSize);
+    enum class WatchChanges {
+        Done,
+        NeedBiggerBuffer,
+        Error,
+    };
+
+    void run() override;
+    WatchChanges watchChanges(size_t fileNotifyBufferSize);
+    void processEntries(FILE_NOTIFY_INFORMATION *curEntry);
     void closeHandle();
 
-signals:
-    void changed(const QString &path);
+Q_SIGNALS:
+    void changed(const QSet<QString> &path);
     void lostChanges();
-    void ready();
 
 private:
-    QString _path;
+    FolderWatcherPrivate *_parent;
+    const QString _path;
+    const QString _longPath;
     HANDLE _directory;
     HANDLE _resultEvent;
     HANDLE _stopEvent;
-    QAtomicInt _done;
 };
 
 /**
@@ -73,14 +71,19 @@ class FolderWatcherPrivate : public QObject
     Q_OBJECT
 public:
     FolderWatcherPrivate(FolderWatcher *p, const QString &path);
-    ~FolderWatcherPrivate();
+    ~FolderWatcherPrivate() override;
 
     /// Set to non-zero once the WatcherThread is capturing events.
-    QAtomicInt _ready;
+    bool isReady() const
+    {
+        return _ready;
+    }
 
 private:
     FolderWatcher *_parent;
-    WatcherThread *_thread;
+    QScopedPointer<WatcherThread> _thread;
+    bool _ready = false;
+    friend class WatcherThread;
 };
 }
 

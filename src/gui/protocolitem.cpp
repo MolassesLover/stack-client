@@ -16,10 +16,7 @@
 #include "folderman.h"
 #include "progressdispatcher.h"
 
-#include <QApplication>
-#include <QFileInfo>
 #include <QMenu>
-#include <QPointer>
 
 
 using namespace OCC;
@@ -35,18 +32,13 @@ ProtocolItem::ProtocolItem(Folder *folder, const SyncFileItemPtr &item)
     , _sizeIsRelevant(ProgressInfo::isSizeDependent(*item))
 {
     if (!item->_responseTimeStamp.isEmpty()) {
-        _timestamp = QDateTime::fromString(QString::fromUtf8(item->_responseTimeStamp), Qt::RFC2822Date);
+        _timestamp = Utility::parseRFC1123Date(QString::fromUtf8(item->_responseTimeStamp));
     } else {
         _timestamp = QDateTime::currentDateTimeUtc();
     }
     if (_message.isEmpty()) {
         _message = Progress::asResultString(*item);
     }
-}
-
-ProtocolItem::ProtocolItem(const QString &folder, const SyncFileItemPtr &item)
-    : ProtocolItem(FolderMan::instance()->folder(folder), item)
-{
 }
 
 QString ProtocolItem::path() const

@@ -23,24 +23,31 @@ class QMenu;
 
 namespace OCC {
 
-class SignalledQSortFilterProxyModel : public QSortFilterProxyModel
-{
-    Q_OBJECT
-
-public:
-    SignalledQSortFilterProxyModel(QObject *parent = nullptr);
-
-    void setFilterFixedStringSignalled(const QString &pattern);
-
-signals:
-    void filterChanged();
-};
-
 namespace Models {
+    Q_NAMESPACE
+
     enum DataRoles {
         UnderlyingDataRole = Qt::UserRole + 100,
-        StringFormatWidthRole // The width for a cvs formated column
+        StringFormatWidthRole, // The width for a cvs formatted column
+
+        // data() should return boolean values for this role to work in conjunction with FilteringProxyModel
+        FilterRole,
     };
+    Q_ENUM_NS(DataRoles)
+
+    class SignalledQSortFilterProxyModel : public QSortFilterProxyModel
+    {
+        Q_OBJECT
+
+    public:
+        using QSortFilterProxyModel::QSortFilterProxyModel;
+
+        void setFilterFixedStringSignalled(const QString &pattern);
+
+    Q_SIGNALS:
+        void filterChanged();
+    };
+
 
     /**
      * Returns a cvs representation of a table
@@ -69,5 +76,13 @@ namespace Models {
     {
         return range<T>(0, end);
     }
+
+    class FilteringProxyModel : public QSortFilterProxyModel
+    {
+        using QSortFilterProxyModel::QSortFilterProxyModel;
+
+    protected:
+        bool filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const override;
+    };
 } // OCC::Models namespace
 } // OCC namespace

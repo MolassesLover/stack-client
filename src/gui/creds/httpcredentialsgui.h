@@ -16,10 +16,12 @@
 #pragma once
 #include "creds/httpcredentials.h"
 #include "creds/oauth.h"
+
 #include <QPointer>
-#include <QTcpServer>
 
 namespace OCC {
+
+class AccountModalWidget;
 
 /**
  * @brief The HttpCredentialsGui class
@@ -29,39 +31,32 @@ class HttpCredentialsGui : public HttpCredentials
 {
     Q_OBJECT
 public:
-    HttpCredentialsGui()
-        : HttpCredentials()
-    {
-    }
-    HttpCredentialsGui(const QString &user, const QString &password)
-        : HttpCredentials(DetermineAuthTypeJob::AuthType::Basic, user, password)
-    {
-    }
+    HttpCredentialsGui() = default;
 
-    HttpCredentialsGui(const QString &user, const QString &password, const QString &refreshToken)
-        : HttpCredentials(DetermineAuthTypeJob::AuthType::OAuth, user, password)
-    {
-        _refreshToken = refreshToken;
-    }
+    HttpCredentialsGui(const QString &loginUser, const QString &password);
 
-    void openBrowser();
+    HttpCredentialsGui(const QString &davUser, const QString &password, const QString &refreshToken);
+
     /**
      * This will query the server and either uses OAuth via _asyncAuth->start()
      * or call showDialog to ask the password
      */
     void askFromUser() override;
 
-    static QString requestAppPasswordText(const Account *account);
-private slots:
-    void asyncAuthResult(OAuth::Result, const QString &user, const QString &accessToken, const QString &refreshToken);
-    void showDialog();
-    void askFromUserAsync();
 
-signals:
-    void authorisationLinkChanged();
+private Q_SLOTS:
+    void asyncAuthResult(OAuth::Result, const QString &accessToken, const QString &refreshToken);
+    void showDialog();
+
+Q_SIGNALS:
+    void oAuthLoginAccepted();
+    void oAuthErrorOccurred();
 
 private:
-    QScopedPointer<OAuth, QScopedPointerObjectDeleteLater<OAuth>> _asyncAuth;
+    void startOAuth();
+
+    QScopedPointer<AccountBasedOAuth, QScopedPointerObjectDeleteLater<AccountBasedOAuth>> _asyncAuth;
+    QPointer<AccountModalWidget> _modalWidget;
 };
 
 } // namespace OCC

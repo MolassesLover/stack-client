@@ -17,9 +17,9 @@
 #include "common/utility.h"
 #include "filesystem.h"
 
-#include "csync/vio/csync_vio_local.h"
-
 #include <QCoreApplication>
+
+#include <bitset>
 
 namespace OCC {
 
@@ -38,7 +38,7 @@ SyncJournalFileRecord SyncFileItem::toSyncJournalFileRecordWithInode(const QStri
     if (rec._type == ItemTypeVirtualFileDehydration)
         rec._type = ItemTypeVirtualFile;
 
-    rec._etag = _etag;
+    rec._etag = _etag.toUtf8();
     rec._fileId = _fileId;
     rec._fileSize = _size;
     rec._remotePerm = _remotePerm;
@@ -66,7 +66,7 @@ SyncFileItemPtr SyncFileItem::fromSyncJournalFileRecord(const SyncJournalFileRec
     item->_inode = rec._inode;
     item->_modtime = rec._modtime;
     item->_type = rec._type;
-    item->_etag = rec._etag;
+    item->_etag = QString::fromUtf8(rec._etag);
     item->_fileId = rec._fileId;
     item->_size = rec._fileSize;
     item->_remotePerm = rec._remotePerm;
@@ -75,9 +75,22 @@ SyncFileItemPtr SyncFileItem::fromSyncJournalFileRecord(const SyncJournalFileRec
     return item;
 }
 
-QString SyncFileItem::statusEnumDisplayName(Status s)
+SyncInstruction SyncFileItem::instruction() const
 {
-    // TODO: 2.11 enumDisplayName  https://github.com/owncloud/client/issues/9043
+    return _instruction;
+}
+
+void SyncFileItem::setInstruction(SyncInstruction instruction)
+{
+    // only one instruction is allowed
+    // with c++23 this can be made a static_assert
+    Q_ASSERT(std::bitset<sizeof(SyncFileItem)>(instruction).count() == 1);
+    _instruction = instruction;
+}
+
+template <>
+QString Utility::enumToDisplayName(SyncFileItem::Status s)
+{
     switch (s) {
     case SyncFileItem::NoStatus:
         return QCoreApplication::translate("SyncFileItem::Status", "Undefined");
@@ -103,6 +116,8 @@ QString SyncFileItem::statusEnumDisplayName(Status s)
         return QCoreApplication::translate("SyncFileItem::Status", "Excluded");
     case OCC::SyncFileItem::Message:
         return QCoreApplication::translate("SyncFileItem::Status", "Message");
+    case OCC::SyncFileItem::FilenameReserved:
+        return QCoreApplication::translate("SyncFileItem::Status", "Filename Reserved");
     case OCC::SyncFileItem::StatusCount:
         Q_UNREACHABLE();
     }
@@ -117,7 +132,11 @@ QDebug operator<<(QDebug debug, const OCC::SyncFileItem *item)
     } else {
         QDebugStateSaver saver(debug);
         debug.setAutoInsertSpaces(false);
-        debug << "OCC::SyncFileItem(destination=" << item->destination() << ", type=" << item->_type << ", status=" << item->_status << ")";
+        debug << "OCC::SyncFileItem(file=" << item->_file;
+        if (!item->_renameTarget.isEmpty()) {
+            debug << ", destination=" << item->destination();
+        }
+        debug << ", type=" << item->_type << ", instruction=" << item->instruction() << ", status=" << item->_status << ")";
     }
     return debug;
 }

@@ -42,16 +42,12 @@ public:
     {
     }
 
-    void storeHash(uint hash)
+    void storeHash(size_t hash)
     {
         hashBits.setBit((hash & 0xFFFF) % NumBits);
         hashBits.setBit((hash >> 16) % NumBits);
     }
-    bool isHashMaybeStored(uint hash) const
-    {
-        return hashBits.testBit((hash & 0xFFFF) % NumBits)
-            && hashBits.testBit((hash >> 16) % NumBits);
-    }
+    bool isHashMaybeStored(size_t hash) const { return hashBits.testBit((hash & 0xFFFF) % NumBits) && hashBits.testBit((hash >> 16) % NumBits); }
 
 private:
     QBitArray hashBits;
@@ -77,16 +73,13 @@ public:
         sendMessage(QStringLiteral("ERROR:") + message, doWait);
     }
 
-    void sendMessageIfDirectoryMonitored(const QString &message, uint systemDirectoryHash) const
+    void sendMessageIfDirectoryMonitored(const QString &message, size_t systemDirectoryHash) const
     {
         if (_monitoredDirectoriesBloomFilter.isHashMaybeStored(systemDirectoryHash))
             sendMessage(message, false);
     }
 
-    void registerMonitoredDirectory(uint systemDirectoryHash)
-    {
-        _monitoredDirectoriesBloomFilter.storeHash(systemDirectoryHash);
-    }
+    void registerMonitoredDirectory(size_t systemDirectoryHash) { _monitoredDirectoriesBloomFilter.storeHash(systemDirectoryHash); }
 
 private:
     BloomFilter _monitoredDirectoriesBloomFilter;
@@ -97,12 +90,12 @@ class ListenerClosure : public QObject
     Q_OBJECT
 public:
     using CallbackFunction = std::function<void()>;
-    ListenerClosure(CallbackFunction callback)
+    ListenerClosure(const CallbackFunction &callback)
         : callback_(callback)
     {
     }
 
-public slots:
+public Q_SLOTS:
     void closureSlot()
     {
         callback_();
@@ -142,13 +135,13 @@ class SocketApiJobV2 : public QObject
 {
     Q_OBJECT
 public:
-    explicit SocketApiJobV2(const QSharedPointer<SocketListener> &socketListener, const QByteArray &command, const QJsonObject &arguments);
+    explicit SocketApiJobV2(const QSharedPointer<SocketListener> &socketListener, const QString &command, const QJsonObject &arguments);
 
     void success(const QJsonObject &response) const;
     void failure(const QString &error) const;
 
     const QJsonObject &arguments() const { return _arguments; }
-    QByteArray command() const { return _command; }
+    QString command() const { return _command; }
 
     QString warning() const;
     void setWarning(const QString &warning);
@@ -160,7 +153,7 @@ private:
     void doFinish(const QJsonObject &obj) const;
 
     QSharedPointer<SocketListener> _socketListener;
-    const QByteArray _command;
+    const QString _command;
     QString _jobId;
     QJsonObject _arguments;
     QString _warning;

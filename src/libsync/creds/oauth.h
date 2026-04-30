@@ -23,7 +23,7 @@
 
 
 namespace OCC {
-class SimpleNetworkJob;
+class JsonJob;
 
 /**
  * Job that do the authorization grant and fetch the access token
@@ -46,74 +46,114 @@ class SimpleNetworkJob;
  *                +-> Request the user_id is not present
  *                |     |
  *                v     v
- *              finalize(...): emit result(...)
+ *              finalize(...): Q_EMIT result(...)
  *
  */
 class OWNCLOUDSYNC_EXPORT OAuth : public QObject
 {
     Q_OBJECT
 public:
-    enum Result { NotSupported,
-        LoggedIn,
-        LoggedInAppPassword,
-        Error };
-    Q_ENUM(Result);
+    enum Result { NotSupported, LoggedIn, Error, ErrorInsecureUrl };
+    Q_ENUM(Result)
+    enum class TokenEndpointAuthMethods : char { client_secret_basic, client_secret_post };
+    Q_ENUM(TokenEndpointAuthMethods)
 
-    OAuth(Account *account, QObject *parent);
+    enum class PromptValuesSupported : char { none = 0, consent = 1 << 0, select_account = 1 << 1, login = 1 << 2, create = 1 << 3 };
+    Q_ENUM(PromptValuesSupported)
+    Q_DECLARE_FLAGS(PromptValuesSupportedFlags, PromptValuesSupported)
+
+    OAuth(const QUrl &serverUrl, const QString &davUser, QNetworkAccessManager *networkAccessManager, const QVariantMap &dynamicRegistrationData, QObject *parent);
     ~OAuth() override;
-    void startAuthentication();
-    void refreshAuthentication(const QString &refreshToken);
+
+    virtual void startAuthentication();
     void openBrowser();
     QUrl authorisationLink() const;
-    /**
-     * Call the callback when the call to the well-known endpoint finishes.
-     * (or immediatly if it is ready)
-     * The callback will not be called if this object gets destroyed
-     */
-    void authorisationLinkAsync(std::function<void(const QUrl&)> callback) const;
 
-signals:
+    void setDavUser(const QString &davUser);
+    QString davUser() const;
+
+    static void saveDynamicRegistrationDataForAccount(const AccountPtr &accountPtr, const QVariantMap &dynamicRegistrationData);
+
+Q_SIGNALS:
     /**
      * The state has changed.
      * when logged in, token has the value of the token.
      */
-    void result(OAuth::Result result, const QString &user = QString(), const QString &token = QString(), const QString &refreshToken = QString());
+    void result(OAuth::Result result, const QString &token = QString(), const QString &refreshToken = QString());
 
     /**
      * emitted when the call to the well-known endpoint is finished
      */
-    void authorisationLinkChanged(const QUrl &);
-
-    void refreshError(QNetworkReply::NetworkError error, const QString &errorString);
-    void refreshFinished(const QString &accessToken, const QString &refreshToken);
+    void authorisationLinkChanged();
 
     void fetchWellKnownFinished();
 
-private:
-    void fetchWellKnown();
-    void finalize(const QPointer<QTcpSocket> &socket, const QString &accessToken,
-        const QString &refreshToken, const QString &userId, const QUrl &messageUrl);
+    void dynamicRegistrationDataReceived(const QVariantMap &dynamicRegistrationData);
 
-    SimpleNetworkJob *postTokenRequest(const QList<QPair<QString, QString>> &queryItems);
+protected:
+    void updateDynamicRegistration();
 
-    QByteArray generateRandomString(size_t size) const;
-
-
-    Account* _account;
-    QTcpServer _server;
-    bool _wellKnownFinished = false;
+    QUrl _serverUrl;
+    QString _davUser;
+    QVariantMap _dynamicRegistrationData;
+    QNetworkAccessManager *_networkAccessManager;
+    bool _isRefreshingToken = false;
 
     QString _clientId;
     QString _clientSecret;
 
+    QUrl _registrationEndpoint;
+
+    virtual void fetchWellKnown();
+
+    QNetworkReply *postTokenRequest(QUrlQuery &&queryItems);
+
+
+private:
+    void finalize(const QPointer<QTcpSocket> &socket, const QString &accessToken, const QString &refreshToken, const QUrl &messageUrl);
+
+    QByteArray generateRandomString(size_t size) const;
+
+    QTcpServer _server;
+    bool _wellKnownFinished = false;
+
     QUrl _authEndpoint;
     QUrl _tokenEndpoint;
-    QUrl _registrationEndpoint;
     QString _redirectUrl;
     QByteArray _pkceCodeVerifier;
     QByteArray _state;
 
-    bool _isRefreshingToken = false;
+    TokenEndpointAuthMethods _endpointAuthMethod = TokenEndpointAuthMethods::client_secret_basic;
+    PromptValuesSupportedFlags _supportedPromptValues = {PromptValuesSupported::consent, PromptValuesSupported::select_account};
 };
 
+/**
+ * This variant of OAuth uses an account's network access manager etc.
+ * Instead of relying on the user to provide a working server URL, a CheckServerJob is run upon start(), which also stores the fetched cookies in the account's state.
+ * Furthermore, it takes care of storing and loading the dynamic registration data in the account's credentials manager.
+ */
+class OWNCLOUDSYNC_EXPORT AccountBasedOAuth : public OAuth
+{
+    Q_OBJECT
+
+public:
+    explicit AccountBasedOAuth(AccountPtr account, QObject *parent = nullptr);
+
+    void startAuthentication() override;
+
+    void refreshAuthentication(const QString &refreshToken);
+
+Q_SIGNALS:
+    void refreshError(QNetworkReply::NetworkError error, const QString &errorString);
+    void refreshFinished(const QString &accessToken, const QString &refreshToken);
+
+protected:
+    void fetchWellKnown() override;
+
+private:
+    AccountPtr _account;
+};
+
+QString OWNCLOUDSYNC_EXPORT toString(OAuth::PromptValuesSupportedFlags s);
+Q_DECLARE_OPERATORS_FOR_FLAGS(OAuth::PromptValuesSupportedFlags)
 } // namespace OCC

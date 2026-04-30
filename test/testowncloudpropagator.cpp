@@ -7,8 +7,9 @@
 #include <QtTest>
 #include <QDebug>
 
-#include "propagatedownload.h"
 #include "owncloudpropagator_p.h"
+#include "propagatedownload.h"
+#include "qchar.h"
 
 using namespace OCC;
 namespace OCC {
@@ -19,7 +20,7 @@ class TestOwncloudPropagator : public QObject
 {
     Q_OBJECT
 
-private slots:
+private Q_SLOTS:
     void testUpdateErrorFromSession()
     {
 //        OwncloudPropagator propagator( NULL, QLatin1String("test1"), QLatin1String("test2"), new ProgressDatabase);
@@ -31,49 +32,35 @@ private slots:
         QString fn;
         // without dir
         for (int i = 1; i <= 1000; i++) {
-            fn+="F";
+            fn += QLatin1String("F");
             QString tmpFileName = createDownloadTmpFileName(fn);
-            if (tmpFileName.contains('/')) {
-                tmpFileName = tmpFileName.mid(tmpFileName.lastIndexOf('/')+1);
+            if (tmpFileName.contains(QLatin1Char('/'))) {
+                tmpFileName = tmpFileName.mid(tmpFileName.lastIndexOf(QLatin1Char('/')) + 1);
             }
             QVERIFY( tmpFileName.length() > 0);
             QVERIFY( tmpFileName.length() <= 254);
         }
         // with absolute dir
-        fn = "/Users/guruz/ownCloud/rocks/GPL";
+        fn = QStringLiteral("/Users/guruz/ownCloud/rocks/GPL");
         for (int i = 1; i < 1000; i++) {
-            fn+="F";
+            fn += QLatin1Char('F');
             QString tmpFileName = createDownloadTmpFileName(fn);
-            if (tmpFileName.contains('/')) {
-                tmpFileName = tmpFileName.mid(tmpFileName.lastIndexOf('/')+1);
+            if (tmpFileName.contains(QLatin1Char('/'))) {
+                tmpFileName = tmpFileName.mid(tmpFileName.lastIndexOf(QLatin1Char('/')) + 1);
             }
             QVERIFY( tmpFileName.length() > 0);
             QVERIFY( tmpFileName.length() <= 254);
         }
         // with relative dir
-        fn = "rocks/GPL";
+        fn = QStringLiteral("rocks/GPL");
         for (int i = 1; i < 1000; i++) {
-            fn+="F";
+            fn += QLatin1String("F");
             QString tmpFileName = createDownloadTmpFileName(fn);
-            if (tmpFileName.contains('/')) {
-                tmpFileName = tmpFileName.mid(tmpFileName.lastIndexOf('/')+1);
+            if (tmpFileName.contains(QLatin1Char('/'))) {
+                tmpFileName = tmpFileName.mid(tmpFileName.lastIndexOf(QLatin1Char('/')) + 1);
             }
             QVERIFY( tmpFileName.length() > 0);
             QVERIFY( tmpFileName.length() <= 254);
-        }
-    }
-
-    void testParseEtag()
-    {
-        typedef QPair<const char*, const char*> Test;
-        QList<Test> tests;
-        tests.append(Test("\"abcd\"", "abcd"));
-        tests.append(Test("\"\"", ""));
-        tests.append(Test("\"fii\"-gzip", "fii"));
-        tests.append(Test("W/\"foo\"", "foo"));
-
-        for (const auto &test : qAsConst(tests)) {
-            QCOMPARE(parseEtag(test.first), QByteArray(test.second));
         }
     }
 };

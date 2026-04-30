@@ -13,120 +13,35 @@
  */
 
 #include "guiutility.h"
+#include "gui/application.h"
+#include "gui/settingsdialog.h"
+#include "libsync/filesystem.h"
+#include "libsync/theme.h"
 
-#include <QClipboard>
 #include <QApplication>
 #include <QDesktopServices>
 #include <QLoggingCategory>
 #include <QMessageBox>
+#include <QQuickWidget>
 #include <QUrlQuery>
-#include <QIcon>
 
-#ifdef Q_OS_WIN
-#include <QMetaMethod>
+namespace OCC {
+Q_LOGGING_CATEGORY(lcGuiUtility, "gui.utility", QtInfoMsg)
+}
 
-#include <QtWinExtras/qwinfunctions.h>
-#include <qt_windows.h>
+namespace {
+const QString dirTag()
+{
+    return QStringLiteral("com.owncloud.spaces.app");
+}
 
-#include <chrono>
-#include <thread>
-
-using namespace std::chrono;
-using namespace std::chrono_literals;
-
-#include "version.h"
-#endif
-
-#include "theme.h"
-
-#include "common/asserts.h"
+const QString uuidTag()
+{
+    return QStringLiteral("com.owncloud.spaces.account-uuid");
+}
+} // anonymous namespace
 
 using namespace OCC;
-
-Q_LOGGING_CATEGORY(lcUtility, "gui.utility", QtInfoMsg)
-
-#ifdef Q_OS_WIN
-namespace {
-
-// TODO: 2.11 move to the new Platform class
-struct
-{
-    HANDLE windowMessageWatcherEvent = CreateEventW(nullptr, true, false, nullptr);
-    bool windowMessageWatcherRun = true;
-    std::thread *watcherThread = nullptr;
-} watchWMCtx;
-}
-
-void Utility::startShutdownWatcher()
-{
-    if (watchWMCtx.watcherThread) {
-        return;
-    }
-    // Qt only receives window message if a window was displayed at least once
-    // create an invisible window to handle WM_ENDSESSION
-    // We also block a system shutdown until we are properly shutdown our selfs
-    // In the unlikely case that we require more than 5s Windows will require a fullscreen message
-    // with our icon, title and the reason why we are blocking the shutdown.
-
-    // ensure to initialise the icon in the main thread
-    HICON icon = {};
-    if (qobject_cast<QGuiApplication *>(qApp)) {
-        icon = QtWin::toHICON(Theme::instance()->applicationIcon().pixmap(64, 64));
-    }
-    watchWMCtx.watcherThread = new std::thread([icon] {
-        WNDCLASS wc = {};
-        wc.hInstance = GetModuleHandle(nullptr);
-        wc.lpszClassName = L"ocWindowMessageWatcher";
-        wc.hIcon = icon;
-        wc.lpfnWndProc = [](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT {
-            //            qDebug() << MSG { hwnd, msg, wParam, lParam, 0, {} };
-            if (msg == WM_QUERYENDSESSION) {
-                qCDebug(OCC::lcUtility) << "Received WM_QUERYENDSESSION";
-                return 1;
-            } else if (msg == WM_ENDSESSION) {
-                qCDebug(OCC::lcUtility) << "Received WM_ENDSESSION quitting";
-                QMetaObject::invokeMethod(qApp, &QApplication::quit);
-                auto start = steady_clock::now();
-                if (lParam == ENDSESSION_LOGOFF) {
-                    // block the windows shutdown until we are done
-                    const QString description = QApplication::translate("Utility", "Shutting down %1").arg(Theme::instance()->appNameGUI());
-                    qCDebug(OCC::lcUtility) << "Block shutdown until we are ready" << description;
-                    OC_ASSERT(ShutdownBlockReasonCreate(hwnd, reinterpret_cast<const wchar_t *>(description.utf16())));
-                }
-                WaitForSingleObject(watchWMCtx.windowMessageWatcherEvent, INFINITE);
-                if (lParam == ENDSESSION_LOGOFF) {
-                    OC_ASSERT(ShutdownBlockReasonDestroy(hwnd));
-                }
-                qCInfo(OCC::lcUtility) << "WM_ENDSESSION successfully shut down" << (steady_clock::now() - start);
-                watchWMCtx.windowMessageWatcherRun = false;
-                return 0;
-            }
-            return DefWindowProc(hwnd, msg, wParam, lParam);
-        };
-        OC_ASSERT(RegisterClass(&wc));
-
-        auto watcherWindow = CreateWindowW(wc.lpszClassName, reinterpret_cast<const wchar_t *>(Theme::instance()->appNameGUI().utf16()),
-            WS_OVERLAPPED, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, wc.hInstance, nullptr);
-        OC_ASSERT_X(watcherWindow, Utility::formatWinError(GetLastError()).toUtf8().constData());
-
-        MSG msg;
-        while (watchWMCtx.windowMessageWatcherRun) {
-            if (!PeekMessageW(&msg, watcherWindow, 0, 0, PM_REMOVE)) {
-                std::this_thread::sleep_for(100ms);
-            } else {
-                TranslateMessage(&msg);
-                DispatchMessage(&msg);
-            }
-        }
-    });
-
-    qAddPostRoutine([] {
-        qCDebug(OCC::lcUtility) << "app closed";
-        SetEvent(watchWMCtx.windowMessageWatcherEvent);
-    });
-}
-#endif
-
 
 bool Utility::openBrowser(const QUrl &url, QWidget *errorWidgetParent)
 {
@@ -140,7 +55,7 @@ bool Utility::openBrowser(const QUrl &url, QWidget *errorWidgetParent)
                     "URL %1. Maybe no default browser is configured?")
                     .arg(url.toString()));
         }
-        qCWarning(lcUtility) << "QDesktopServices::openUrl failed for" << url;
+        qCWarning(lcGuiUtility) << "QDesktopServices::openUrl failed for" << url;
         return false;
     }
     return true;
@@ -148,7 +63,7 @@ bool Utility::openBrowser(const QUrl &url, QWidget *errorWidgetParent)
 
 bool Utility::openEmailComposer(const QString &subject, const QString &body, QWidget *errorWidgetParent)
 {
-    QUrl url(QLatin1String("mailto:"));
+    QUrl url(QStringLiteral("mailto:"));
     QUrlQuery query;
     query.setQueryItems({ { QLatin1String("subject"), subject },
         { QLatin1String("body"), body } });
@@ -164,27 +79,10 @@ bool Utility::openEmailComposer(const QString &subject, const QString &body, QWi
                     "create a new message. Maybe no default email client is "
                     "configured?"));
         }
-        qCWarning(lcUtility) << "QDesktopServices::openUrl failed for" << url;
+        qCWarning(lcGuiUtility) << "QDesktopServices::openUrl failed for" << url;
         return false;
     }
     return true;
-}
-
-QString Utility::vfsCurrentAvailabilityText(VfsItemAvailability availability)
-{
-    switch(availability) {
-    case VfsItemAvailability::AlwaysLocal:
-        return QCoreApplication::translate("utility", "Always available locally");
-    case VfsItemAvailability::AllHydrated:
-        return QCoreApplication::translate("utility", "Currently available locally");
-    case VfsItemAvailability::Mixed:
-        return QCoreApplication::translate("utility", "Some available online only");
-    case VfsItemAvailability::AllDehydrated:
-        return QCoreApplication::translate("utility", "Available online only");
-    case VfsItemAvailability::OnlineOnly:
-        return QCoreApplication::translate("utility", "Available online only");
-    }
-    Q_UNREACHABLE();
 }
 
 QString Utility::vfsPinActionText()
@@ -197,14 +95,50 @@ QString Utility::vfsFreeSpaceActionText()
     return QCoreApplication::translate("utility", "Free up local space");
 }
 
-
-QIcon Utility::getCoreIcon(const QString &icon_name)
+void Utility::markDirectoryAsSyncRoot(const QString &path, const QUuid &accountUuid)
 {
-    if (icon_name.isEmpty()) {
-        return {};
+    Q_ASSERT(getDirectorySyncRootMarkings(path).first.isEmpty());
+    Q_ASSERT(getDirectorySyncRootMarkings(path).second.isNull());
+
+    auto result1 = FileSystem::Tags::set(path, dirTag(), Theme::instance()->orgDomainName().toUtf8());
+    if (!result1) {
+        qCWarning(lcGuiUtility) << QStringLiteral("Failed to set tag on '%1': %2").arg(path, result1.error())
+#ifdef Q_OS_WIN
+                                << QStringLiteral("(filesystem %1)").arg(FileSystem::fileSystemForPath(path))
+#endif // Q_OS_WIN
+            ;
+        return;
     }
-    const QString path = Theme::instance()->isUsingDarkTheme() ? QStringLiteral("dark") : QStringLiteral("light");
-    const QIcon icon(QStringLiteral(":/client/resources/%1/%2").arg(path, icon_name));
-    Q_ASSERT(!icon.isNull());
-    return icon;
+
+    auto result2 = FileSystem::Tags::set(path, uuidTag(), accountUuid.toString().toUtf8());
+    if (!result2) {
+        qCWarning(lcGuiUtility) << QStringLiteral("Failed to set tag on '%1': %2").arg(path, result2.error())
+#ifdef Q_OS_WIN
+                                << QStringLiteral("(filesystem %1)").arg(FileSystem::fileSystemForPath(path))
+#endif // Q_OS_WIN
+            ;
+        return;
+    }
+}
+
+std::pair<QString, QUuid> Utility::getDirectorySyncRootMarkings(const QString &path)
+{
+    auto existingDirTag = FileSystem::Tags::get(path, dirTag());
+    auto existingUuidTag = FileSystem::Tags::get(path, uuidTag());
+
+    if (existingDirTag.has_value() && existingUuidTag.has_value()) {
+        return {QString::fromUtf8(existingDirTag.value()), QUuid::fromString(QString::fromUtf8(existingUuidTag.value()))};
+    }
+
+    return {};
+}
+
+void Utility::unmarkDirectoryAsSyncRoot(const QString &path)
+{
+    if (!FileSystem::Tags::remove(path, dirTag())) {
+        qCWarning(lcGuiUtility) << "Failed to remove tag on" << path;
+    }
+    if (!FileSystem::Tags::remove(path, uuidTag())) {
+        qCWarning(lcGuiUtility) << "Failed to remove uuid tag on" << path;
+    }
 }

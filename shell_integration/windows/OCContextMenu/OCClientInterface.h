@@ -48,7 +48,7 @@ public:
     struct ContextMenuInfo {
         std::vector<std::wstring> watchedDirectories;
         std::wstring contextMenuTitle;
-        std::shared_ptr<HBITMAP> icon;
+        std::shared_ptr<HBITMAP> icon = {};
         struct MenuItem
         {
             std::wstring command, flags, title;
@@ -56,7 +56,7 @@ public:
         std::vector<MenuItem> menuItems;
     };
     static ContextMenuInfo FetchInfo(const std::wstring &files);
-    static void SendRequest(const std::wstring &verb, const std::wstring &path);
+    [[nodiscard]] static bool SendRequest(const std::wstring &verb, const std::wstring &path);
 };
 
 #endif //ABSTRACTSOCKETHANDLER_H

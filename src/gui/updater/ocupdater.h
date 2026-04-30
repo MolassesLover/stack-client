@@ -12,16 +12,22 @@
  * for more details.
  */
 
-#ifndef OCUPDATER_H
-#define OCUPDATER_H
+#pragma once
+#include "gui/owncloudguilib.h"
 
-#include <QObject>
-#include <QUrl>
-#include <QTemporaryFile>
-#include <QTimer>
-
+#include "application.h"
+#include "updater/updatedownloadedwidget.h"
 #include "updater/updateinfo.h"
 #include "updater/updater.h"
+
+#include <QDateTime>
+#include <QObject>
+#include <QPointer>
+#include <QTemporaryFile>
+#include <QTimer>
+#include <QUrl>
+#include <QVersionNumber>
+
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -39,9 +45,9 @@ namespace OCC {
  * complex class design was set up:
  *
  * For Windows and Linux, the updaters are inherited from OCUpdater, while
- * the MacOSX SparkleUpdater directly uses the class Updater. On windows,
+ * the macOSX SparkleUpdater directly uses the class Updater. On windows,
  * NSISUpdater starts the update if a new version of the client is available.
- * On MacOSX, the sparkle framework handles the installation of the new
+ * On macOSX, the sparkle framework handles the installation of the new
  * version. On Linux, the update capabilities of the underlying linux distro
  * are relied on, and thus the PassiveUpdateNotifier just shows a notification
  * if there is a new version once at every start of the application.
@@ -49,28 +55,29 @@ namespace OCC {
  * Simple class diagram of the updater:
  *
  *           +---------------------------+
- *     +-----+   UpdaterScheduler        +-----+
- *     |     +------------+--------------+     |
- *     v                  v                    v
- * +------------+ +---------------------+ +----------------+
- * |NSISUpdater | |PassiveUpdateNotifier| | SparkleUpdater |
- * +-+----------+ +---+-----------------+ +-----+----------+
- *   |                |                         |
- *   |                v      +------------------+
- *   |   +---------------+   v
- *   +-->|   OCUpdater   +------+
- *       +--------+------+      |
+ *     +-----+   UpdaterScheduler        +-----+------------------+
+ *     |     +------------+--------------+     |                  |
+ *     v                  v                    v                  v
+ * +------------+ +---------------------+ +----------------+ +-----------------+
+ * |NSISUpdater | |PassiveUpdateNotifier| | SparkleUpdater | | AppImageUpdater |
+ * +-+----------+ +---+-----------------+ +-----+----------+ +-----------------+
+ *   |                |                         |                 |
+ *   |                v      +------------------+                 |
+ *   |   +---------------+   v                                    |
+ *   +-->|   OCUpdater   +------+                                 |
+ *       +--------+------+      |<--------------------------------+
  *                |   Updater   |
  *                +-------------+
  */
 
-class UpdaterScheduler : public QObject
+class OWNCLOUDGUI_EXPORT UpdaterScheduler : public QObject
 {
     Q_OBJECT
 public:
-    UpdaterScheduler(QObject *parent);
+    // must pass app explicitly (as we're instantiated from Application's ctor, we cannot use ocApp())
+    explicit UpdaterScheduler(Application *app, QObject *parent = nullptr);
 
-signals:
+Q_SIGNALS:
     /**
      * Show an update-related status message on the UI.
      * @param title message title
@@ -78,73 +85,74 @@ signals:
      */
     void updaterAnnouncement(const QString &title, const QString &msg);
 
-    /**
-     * Request restart of the entire application. Used when updating in the background to make the user use the new version after the update has finished.
-     */
-    void requestRestart();
-
-private slots:
+private Q_SLOTS:
     void slotTimerFired();
 
 private:
     QTimer _updateCheckTimer; /** Timer for the regular update check. */
+
+    // make sure we are going to show only one of them at once
+    QPointer<UpdateDownloadedWidget> _updateDownloadedWidget = nullptr;
 };
 
 /**
  * @brief Class that uses an ownCloud proprietary XML format to fetch update information
  * @ingroup gui
  */
-class OCUpdater : public Updater
+class OWNCLOUDGUI_EXPORT OCUpdater : public Updater
 {
     Q_OBJECT
 public:
-    enum DownloadState { Unknown = 0,
+    enum DownloadState {
+        Unknown = 0,
         CheckingServer,
         UpToDate,
         Downloading,
         DownloadComplete,
         DownloadFailed,
         DownloadTimedOut,
-        UpdateOnlyAvailableThroughSystem };
+        UpdateOnlyAvailableThroughSystem
+    };
+    Q_ENUM(DownloadState);
+
     explicit OCUpdater(const QUrl &url);
 
     void setUpdateUrl(const QUrl &url);
 
-    bool performUpdate();
-
     void checkForUpdate() override;
 
     QString statusString() const;
-    int downloadState() const;
+    DownloadState downloadState() const;
     void setDownloadState(DownloadState state);
 
-signals:
-    void downloadStateChanged();
-    void newUpdateAvailable(const QString &header, const QString &message);
+    QString availableVersionString() const;
 
-    /**
-     * Request restart of the entire application. Used when updating in the background to make the user use the new version after the update has finished.
-     */
-    void requestRestart();
+Q_SIGNALS:
+    void downloadStateChanged();
+
+    // it is up to the scheduler how to display either of these
+    // while in one case a system native notification may be adequate, the other may require a sophisticated dialog with action buttons
+    void updateAvailableThroughSystem();
+    void updateDownloaded();
 
     /**
      * Schedule retry of update check in the future. For use when an update failed previously due to a (temporary) problem which might be resolved in a reasonable amount of time.
      */
     void retryUpdateCheckLater();
 
-public slots:
-    // FIXME Maybe this should be in the NSISUpdater which should have been called WindowsUpdater
-    void slotStartInstaller();
-
-protected slots:
+protected Q_SLOTS:
     void backgroundCheckForUpdate() override;
     void slotOpenUpdateUrl();
 
-private slots:
+private Q_SLOTS:
     void slotVersionInfoArrived();
     void slotTimedOut();
 
 protected:
+    static QVersionNumber previouslySkippedVersion();
+    static void setPreviouslySkippedVersion(const QVersionNumber &previouslySkippedVersion);
+    static void setPreviouslySkippedVersion(const QString &previouslySkippedVersionString);
+
     virtual void versionInfoArrived(const UpdateInfo &info) = 0;
     bool updateSucceeded() const;
     QNetworkAccessManager *qnam() const { return _accessManager; }
@@ -152,7 +160,7 @@ protected:
 
 private:
     QUrl _updateUrl;
-    int _state;
+    DownloadState _state;
     QNetworkAccessManager *_accessManager;
     QTimer *_timeoutWatchdog; /** Timer to guard the timeout of an individual network request */
     UpdateInfo _updateInfo;
@@ -162,24 +170,29 @@ private:
  * @brief Windows Updater Using NSIS
  * @ingroup gui
  */
-class NSISUpdater : public OCUpdater
+class OWNCLOUDGUI_EXPORT WindowsUpdater : public OCUpdater
 {
     Q_OBJECT
 public:
-    explicit NSISUpdater(const QUrl &url);
-    bool handleStartup() override;
-private slots:
-    void slotSetSeenVersion();
+    explicit WindowsUpdater(const QUrl &url);
+    void validateUpdate() override;
+
+    void applyUpdateAndRestart() override;
+
+private Q_SLOTS:
+    void slotSetPreviouslySkippedVersion();
     void slotDownloadFinished();
     void slotWriteFile();
 
 private:
     void wipeUpdateData();
-    void showNoUrlDialog(const UpdateInfo &info);
+    void showNewVersionAvailableWidget(const UpdateInfo &info);
     void showUpdateErrorDialog(const QString &targetVersion);
     void versionInfoArrived(const UpdateInfo &info) override;
     QScopedPointer<QTemporaryFile> _file;
     QString _targetFile;
+
+    friend class TestUpdater;
 };
 
 /**
@@ -194,13 +207,10 @@ class PassiveUpdateNotifier : public OCUpdater
     Q_OBJECT
 public:
     explicit PassiveUpdateNotifier(const QUrl &url);
-    bool handleStartup() override { return false; }
     void backgroundCheckForUpdate() override;
 
 private:
     void versionInfoArrived(const UpdateInfo &info) override;
-    QByteArray _runningAppVersion;
+    const QDateTime _initialAppMTime;
 };
 }
-
-#endif // OC_UPDATER

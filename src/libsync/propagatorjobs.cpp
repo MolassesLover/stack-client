@@ -14,21 +14,19 @@
  */
 
 #include "propagatorjobs.h"
-#include "owncloudpropagator.h"
-#include "owncloudpropagator_p.h"
-#include "propagateremotemove.h"
-#include "common/utility.h"
 #include "common/syncjournaldb.h"
 #include "common/syncjournalfilerecord.h"
 #include "filesystem.h"
-#include <qfile.h>
-#include <qdir.h>
-#include <qdiriterator.h>
-#include <qtemporaryfile.h>
-#include <qsavefile.h>
-#include <QDateTime>
-#include <qstack.h>
+#include "owncloudpropagator.h"
+#include "owncloudpropagator_p.h"
+#include "propagateremotemove.h"
 #include <QCoreApplication>
+#include <QDateTime>
+#include <qdir.h>
+#include <qfile.h>
+#include <qsavefile.h>
+#include <qstack.h>
+#include <qtemporaryfile.h>
 
 #include <time.h>
 
@@ -62,7 +60,7 @@ bool PropagateLocalRemove::removeRecursively(const QString &absolute)
         // We need to delete the entries from the database now from the deleted vector.
         // Do it while avoiding redundant delete calls to the journal.
         QString deletedDir;
-        for (const auto &it : qAsConst(removed)) {
+        for (const auto &it : std::as_const(removed)) {
             if (!it.path.startsWith(propagator()->localPath()))
                 continue;
             if (!deletedDir.isEmpty() && it.path.startsWith(deletedDir))
@@ -85,7 +83,7 @@ bool PropagateLocalRemove::removeRecursively(const QString &absolute)
             errorList.reserve(errors.size());
             for (const auto &l : locked) {
                 // unlock is handled in hack in `void Folder::slotWatchedPathChanged`
-                emit propagator()->seenLockedFile(l.path, FileSystem::LockMode::Exclusive);
+                Q_EMIT propagator()->seenLockedFile(l.path, FileSystem::LockMode::Exclusive);
                 errorList.append(tr("%1 the file is currently in use").arg(QDir::toNativeSeparators(l.path)));
             }
             done(SyncFileItem::SoftError, errorList.join(QStringLiteral(", ")));
@@ -112,7 +110,7 @@ void PropagateLocalRemove::start()
 
     if (FileSystem::fileExists(filename)) {
         if (FileSystem::isFileLocked(filename, FileSystem::LockMode::Exclusive)) {
-            emit propagator()->seenLockedFile(filename, FileSystem::LockMode::Exclusive);
+            Q_EMIT propagator()->seenLockedFile(filename, FileSystem::LockMode::Exclusive);
             done(SyncFileItem::SoftError, tr("%1 the file is currently in use").arg(QDir::toNativeSeparators(filename)));
             return;
         }
@@ -120,7 +118,10 @@ void PropagateLocalRemove::start()
         bool ok = false;
         QString removeError;
         if (_moveToTrash) {
-            ok = FileSystem::moveToTrash(filename, &removeError);
+            ok = QFile(filename).moveToTrash();
+            if (!ok) {
+                removeError = tr("Could not move '%1' to the trash bin").arg(filename);
+            }
         } else {
             if (_item->isDirectory()) {
                 // removeRecursively will call done on error
@@ -155,6 +156,7 @@ void PropagateLocalMkdir::start()
     QFileInfo fi(newDirStr);
     if (fi.exists() && fi.isFile()) {
         if (_deleteExistingFile) {
+            qDebug(lcPropagateLocalMkdir) << "deleting existing file" << newDirStr << "to replace it with a dir";
             QString removeError;
             if (!FileSystem::remove(newDirStr, &removeError)) {
                 done(SyncFileItem::NormalError,
@@ -162,7 +164,7 @@ void PropagateLocalMkdir::start()
                         .arg(newDirStr, removeError));
                 return;
             }
-        } else if (_item->_instruction == CSYNC_INSTRUCTION_CONFLICT) {
+        } else if (_item->instruction() == CSYNC_INSTRUCTION_CONFLICT) {
             QString error;
             if (!propagator()->createConflict(_item, _associatedComposite, &error)) {
                 done(SyncFileItem::SoftError, error);
@@ -176,7 +178,6 @@ void PropagateLocalMkdir::start()
         done(SyncFileItem::NormalError, tr("Can not create local folder %1 because of a local file name clash with %2").arg(newDirStr, QDir::toNativeSeparators(clash.get())));
         return;
     }
-    emit propagator()->touchedFile(newDirStr);
     QDir localDir(propagator()->localPath());
     if (!localDir.mkpath(_item->_file)) {
         done(SyncFileItem::NormalError, tr("could not create folder %1").arg(newDirStr));
@@ -189,7 +190,7 @@ void PropagateLocalMkdir::start()
     // so the database is aware that this folder exists even if the sync is aborted
     // before the correct etag is stored.
     SyncFileItem newItem(*_item);
-    newItem._etag = "_invalid_";
+    newItem._etag = QStringLiteral("_invalid_");
     const auto result = propagator()->updateMetadata(newItem);
     if (!result) {
         done(SyncFileItem::FatalError, tr("Error updating metadata: %1").arg(result.error()));
@@ -200,9 +201,7 @@ void PropagateLocalMkdir::start()
     }
     propagator()->_journal->commit(QStringLiteral("localMkdir"));
 
-    auto resultStatus = _item->_instruction == CSYNC_INSTRUCTION_CONFLICT
-        ? SyncFileItem::Conflict
-        : SyncFileItem::Success;
+    auto resultStatus = _item->instruction() == CSYNC_INSTRUCTION_CONFLICT ? SyncFileItem::Conflict : SyncFileItem::Success;
     done(resultStatus);
 }
 
@@ -239,12 +238,10 @@ void PropagateLocalRename::start()
             return;
         }
         if (FileSystem::isFileLocked(existingFile, FileSystem::LockMode::Exclusive)) {
-            emit propagator()->seenLockedFile(existingFile, FileSystem::LockMode::Exclusive);
+            Q_EMIT propagator()->seenLockedFile(existingFile, FileSystem::LockMode::Exclusive);
             done(SyncFileItem::SoftError, tr("Could not rename %1 to %2, the file is currently in use").arg(existingFile, targetFile));
             return;
         }
-        emit propagator()->touchedFile(existingFile);
-        emit propagator()->touchedFile(targetFile);
         QString renameError;
         if (!FileSystem::rename(existingFile, targetFile, &renameError)) {
             done(SyncFileItem::NormalError, renameError);
@@ -258,7 +255,7 @@ void PropagateLocalRename::start()
 
     auto &vfs = propagator()->syncOptions()._vfs;
     auto pinState = vfs->pinState(_item->_originalFile);
-    vfs->setPinState(_item->_originalFile, PinState::Inherited);
+    std::ignore = vfs->setPinState(_item->_originalFile, PinState::Inherited);
 
     const auto oldFile = _item->_file;
 

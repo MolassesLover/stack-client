@@ -15,18 +15,19 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
-#include "config.h"
-#include "filesystembase.h"
 #include "common/checksums.h"
 #include "asserts.h"
+#include "common/chronoelapsedtimer.h"
+#include "common/utility.h"
+#include "filesystembase.h"
 
-#include <QLoggingCategory>
-#include <qtconcurrentrun.h>
+#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QLoggingCategory>
+#include <QScopeGuard>
+#include <QtConcurrentRun>
 
-#ifdef ZLIB_FOUND
 #include <zlib.h>
-#endif
 
 /** \file checksums.cpp
  *
@@ -84,38 +85,13 @@
  *
  */
 
-namespace OCC {
 
-Q_LOGGING_CATEGORY(lcChecksums, "sync.checksums", QtInfoMsg)
+namespace {
 
-#define BUFSIZE qint64(500 * 1024) // 500 KiB
-
-static QByteArray calcCryptoHash(QIODevice *device, QCryptographicHash::Algorithm algo)
-{
-     QByteArray arr;
-     QCryptographicHash crypto( algo );
-
-     if (crypto.addData(device)) {
-         arr = crypto.result().toHex();
-     }
-     return arr;
- }
-
-QByteArray calcMd5(QIODevice *device)
-{
-    return calcCryptoHash(device, QCryptographicHash::Md5);
-}
-
-QByteArray calcSha1(QIODevice *device)
-{
-    return calcCryptoHash(device, QCryptographicHash::Sha1);
-}
-
-#ifdef ZLIB_FOUND
 QByteArray calcAdler32(QIODevice *device)
 {
-    if (device->size() == 0)
-    {
+    const qint64 BUFSIZE(500 * 1024); // 500 KiB
+    if (device->size() == 0) {
         return QByteArray();
     }
     QByteArray buf(BUFSIZE, Qt::Uninitialized);
@@ -130,16 +106,77 @@ QByteArray calcAdler32(QIODevice *device)
 
     return QByteArray::number(adler, 16);
 }
-#endif
+}
 
-QByteArray makeChecksumHeader(const QByteArray &checksumType, const QByteArray &checksum)
+namespace OCC {
+
+Q_LOGGING_CATEGORY(lcChecksums, "sync.checksums", QtInfoMsg)
+Q_LOGGING_CATEGORY(lcChecksumsHeader, "sync.checksums.header", QtInfoMsg)
+
+ChecksumHeader ChecksumHeader::parseChecksumHeader(const QByteArray &header)
 {
-    if (checksumType.isEmpty() || checksum.isEmpty())
-        return QByteArray();
-    QByteArray header = checksumType;
-    header.append(':');
-    header.append(checksum);
-    return header;
+    if (header.isEmpty()) {
+        return {};
+    }
+    ChecksumHeader out;
+    const auto idx = header.indexOf(':');
+    if (idx < 0) {
+        out._error = QCoreApplication::translate("ChecksumHeader", "The checksum header is malformed: %1").arg(QString::fromUtf8(header));
+    } else {
+        out._checksumType = CheckSums::fromByteArray(header.left(idx));
+        if (out._checksumType == CheckSums::Algorithm::PARSE_ERROR) {
+            out._error = QCoreApplication::translate("ChecksumHeader", "The checksum header contained an unknown checksum type '%1'").arg(QString::fromUtf8(header.left(idx)));
+        }
+        out._checksum = header.mid(idx + 1);
+    }
+    if (!out.isValid()) {
+        qCDebug(lcChecksumsHeader) << "Failed to parse" << header << out.error();
+    }
+    return out;
+}
+
+ChecksumHeader::ChecksumHeader(CheckSums::Algorithm type, const QByteArray &checksum)
+    : _checksumType(type)
+    , _checksum(checksum)
+{
+}
+
+QByteArray ChecksumHeader::makeChecksumHeader() const
+{
+    if (!isValid()) {
+        return {};
+    }
+    return Utility::enumToString(_checksumType).toUtf8() + ':' + _checksum;
+}
+
+CheckSums::Algorithm ChecksumHeader::type() const
+{
+    return _checksumType;
+}
+
+QByteArray ChecksumHeader::checksum() const
+{
+    return _checksum;
+}
+
+bool ChecksumHeader::isValid() const
+{
+    return _checksumType != CheckSums::Algorithm::NONE && _checksumType != CheckSums::Algorithm::PARSE_ERROR && !_checksum.isEmpty();
+}
+
+QString ChecksumHeader::error() const
+{
+    return _error;
+}
+
+bool ChecksumHeader::operator==(const ChecksumHeader &other) const
+{
+    return _checksumType == other._checksumType && _checksum == other._checksum;
+}
+
+bool ChecksumHeader::operator!=(const ChecksumHeader &other) const
+{
+    return !(*this == other);
 }
 
 QByteArray findBestChecksum(const QByteArray &_checksums)
@@ -147,14 +184,19 @@ QByteArray findBestChecksum(const QByteArray &_checksums)
     if (_checksums.isEmpty()) {
         return {};
     }
-    const auto checksums = QString::fromUtf8(_checksums);
-    int i = 0;
+
     // The order of the searches here defines the preference ordering.
-    if (-1 != (i = checksums.indexOf(QLatin1String("SHA3-256:"), 0, Qt::CaseInsensitive))
-        || -1 != (i = checksums.indexOf(QLatin1String("SHA256:"), 0, Qt::CaseInsensitive))
-        || -1 != (i = checksums.indexOf(QLatin1String("SHA1:"), 0, Qt::CaseInsensitive))
-        || -1 != (i = checksums.indexOf(QLatin1String("MD5:"), 0, Qt::CaseInsensitive))
-        || -1 != (i = checksums.indexOf(QLatin1String("ADLER32:"), 0, Qt::CaseInsensitive))) {
+    // we assume _checksums to be utf-8 so toUpper is valid here
+    const auto i = [checksums = _checksums.toUpper()]() -> qsizetype {
+        for (const auto &algo : CheckSums::All) {
+            auto i = checksums.indexOf(algo.second.data());
+            if (i != -1) {
+                return i;
+            }
+        }
+        return -1;
+    }();
+    if (i != -1) {
         // Now i is the start of the best checksum
         // Grab it until the next space or end of xml or end of string.
         int end = _checksums.indexOf(' ', i);
@@ -168,43 +210,9 @@ QByteArray findBestChecksum(const QByteArray &_checksums)
     return {};
 }
 
-bool parseChecksumHeader(const QByteArray &header, QByteArray *type, QByteArray *checksum)
-{
-    if (header.isEmpty()) {
-        type->clear();
-        checksum->clear();
-        return true;
-    }
-
-    const auto idx = header.indexOf(':');
-    if (idx < 0) {
-        return false;
-    }
-
-    *type = header.left(idx);
-    *checksum = header.mid(idx + 1);
-    return true;
-}
-
-
-QByteArray parseChecksumHeaderType(const QByteArray &header)
-{
-    const auto idx = header.indexOf(':');
-    if (idx < 0) {
-        return QByteArray();
-    }
-    return header.left(idx);
-}
-
 bool uploadChecksumEnabled()
 {
     static bool enabled = qEnvironmentVariableIsEmpty("OWNCLOUD_DISABLE_CHECKSUM_UPLOAD");
-    return enabled;
-}
-
-static bool checksumComputationEnabled()
-{
-    static bool enabled = qEnvironmentVariableIsEmpty("OWNCLOUD_DISABLE_CHECKSUM_COMPUTATIONS");
     return enabled;
 }
 
@@ -217,12 +225,13 @@ ComputeChecksum::~ComputeChecksum()
 {
 }
 
-void ComputeChecksum::setChecksumType(const QByteArray &type)
+void ComputeChecksum::setChecksumType(CheckSums::Algorithm type)
 {
+    Q_ASSERT(type != CheckSums::Algorithm::NONE && type != CheckSums::Algorithm::PARSE_ERROR);
     _checksumType = type;
 }
 
-QByteArray ComputeChecksum::checksumType() const
+CheckSums::Algorithm ComputeChecksum::checksumType() const
 {
     return _checksumType;
 }
@@ -271,7 +280,7 @@ void ComputeChecksum::startImpl(std::unique_ptr<QIODevice> device)
     }));
 }
 
-QByteArray ComputeChecksum::computeNowOnFile(const QString &filePath, const QByteArray &checksumType)
+QByteArray ComputeChecksum::computeNowOnFile(const QString &filePath, CheckSums::Algorithm checksumType)
 {
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -282,41 +291,50 @@ QByteArray ComputeChecksum::computeNowOnFile(const QString &filePath, const QByt
     return computeNow(&file, checksumType);
 }
 
-QByteArray ComputeChecksum::computeNow(QIODevice *device, const QByteArray &checksumType)
+QByteArray ComputeChecksum::computeNow(QIODevice *device, CheckSums::Algorithm algorithm)
 {
-    if (!checksumComputationEnabled()) {
-        qCWarning(lcChecksums) << "Checksum computation disabled by environment variable";
-        return QByteArray();
+    // const cast to prevent stream to "device"
+    const auto log = qScopeGuard([device, algorithm, timer = Utility::ChronoElapsedTimer()] {
+        if (auto file = qobject_cast<QFile *>(device)) {
+            qCDebug(lcChecksums) << "Finished" << algorithm << "computation for" << file->fileName() << timer.duration();
+        } else {
+            qCDebug(lcChecksums) << "Finished" << algorithm << "computation for" << device << timer.duration();
+        }
+    });
+    switch (algorithm) {
+    case CheckSums::Algorithm::SHA3_256:
+        [[fallthrough]];
+    case CheckSums::Algorithm::SHA256:
+        [[fallthrough]];
+    case CheckSums::Algorithm::SHA1:
+        [[fallthrough]];
+    case CheckSums::Algorithm::MD5: {
+        QCryptographicHash crypto(static_cast<QCryptographicHash::Algorithm>(algorithm));
+        if (crypto.addData(device)) {
+            return crypto.result().toHex();
+        }
+        qCWarning(lcChecksums) << "Failed to compoute checksum" << Utility::enumToString(algorithm);
+        return {};
     }
-
-    if (checksumType == checkSumMD5C) {
-        return calcMd5(device);
-    } else if (checksumType == checkSumSHA1C) {
-        return calcSha1(device);
-    } else if (checksumType == checkSumSHA2C) {
-        return calcCryptoHash(device, QCryptographicHash::Sha256);
-    } else if (checksumType == checkSumSHA3C) {
-        return calcCryptoHash(device, QCryptographicHash::Sha3_256);
-    }
-#ifdef ZLIB_FOUND
-    else if (checksumType == checkSumAdlerC) {
+    case CheckSums::Algorithm::ADLER32:
         return calcAdler32(device);
+    case CheckSums::Algorithm::DUMMY_FOR_TESTS:
+        return QByteArrayLiteral("0x1");
+    case CheckSums::Algorithm::PARSE_ERROR:
+        return {};
+    case CheckSums::Algorithm::NONE:
+        Q_UNREACHABLE();
     }
-#endif
-    // for an unknown checksum or no checksum, we're done right now
-    if (!checksumType.isEmpty()) {
-        qCWarning(lcChecksums) << "Unknown checksum type:" << checksumType;
-    }
-    return QByteArray();
+    Q_UNREACHABLE();
 }
 
 void ComputeChecksum::slotCalculationDone()
 {
     QByteArray checksum = _watcher.future().result();
     if (!checksum.isNull()) {
-        emit done(_checksumType, checksum);
+        Q_EMIT done(_checksumType, checksum);
     } else {
-        emit done(QByteArray(), QByteArray());
+        Q_EMIT done(CheckSums::Algorithm::PARSE_ERROR, QByteArray());
     }
 }
 
@@ -330,18 +348,18 @@ ComputeChecksum *ValidateChecksumHeader::prepareStart(const QByteArray &checksum
 {
     // If the incoming header is empty no validation can happen. Just continue.
     if (checksumHeader.isEmpty()) {
-        emit validated(QByteArray(), QByteArray());
+        Q_EMIT validated(CheckSums::Algorithm::PARSE_ERROR, QByteArray());
         return nullptr;
     }
-
-    if (!parseChecksumHeader(checksumHeader, &_expectedChecksumType, &_expectedChecksum)) {
+    _expectedChecksum = ChecksumHeader::parseChecksumHeader(checksumHeader);
+    if (!_expectedChecksum.isValid()) {
         qCWarning(lcChecksums) << "Checksum header malformed:" << checksumHeader;
-        emit validationFailed(tr("The checksum header is malformed."));
+        Q_EMIT validationFailed(_expectedChecksum.error());
         return nullptr;
     }
 
     auto calculator = new ComputeChecksum(this);
-    calculator->setChecksumType(_expectedChecksumType);
+    calculator->setChecksumType(_expectedChecksum.type());
     connect(calculator, &ComputeChecksum::done,
         this, &ValidateChecksumHeader::slotChecksumCalculated);
     return calculator;
@@ -359,38 +377,18 @@ void ValidateChecksumHeader::start(std::unique_ptr<QIODevice> device, const QByt
         calculator->start(std::move(device));
 }
 
-void ValidateChecksumHeader::slotChecksumCalculated(const QByteArray &checksumType,
+void ValidateChecksumHeader::slotChecksumCalculated(CheckSums::Algorithm checksumType,
     const QByteArray &checksum)
 {
-    if (checksumType != _expectedChecksumType) {
-        emit validationFailed(tr("The checksum header contained an unknown checksum type '%1'").arg(QString::fromLatin1(_expectedChecksumType)));
+    if (_expectedChecksum.type() == CheckSums::Algorithm::PARSE_ERROR) {
+        Q_EMIT validationFailed(_expectedChecksum.error());
         return;
     }
-    if (checksum != _expectedChecksum) {
-        emit validationFailed(tr("The downloaded file does not match the checksum, it will be resumed. '%1' != '%2'").arg(QString::fromUtf8(_expectedChecksum), QString::fromUtf8(checksum)));
+    if (checksum != _expectedChecksum.checksum()) {
+        Q_EMIT validationFailed(tr("The downloaded file does not match the checksum, it will be resumed. '%1' != '%2'")
+                                    .arg(QString::fromUtf8(_expectedChecksum.checksum()), QString::fromUtf8(checksum)));
         return;
     }
-    emit validated(checksumType, checksum);
+    Q_EMIT validated(checksumType, checksum);
 }
-
-CSyncChecksumHook::CSyncChecksumHook()
-{
-}
-
-QByteArray CSyncChecksumHook::hook(const QByteArray &path, const QByteArray &otherChecksumHeader, void * /*this_obj*/)
-{
-    QByteArray type = parseChecksumHeaderType(QByteArray(otherChecksumHeader));
-    if (type.isEmpty())
-        return nullptr;
-
-    qCInfo(lcChecksums) << "Computing" << type << "checksum of" << path << "in the csync hook";
-    QByteArray checksum = ComputeChecksum::computeNowOnFile(QString::fromUtf8(path), type);
-    if (checksum.isNull()) {
-        qCWarning(lcChecksums) << "Failed to compute checksum" << type << "for" << path;
-        return nullptr;
-    }
-
-    return makeChecksumHeader(type, checksum);
-}
-
 }

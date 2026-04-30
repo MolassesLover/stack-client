@@ -19,16 +19,13 @@
 #include "common/asserts.h"
 #include "common/checksums.h"
 
-#include <csync_exclude.h>
 #include "vio/csync_vio_local.h"
 
+#include <QDateTime>
+#include <QFile>
 #include <QLoggingCategory>
 #include <QUrl>
-#include <QFile>
-#include <QFileInfo>
-#include <QTextCodec>
 #include <cstring>
-#include <QDateTime>
 
 
 namespace OCC {
@@ -36,9 +33,9 @@ namespace OCC {
 Q_LOGGING_CATEGORY(lcDiscovery, "sync.discovery", QtInfoMsg)
 
 /* Given a sorted list of paths ending with '/', return whether or not the given path is within one of the paths of the list*/
-static bool findPathInList(const QStringList &list, const QString &path)
+static bool findPathInList(const std::set<QString> &list, const QString &path)
 {
-    if (list.size() == 1 && list.first() == QLatin1String("/")) {
+    if (list.size() == 1 && *list.cbegin() == QLatin1String("/")) {
         // Special case for the case "/" is there, it matches everything
         return true;
     }
@@ -63,7 +60,7 @@ static bool findPathInList(const QStringList &list, const QString &path)
 
 bool DiscoveryPhase::isInSelectiveSyncBlackList(const QString &path) const
 {
-    if (_selectiveSyncBlackList.isEmpty()) {
+    if (_selectiveSyncBlackList.empty()) {
         // If there is no black list, everything is allowed
         return false;
     }
@@ -76,71 +73,13 @@ bool DiscoveryPhase::isInSelectiveSyncBlackList(const QString &path) const
     return false;
 }
 
-void DiscoveryPhase::checkSelectiveSyncNewFolder(const QString &path, RemotePermissions remotePerm,
-    std::function<void(bool)> callback)
-{
-    if (_syncOptions._confirmExternalStorage && _syncOptions._vfs->mode() == Vfs::Off
-        && remotePerm.hasPermission(RemotePermissions::IsMounted)) {
-        // external storage.
-
-        /* Note: DiscoverySingleDirectoryJob::directoryListingIteratedSlot make sure that only the
-         * root of a mounted storage has 'M', all sub entries have 'm' */
-
-        // Only allow it if the white list contains exactly this path (not parents)
-        // We want to ask confirmation for external storage even if the parents where selected
-        if (_selectiveSyncWhiteList.contains(path + QLatin1Char('/'))) {
-            return callback(false);
-        }
-
-        emit newBigFolder(path, true);
-        return callback(true);
-    }
-
-    // If this path or the parent is in the white list, then we do not block this file
-    if (findPathInList(_selectiveSyncWhiteList, path)) {
-        return callback(false);
-    }
-
-    auto limit = _syncOptions._newBigFolderSizeLimit;
-    if (limit < 0 || _syncOptions._vfs->mode() != Vfs::Off) {
-        // no limit, everything is allowed;
-        return callback(false);
-    }
-
-    // do a PROPFIND to know the size of this folder
-    auto propfindJob = new PropfindJob(_account, _remoteFolder + path, this);
-    propfindJob->setProperties(QList<QByteArray>() << "resourcetype"
-                                                   << "http://owncloud.org/ns:size");
-    QObject::connect(propfindJob, &PropfindJob::finishedWithError,
-        this, [=] { return callback(false); });
-    QObject::connect(propfindJob, &PropfindJob::result, this, [=](const QMap<QString, QString> &values) {
-        auto result = values.value(QStringLiteral("size")).toLongLong();
-        if (result >= limit) {
-            // we tell the UI there is a new folder
-            emit newBigFolder(path, false);
-            return callback(true);
-        } else {
-            // it is not too big, put it in the white list (so we will not do more query for the children)
-            // and and do not block.
-            auto p = path;
-            if (!p.endsWith(QLatin1Char('/')))
-                p += QLatin1Char('/');
-            _selectiveSyncWhiteList.insert(
-                std::upper_bound(_selectiveSyncWhiteList.begin(), _selectiveSyncWhiteList.end(), p),
-                p);
-            return callback(false);
-        }
-    });
-    propfindJob->start();
-}
-
 /* Given a path on the remote, give the path as it is when the rename is done */
 QString DiscoveryPhase::adjustRenamedPath(const QString &original, SyncFileItem::Direction d) const
 {
     return OCC::adjustRenamedPath(d == SyncFileItem::Down ? _renamedItemsRemote : _renamedItemsLocal, original);
 }
 
-QString adjustRenamedPath(const QMap<QString, QString> &renamedItems, const QString &original)
+QString adjustRenamedPath(const QHash<QString, QString> &renamedItems, const QString &original)
 {
     int slashPos = original.size();
     while ((slashPos = original.lastIndexOf(QLatin1Char('/'), slashPos - 1)) > 0) {
@@ -152,14 +91,14 @@ QString adjustRenamedPath(const QMap<QString, QString> &renamedItems, const QStr
     return original;
 }
 
-QPair<bool, QByteArray> DiscoveryPhase::findAndCancelDeletedJob(const QString &originalPath)
+QPair<bool, QString> DiscoveryPhase::findAndCancelDeletedJob(const QString &originalPath)
 {
     bool result = false;
-    QByteArray oldEtag;
-    auto it = _deletedItem.find(originalPath);
-    if (it != _deletedItem.end()) {
+    QString oldEtag;
+    auto it = _deletedItem.constFind(originalPath);
+    if (it != _deletedItem.cend()) {
         const auto &item = *it;
-        const SyncInstructions instruction = item->_instruction;
+        const SyncInstructions instruction = item->instruction();
         if (instruction == CSYNC_INSTRUCTION_IGNORE && item->_type == ItemTypeVirtualFile) {
             // re-creation of virtual files count as a delete
             // restoration after a prohibited move
@@ -189,7 +128,7 @@ QPair<bool, QByteArray> DiscoveryPhase::findAndCancelDeletedJob(const QString &o
                 qCWarning(lcDiscovery) << "item->_remotePerm" << item->_remotePerm;
                 OC_ENFORCE(false);
             }
-            item->_instruction = CSYNC_INSTRUCTION_NONE;
+            item->setInstruction(CSYNC_INSTRUCTION_NONE);
             result = true;
             oldEtag = item->_etag;
         }
@@ -210,7 +149,7 @@ void DiscoveryPhase::startJob(ProcessDirectoryJob *job)
         OC_ENFORCE(_currentRootJob == sender());
         _currentRootJob = nullptr;
         if (job->_dirItem)
-            emit itemDiscovered(job->_dirItem);
+            Q_EMIT itemDiscovered(job->_dirItem);
         job->deleteLater();
 
         // Once the main job has finished recurse here to execute the remaining
@@ -219,23 +158,21 @@ void DiscoveryPhase::startJob(ProcessDirectoryJob *job)
             auto nextJob = _queuedDeletedDirectories.take(_queuedDeletedDirectories.firstKey());
             startJob(nextJob);
         } else {
-            emit finished();
+            Q_EMIT finished();
         }
     });
     _currentRootJob = job;
     job->start();
 }
 
-void DiscoveryPhase::setSelectiveSyncBlackList(const QStringList &list)
+void DiscoveryPhase::setSelectiveSyncBlackList(const QSet<QString> &list)
 {
-    _selectiveSyncBlackList = list;
-    std::sort(_selectiveSyncBlackList.begin(), _selectiveSyncBlackList.end());
+    _selectiveSyncBlackList = {list.cbegin(), list.cend()};
 }
 
-void DiscoveryPhase::setSelectiveSyncWhiteList(const QStringList &list)
+void DiscoveryPhase::setSelectiveSyncWhiteList(const QSet<QString> &list)
 {
-    _selectiveSyncWhiteList = list;
-    std::sort(_selectiveSyncWhiteList.begin(), _selectiveSyncWhiteList.end());
+    _selectiveSyncWhiteList = {list.cbegin(), list.cend()};
 }
 
 void DiscoveryPhase::scheduleMoreJobs()
@@ -246,8 +183,17 @@ void DiscoveryPhase::scheduleMoreJobs()
     }
 }
 
+bool DiscoveryPhase::isSpace() const
+{
+    return !(Utility::urlEqual(_account->davUrl(), _baseUrl) || _account->davUrl().isParentOf(_baseUrl));
+}
+
 DiscoverySingleLocalDirectoryJob::DiscoverySingleLocalDirectoryJob(const AccountPtr &account, const QString &localPath, OCC::Vfs *vfs, QObject *parent)
- : QObject(parent), QRunnable(), _localPath(localPath), _account(account), _vfs(vfs)
+    : QObject(parent)
+    , QRunnable()
+    , _localPath(localPath)
+    , _account(account)
+    , _vfs(vfs)
 {
     qRegisterMetaType<QVector<LocalInfo> >("QVector<LocalInfo>");
 }
@@ -264,7 +210,7 @@ void DiscoverySingleLocalDirectoryJob::run() {
         QString errorString = tr("Error while opening directory %1").arg(localPath);
         if (errno == EACCES) {
             errorString = tr("Directory not accessible on client, permission denied");
-            emit finishedNonFatalError(errorString);
+            Q_EMIT finishedNonFatalError(errorString);
             return;
         } else if (errno == ENOENT) {
             errorString = tr("Directory not found: %1").arg(localPath);
@@ -273,7 +219,7 @@ void DiscoverySingleLocalDirectoryJob::run() {
             // Just consider it is empty
             return;
         }
-        emit finishedFatalError(errorString);
+        Q_EMIT finishedFatalError(errorString);
         return;
     }
 
@@ -286,22 +232,7 @@ void DiscoverySingleLocalDirectoryJob::run() {
         if (dirent->type == ItemTypeSkip)
             continue;
         LocalInfo i;
-        static QTextCodec *codec = QTextCodec::codecForName("UTF-8");
-        OC_ASSERT(codec);
-        QTextCodec::ConverterState state;
-        i.name = codec->toUnicode(dirent->path.constData(), dirent->path.size(), &state);
-        if (state.invalidChars > 0 || state.remainingChars > 0) {
-            emit childIgnored(true);
-            auto item = SyncFileItemPtr::create();
-            //item->_file = _currentFolder._target + i.name;
-            // FIXME ^^ do we really need to use _target or is local fine?
-            item->_file = _localPath + i.name;
-            item->_instruction = CSYNC_INSTRUCTION_IGNORE;
-            item->_status = SyncFileItem::NormalError;
-            item->_errorString = tr("Filename encoding is not valid");
-            emit itemDiscovered(item);
-            continue;
-        }
+        i.name = dirent->path;
         i.modtime = dirent->modtime;
         i.size = dirent->size;
         i.inode = dirent->inode;
@@ -317,7 +248,7 @@ void DiscoverySingleLocalDirectoryJob::run() {
 
         // Note: Windows vio converts any error into EACCES
         qCWarning(lcDiscovery) << "readdir failed for file in " << localPath << " - errno: " << errno;
-        emit finishedFatalError(tr("Error while reading directory %1").arg(localPath));
+        Q_EMIT finishedFatalError(tr("Error while reading directory %1").arg(localPath));
         return;
     }
 
@@ -327,13 +258,14 @@ void DiscoverySingleLocalDirectoryJob::run() {
         qCWarning(lcDiscovery) << "closedir failed for file in " << localPath << " - errno: " << errno;
     }
 
-    emit finished(results);
+    Q_EMIT finished(results);
 }
 
-DiscoverySingleDirectoryJob::DiscoverySingleDirectoryJob(const AccountPtr &account, const QString &path, QObject *parent)
+DiscoverySingleDirectoryJob::DiscoverySingleDirectoryJob(const AccountPtr &account, const QUrl &baseUrl, const QString &path, QObject *parent)
     : QObject(parent)
     , _subPath(path)
     , _account(account)
+    , _baseUrl(baseUrl)
     , _ignoredFirst(false)
     , _isRootPath(false)
     , _isExternalStorage(false)
@@ -343,78 +275,82 @@ DiscoverySingleDirectoryJob::DiscoverySingleDirectoryJob(const AccountPtr &accou
 void DiscoverySingleDirectoryJob::start()
 {
     // Start the actual HTTP job
-    LsColJob *lsColJob = new LsColJob(_account, _subPath, this);
+    _proFindJob = new PropfindJob(_account, _baseUrl, _subPath, PropfindJob::Depth::One, this);
 
-    QList<QByteArray> props;
-    props << "resourcetype"
-          << "getlastmodified"
-          << "getcontentlength"
-          << "getetag"
-          << "http://owncloud.org/ns:id"
-          << "http://owncloud.org/ns:downloadURL"
-          << "http://owncloud.org/ns:dDC"
-          << "http://owncloud.org/ns:permissions"
-          << "http://owncloud.org/ns:checksums";
-    if (_isRootPath)
+    QList<QByteArray> props {
+        "resourcetype",
+        "getlastmodified",
+        "getcontentlength",
+        "getetag",
+        "http://owncloud.org/ns:id",
+        "http://owncloud.org/ns:downloadURL",
+        "http://owncloud.org/ns:dDC",
+        "http://owncloud.org/ns:permissions",
+        "http://owncloud.org/ns:checksums",
+        "http://owncloud.org/ns:share-types"
+    };
+    if (_isRootPath) {
         props << "http://owncloud.org/ns:data-fingerprint";
-    if (_account->serverVersionInt() >= Account::makeServerVersion(10, 0, 0)) {
-        // Server older than 10.0 have performances issue if we ask for the share-types on every PROPFIND
-        props << "http://owncloud.org/ns:share-types";
     }
 
-    lsColJob->setProperties(props);
 
-    QObject::connect(lsColJob, &LsColJob::directoryListingIterated,
+    _proFindJob->setProperties(props);
+
+    QObject::connect(_proFindJob, &PropfindJob::directoryListingIterated,
         this, &DiscoverySingleDirectoryJob::directoryListingIteratedSlot);
-    QObject::connect(lsColJob, &LsColJob::finishedWithError, this, &DiscoverySingleDirectoryJob::lsJobFinishedWithErrorSlot);
-    QObject::connect(lsColJob, &LsColJob::finishedWithoutError, this, &DiscoverySingleDirectoryJob::lsJobFinishedWithoutErrorSlot);
-    lsColJob->start();
-
-    _lsColJob = lsColJob;
+    QObject::connect(_proFindJob, &PropfindJob::finishedWithError, this, [this] {
+        QString msg = _proFindJob->errorString();
+        if (_proFindJob->reply()->error() == QNetworkReply::NoError
+            && !_proFindJob->reply()->header(QNetworkRequest::ContentTypeHeader).toString().contains(QLatin1String("application/xml; charset=utf-8"))) {
+            msg = tr("Server error: PROPFIND reply is not XML formatted!");
+        }
+        Q_EMIT finished(HttpError{_proFindJob->httpStatusCode(), msg});
+        deleteLater();
+    });
+    QObject::connect(_proFindJob, &PropfindJob::finishedWithoutError, this, &DiscoverySingleDirectoryJob::lsJobFinishedWithoutErrorSlot);
+    _proFindJob->start();
 }
 
 void DiscoverySingleDirectoryJob::abort()
 {
-    if (_lsColJob && _lsColJob->reply()) {
-        _lsColJob->reply()->abort();
+    if (_proFindJob) {
+        _proFindJob->abort();
     }
 }
 
 static void propertyMapToRemoteInfo(const QMap<QString, QString> &map, RemoteInfo &result)
 {
-    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
-        QString property = it.key();
-        QString value = it.value();
-        if (property == QLatin1String("resourcetype")) {
-            result.isDirectory = value.contains(QLatin1String("collection"));
-        } else if (property == QLatin1String("getlastmodified")) {
-            const auto date = QDateTime::fromString(value, Qt::RFC2822Date);
-            Q_ASSERT(date.isValid());
-            result.modtime = date.toTime_t();
-        } else if (property == QLatin1String("getcontentlength")) {
-            // See #4573, sometimes negative size values are returned
-            bool ok = false;
-            qlonglong ll = value.toLongLong(&ok);
-            if (ok && ll >= 0) {
-                result.size = ll;
-            } else {
-                result.size = 0;
-            }
-        } else if (property == QLatin1String("getetag")) {
-            result.etag = Utility::normalizeEtag(value.toUtf8());
-        } else if (property == QLatin1String("id")) {
-            result.fileId = value.toUtf8();
-        } else if (property == QLatin1String("downloadURL")) {
-            result.directDownloadUrl = value;
-        } else if (property == QLatin1String("dDC")) {
-            result.directDownloadCookies = value;
-        } else if (property == QLatin1String("permissions")) {
-            result.remotePerm = RemotePermissions::fromServerString(value);
-        } else if (property == QLatin1String("checksums")) {
-            result.checksumHeader = findBestChecksum(value.toUtf8());
-        } else if (property == QLatin1String("share-types") && !value.isEmpty()) {
-            // Since QMap is sorted, "share-types" is always after "permissions".
-            if (result.remotePerm.isNull()) {
+    result.directDownloadUrl = map.value(QStringLiteral("downloadURL"));
+    result.directDownloadCookies = map.value(QStringLiteral("dDC"));
+
+    if (auto it = Utility::optionalFind(map, QStringLiteral("resourcetype"))) {
+        result.isDirectory = it->value().contains(QStringLiteral("collection"));
+    }
+    if (auto it = Utility::optionalFind(map, QStringLiteral("getlastmodified"))) {
+        const auto date = Utility::parseRFC1123Date(**it);
+        Q_ASSERT(date.isValid());
+        result.modtime = date.toSecsSinceEpoch();
+    }
+    if (auto it = Utility::optionalFind(map, QStringLiteral("getcontentlength"))) {
+        // See #4573, sometimes negative size values are returned
+        result.size = std::max<int64_t>(0, it->value().toLongLong());
+    }
+    if (auto it = Utility::optionalFind(map, QStringLiteral("getetag"))) {
+        result.etag = Utility::normalizeEtag(it->value());
+    }
+    if (auto it = Utility::optionalFind(map, QStringLiteral("id"))) {
+        result.fileId = it->value().toUtf8();
+    }
+    if (auto it = Utility::optionalFind(map, QStringLiteral("checksums"))) {
+        result.checksumHeader = findBestChecksum(it->value().toUtf8());
+    }
+    if (auto it = Utility::optionalFind(map, QStringLiteral("permissions"))) {
+        result.remotePerm = RemotePermissions::fromServerString(it->value());
+    }
+    if (auto it = Utility::optionalFind(map, QStringLiteral("share-types"))) {
+        const QString &value = it->value();
+        if (!value.isEmpty()) {
+            if (!map.contains(QStringLiteral("permissions"))) {
                 qWarning() << "Server returned a share type, but no permissions?";
                 // Empty permissions will cause a sync failure
             } else {
@@ -433,13 +369,13 @@ void DiscoverySingleDirectoryJob::directoryListingIteratedSlot(const QString &fi
     if (!_ignoredFirst) {
         // The first entry is for the folder itself, we should process it differently.
         _ignoredFirst = true;
-        if (map.contains(QStringLiteral("permissions"))) {
-            auto perm = RemotePermissions::fromServerString(map.value(QStringLiteral("permissions")));
-            emit firstDirectoryPermissions(perm);
+        if (auto it = Utility::optionalFind(map, QStringLiteral("permissions"))) {
+            auto perm = RemotePermissions::fromServerString(it->value());
+            Q_EMIT firstDirectoryPermissions(perm);
             _isExternalStorage = perm.hasPermission(RemotePermissions::IsMounted);
         }
-        if (map.contains(QStringLiteral("data-fingerprint"))) {
-            _dataFingerprint = map.value(QStringLiteral("data-fingerprint")).toUtf8();
+        if (auto it = Utility::optionalFind(map, QStringLiteral("data-fingerprint"))) {
+            _dataFingerprint = it->value().toUtf8();
             if (_dataFingerprint.isEmpty()) {
                 // Placeholder that means that the server supports the feature even if it did not set one.
                 _dataFingerprint = "[empty]";
@@ -466,9 +402,9 @@ void DiscoverySingleDirectoryJob::directoryListingIteratedSlot(const QString &fi
     }
 
     //This works in concerto with the RequestEtagJob and the Folder object to check if the remote folder changed.
-    if (map.contains(QStringLiteral("getetag"))) {
-        if (_firstEtag.isEmpty()) {
-            _firstEtag = parseEtag(map.value(QStringLiteral("getetag")).toUtf8()); // for directory itself
+    if (_firstEtag.isEmpty()) {
+        if (auto it = Utility::optionalFind(map, QStringLiteral("getetag"))) {
+            _firstEtag = Utility::normalizeEtag(it->value()); // for directory itself
         }
     }
 }
@@ -478,31 +414,23 @@ void DiscoverySingleDirectoryJob::lsJobFinishedWithoutErrorSlot()
     if (!_ignoredFirst) {
         // This is a sanity check, if we haven't _ignoredFirst then it means we never received any directoryListingIteratedSlot
         // which means somehow the server XML was bogus
-        emit finished(HttpError{ 0, tr("Server error: PROPFIND reply is not XML formatted!") });
+        Q_EMIT finished(HttpError{0, tr("Server error: PROPFIND reply is not XML formatted!")});
         deleteLater();
         return;
     } else if (!_error.isEmpty()) {
-        emit finished(HttpError{ 0, _error });
+        Q_EMIT finished(HttpError{0, _error});
         deleteLater();
         return;
     }
-    emit etag(_firstEtag, QDateTime::fromString(QString::fromUtf8(_lsColJob->responseTimestamp()), Qt::RFC2822Date));
-    emit finished(_results);
-    deleteLater();
-}
 
-void DiscoverySingleDirectoryJob::lsJobFinishedWithErrorSlot(QNetworkReply *r)
-{
-    QString contentType = r->header(QNetworkRequest::ContentTypeHeader).toString();
-    int httpCode = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    QString msg = r->errorString();
-    qCWarning(lcDiscovery) << "LSCOL job error" << r->errorString() << httpCode << r->error();
-    if (r->error() == QNetworkReply::NoError
-        && !contentType.contains(QLatin1String("application/xml; charset=utf-8"))) {
-        msg = tr("Server error: PROPFIND reply is not XML formatted!");
-
+    auto lastResponse = _proFindJob->responseQTimeStamp();
+    if (!lastResponse.isValid()) {
+        // If the responose had no valid "Date" header, use "now", as the job just finished.
+        lastResponse = QDateTime::currentDateTimeUtc();
     }
-    emit finished(HttpError{ httpCode, msg });
+
+    Q_EMIT etag(_firstEtag, lastResponse);
+    Q_EMIT finished(_results);
     deleteLater();
 }
 }

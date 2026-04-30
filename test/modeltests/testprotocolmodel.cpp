@@ -30,19 +30,20 @@ private Q_SLOTS:
 
         new QAbstractItemModelTester(model, this);
 
-        QTemporaryDir dir;
+        auto dir = TestUtils::createTempDir();
 
-        auto account = TestUtils::createDummyAccount();
+        auto newAccountState = TestUtils::createDummyAccount();
 
-        AccountStatePtr newAccountState(new AccountState(account));
         const QDir d(dir.path());
-        QVERIFY(d.mkdir("foo"));
-        QVERIFY(d.mkdir("bar"));
-        const QString foo = dir.path() + QStringLiteral("/foo");
-        const QString bar = dir.path() + QStringLiteral("/bar");
-        QVERIFY(TestUtils::folderMan()->addFolder(newAccountState.data(), TestUtils::createDummyFolderDefinition(foo)));
-        QVERIFY(TestUtils::folderMan()->addFolder(newAccountState.data(), TestUtils::createDummyFolderDefinition(bar)));
+        QVERIFY(d.mkdir(QStringLiteral("foo")));
+        QVERIFY(d.mkdir(QStringLiteral("bar")));
+        auto foo = TestUtils::folderMan()->addFolder(
+            newAccountState.get(), TestUtils::createDummyFolderDefinition(newAccountState->account(), dir.path() + QStringLiteral("/foo")));
+        auto bar = TestUtils::folderMan()->addFolder(
+            newAccountState.get(), TestUtils::createDummyFolderDefinition(newAccountState->account(), dir.path() + QStringLiteral("/bar")));
 
+        QVERIFY(foo);
+        QVERIFY(bar);
 
         // populate with dummy data
         // -1 to test the ring buffer window roll over

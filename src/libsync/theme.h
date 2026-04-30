@@ -15,16 +15,14 @@
 #ifndef _THEME_H
 #define _THEME_H
 
-#include <QFileInfo>
-#include <QObject>
+#include "common/utility.h"
+#include "resources/resources.h"
 #include "syncresult.h"
 
-class QIcon;
-class QString;
-class QObject;
-class QPixmap;
-class QColor;
-class QPaintDevice;
+#include <QFileInfo>
+#include <QObject>
+#include <QPalette>
+#include <qquickwindow.h>
 
 namespace OCC {
 
@@ -34,9 +32,57 @@ class SyncResult;
  * @brief The Theme class
  * @ingroup libsync
  */
+
+class QmlUrlButton
+{
+    Q_GADGET
+    Q_PROPERTY(QString icon MEMBER icon CONSTANT)
+    Q_PROPERTY(QString name MEMBER name CONSTANT)
+    Q_PROPERTY(QUrl url MEMBER url CONSTANT)
+    QML_VALUE_TYPE(urlbuttondata)
+
+public:
+    QmlUrlButton();
+    QmlUrlButton(const std::tuple<QString, QString, QUrl> &tuple);
+
+    QString icon;
+    QString name;
+    QUrl url;
+};
+
+class QmlButtonColor
+{
+    Q_GADGET
+    Q_PROPERTY(QColor color MEMBER color CONSTANT)
+    Q_PROPERTY(QColor textColor MEMBER textColor CONSTANT)
+    Q_PROPERTY(QColor textColorDisabled MEMBER textColorDisabled CONSTANT)
+    Q_PROPERTY(bool valid READ valid CONSTANT)
+    QML_VALUE_TYPE(buttonColor)
+
+public:
+    QColor color = {};
+    QColor textColor = {};
+    QColor textColorDisabled = {};
+
+    bool valid() const;
+};
+
 class OWNCLOUDSYNC_EXPORT Theme : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool multiAccount READ multiAccount FINAL CONSTANT)
+    Q_PROPERTY(bool singleSyncFolder READ singleSyncFolder FINAL CONSTANT)
+    Q_PROPERTY(QList<QmlUrlButton> urlButtons READ qmlUrlButtons FINAL CONSTANT)
+    Q_PROPERTY(bool syncNewlyDiscoveredSpaces READ syncNewlyDiscoveredSpaces FINAL CONSTANT)
+    Q_PROPERTY(QColor avatarColor READ avatarColor NOTIFY themeChanged)
+    Q_PROPERTY(QColor avatarColorChecked READ avatarColorChecked NOTIFY themeChanged)
+    Q_PROPERTY(QColor brandedBackgoundColor READ wizardHeaderBackgroundColor CONSTANT)
+    Q_PROPERTY(QColor brandedForegroundColor READ wizardHeaderTitleColor CONSTANT)
+    Q_PROPERTY(QmlButtonColor primaryButtonColor READ primaryButtonColor CONSTANT)
+    Q_PROPERTY(QmlButtonColor secondaryButtonColor READ secondaryButtonColor CONSTANT)
+    Q_PROPERTY(bool spacesAreCalledFolders READ spacesAreCalledFolders FINAL CONSTANT)
+    QML_SINGLETON
+    QML_ELEMENT
 public:
     enum class VersionFormat {
         Plain,
@@ -48,6 +94,7 @@ public:
 
     /* returns a singleton instance. */
     static Theme *instance();
+    static Theme *create(QQmlEngine *qmlEngine, QJSEngine *);
 
     ~Theme() override;
 
@@ -80,7 +127,13 @@ public:
      *
      * @return QString with app name.
      */
-    virtual QString appName() const;
+    QString appName() const;
+
+    QString appDotVirtualFileSuffix() const;
+
+    QString orgDomainName() const;
+
+    QString vendor() const;
 
     /**
      * @brief configFileName
@@ -88,47 +141,23 @@ public:
      */
     virtual QString configFileName() const;
 
-#ifndef TOKEN_AUTH_ONLY
     /**
-     * Wehther we allow a fallback to a vanilla icon
+     * get an sync state icon
      */
-    enum class IconType {
-        BrandedIcon,
-        BrandedIconWithFallbackToVanillaIcon,
-        VanillaIcon
-    };
 
-    /**
-      * get an sync state icon
-      */
-    QIcon syncStateIcon(const SyncResult &status, bool sysTray = false, bool sysTrayMenuVisible = false) const;
-    QIcon syncStateIcon(SyncResult::Status result, bool sysTray = false, bool sysTrayMenuVisible = false) const;
+    QIcon themeTrayIcon(const SyncResult &result, bool sysTrayMenuVisible = false,
+        Resources::IconType iconType = Resources::IconType::BrandedIconWithFallbackToVanillaIcon) const;
 
+    QString syncStateIconName(const SyncResult &result) const;
 
-    virtual QIcon folderDisabledIcon() const;
-    virtual QIcon folderOfflineIcon(bool sysTray = false, bool sysTrayMenuVisible = false) const;
     virtual QIcon applicationIcon() const;
+    virtual QString applicationIconName() const;
     virtual QIcon aboutIcon() const;
-
-    /**
-     * Whether use the dark icon theme
-     * The function also ensures the theme supports the dark theme
-     */
-    bool isUsingDarkTheme() const;
-
-    /**
-    * Whether the branding allows the dark theme
-    */
-    bool allowDarkTheme() const;
-#endif
-
-    virtual QString statusHeaderText(SyncResult::Status) const;
-    virtual QString version() const;
 
     /**
      * Characteristics: bool if more than one sync folder is allowed
      */
-    virtual bool singleSyncFolder() const;
+    [[deprecated("oc10 only")]] virtual bool singleSyncFolder() const;
 
     /**
      * When true, client works with multiple accounts.
@@ -173,50 +202,36 @@ public:
     QString overrideServerUrlV2() const;
 
     /**
-     * This is only usefull when previous version had a different overrideServerUrl
-     * with a different auth type in that case You should then specify "http" or "shibboleth".
-     * Normaly this should be left empty.
+     * If set to a non-empty string, the path part of the URL will be overwritten with this path.
+     * This can be used to set the end-point to a fixed location, and thereby shorten the URL that
+     * is given to the users.
+     *
+     * For example, if the URL for the product always contains `/dav` as the path, and setting that
+     * here, and the URL given to the user is `example.com`, the branded application will contact
+     * `example.com/dav`.
      */
-    virtual QString forceConfigAuthType() const;
+    virtual QString overrideServerPath() const;
 
     /**
      * The default folder name without path on the server at setup time.
      */
     virtual QString defaultServerFolder() const;
 
-    /**
-     * The default folder name without path on the client side at setup time.
-     */
-    virtual QString defaultClientFolder() const;
-
-    /**
-     * Override to encforce a particular locale, i.e. "de" or "pt_BR"
-     */
-    virtual QString enforcedLocale() const { return QString(); }
-
-#ifndef TOKEN_AUTH_ONLY
-    /** colored, white or black */
-    QString systrayIconFlavor(bool mono, bool sysTrayMenuVisible = false) const;
 
     /** @return color for the setup wizard */
     virtual QColor wizardHeaderTitleColor() const;
-    virtual QColor wizardHeaderSubTitleColor() const;
 
     /** @return color for the setup wizard. */
     virtual QColor wizardHeaderBackgroundColor() const;
+    virtual QmlButtonColor primaryButtonColor() const;
+    virtual QmlButtonColor secondaryButtonColor() const;
 
     /** @return logo for the setup wizard. */
     virtual QIcon wizardHeaderLogo() const;
 
-    /**
-     * The default implementation creates a
-     * background based on
-     * \ref wizardHeaderTitleColor().
-     *
-     * @return banner for the setup wizard.
-     */
-    virtual QPixmap wizardHeaderBanner(const QSize &size) const;
-#endif
+    virtual QColor avatarColor() const;
+
+    virtual QColor avatarColorChecked() const;
 
     /**
      * The SHA sum of the released git commit
@@ -239,38 +254,11 @@ public:
      */
     void setSystrayUseMonoIcons(bool mono);
 
-    /**
-     * Retrieve wether to use mono icons for systray
-     */
-    bool systrayUseMonoIcons() const;
-
-    /**
-     * Check if mono icons are available
-     */
-    bool monoIconsAvailable() const;
 
     /**
      * @brief Where to check for new Updates.
      */
-    virtual QString updateCheckUrl() const;
-
-    /**
-     * Default option for the newBigFolderSizeLimit.
-     * Size in MB of the maximum size of folder before we ask the confirmation.
-     * Set -1 to never ask confirmation.  0 to ask confirmation for every folder.
-     **/
-    virtual qint64 newBigFolderSizeLimit() const;
-
-    /**
-     * Hide the checkbox that says "Ask for confirmation before synchronizing folders larger than X MB"
-     * in the account wizard
-     */
-    virtual bool wizardHideFolderSizeLimitCheckbox() const;
-    /**
-     * Hide the checkbox that says "Ask for confirmation before synchronizing external storages"
-     * in the account wizard
-     */
-    virtual bool wizardHideExternalStorageConfirmationCheckbox() const;
+    QUrl updateCheckUrl() const;
 
     /**
      * Skip the advanced page and create a sync with the default settings
@@ -278,7 +266,7 @@ public:
     virtual bool wizardSkipAdvancedPage() const;
 
     /**
-     * Alternative path on the server that provides access to the webdav capabilities
+     * Alternative path on the server that provides access to the WebDAV capabilities
      *
      * Attention: Make sure that this string does NOT have a leading slash and that
      * it has a trailing slash, for example "remote.php/webdav/".
@@ -307,9 +295,12 @@ public:
      * @value UserIDEmail Wizard asks for an email as ID
      * @value UserIDCustom Specify string in \ref customUserID
      */
-    enum UserIDType { UserIDUserName = 0,
+    enum UserIDType {
+        UserIDUserName = 0,
         UserIDEmail,
-        UserIDCustom };
+        UserIDCustom
+    };
+    Q_ENUM(UserIDType)
 
     /** @brief What to display as the userID (e.g. in the wizards)
      *
@@ -342,13 +333,6 @@ public:
      * @return An empty string, unless reimplemented
      */
     virtual QString wizardUrlPostfix() const;
-
-    /**
-     * @brief String that will be shown as long as no text has been entered by the user.
-     *
-     * @return An empty string, unless reimplemented
-     */
-    virtual QString wizardUrlHint() const;
 
     /**
      * @brief the server folder that should be queried for the quota information
@@ -384,6 +368,11 @@ public:
     virtual QPair<QString, QString> oauthOverrideAuthUrl() const;
 
     /**
+     * List of ports to use for the local redirect server
+     */
+    virtual QVector<quint16> oauthPorts() const;
+
+    /**
      * Returns the required opeidconnect scopes
      */
     virtual QString openIdConnectScopes() const;
@@ -397,6 +386,13 @@ public:
     virtual QString openIdConnectPrompt() const;
 
     /**
+     * Defines whether the client attempts danamic registration with the IdP or uses the
+     * oauthClientId() and oauthClientSecret()
+     * Default: True
+     */
+    virtual bool oidcEnableDynamicRegistration() const;
+
+    /**
      * @brief What should be output for the --version command line switch.
      *
      * By default, it's a combination of appName(), version(), the GIT SHA1 and some
@@ -405,21 +401,13 @@ public:
     virtual QString versionSwitchOutput() const;
 
     /**
-     * @brief Whether to show the option to create folders using "virtual files".
+     * @brief Disables all vfs related options, if vfs is still wanted we recommend to set forceVirtualFilesOption
      *
-     * By default, this is the same as enableExperimentalFreatures()
+     * default: true
      */
     virtual bool showVirtualFilesOption() const;
 
     virtual bool forceVirtualFilesOption() const;
-
-    /**
-     * @brief Whether to show options considered as experimental.
-     *
-     * By default, the options are not shown unless experimental options are
-     * manually enabled in the configuration file.
-     */
-    virtual bool enableExperimentalFeatures() const;
 
     /**
      * Whether to clear cookies before checking status.php
@@ -448,35 +436,80 @@ public:
      */
     virtual bool allowDuplicatedFolderSyncPair() const;
 
+    /**
+     * Enable Webfinger page in setup wizard.
+     */
+    virtual bool wizardEnableWebfinger() const;
+
+    /**
+     * Returns a list of IconName, Name, Url pairs that will be displayed as buttons on AccountSettings.
+     * For each url there must be an icon provided in the form of #IconName.svg or multiple #IconName-#resolution.png like for the other theme icons.
+     * */
+    virtual QVector<std::tuple<QString, QString, QUrl>> urlButtons() const;
+
+
+    /**
+     * Defines if the move to trash feature is available or no. If available it is still disabled by default.
+     * User has ot explicit enable this feature. See Theme::moveToTrashDefaultValue() to theme the default behavior.
+     * Default: true
+     */
+    virtual bool enableMoveToTrash() const;
+
+    /**
+     * Set the default value for move to trash option
+     * Default: false
+     */
+    virtual bool moveToTrashDefaultValue() const;
+
+    /**
+     * @brief Automatically add sync connections for newly discovered Spaces.
+     *
+     * Default: false
+     * See #11749
+     */
+    virtual bool syncNewlyDiscoveredSpaces() const;
+
+    /**
+     * Whether to enable the special code for cernbox
+     * This includes:
+     * - spaces migration
+     * - support for .sys.admin#recall#
+     */
+    bool enableCernBranding() const;
+
+    /**
+     * Whether to call spaces "Spaces" in the UI, or call them "Folders"
+     *
+     * Default: false
+     */
+    virtual bool spacesAreCalledFolders() const;
+
+    bool withCrashReporter() const;
+
 protected:
-#ifndef TOKEN_AUTH_ONLY
-    QIcon themeUniversalIcon(const QString &name, IconType iconType = IconType::BrandedIcon) const;
-    QIcon themeTrayIcon(const QString &name, bool sysTrayMenuVisible = false, IconType iconType = IconType::BrandedIconWithFallbackToVanillaIcon) const;
-    QIcon themeIcon(const QString &name, IconType iconType = IconType::BrandedIconWithFallbackToVanillaIcon) const;
-#endif
     Theme();
 
-signals:
+    // compat with legacy themes
+    [[deprecated("Use Resources::themeUniversalIcon")]] auto themeUniversalIcon(const QString &iconName) const
+    {
+        return Resources::themeUniversalIcon(iconName);
+    }
+
+Q_SIGNALS:
     void systrayUseMonoIconsChanged(bool);
 
+    void themeChanged();
+
 private:
+    QList<QmlUrlButton> qmlUrlButtons() const;
     Theme(Theme const &);
     Theme &operator=(Theme const &);
 
-    QIcon loadIcon(const QString &flavor, const QString &name, IconType iconType) const;
-    // whether or not a theme is available
-    bool hasTheme(IconType type, const QString &theme) const;
-
     static Theme *_instance;
     bool _mono = false;
-#ifndef TOKEN_AUTH_ONLY
-    mutable QMap<QString, QIcon> _iconCache;
-    // <<is vanilla, theme name>, bool
-    // caches the availability of themes for branded and unbranded themes
-    mutable QMap<QPair<bool, QString>, bool> _themeCache;
-    const bool _hasBrandedColored = hasTheme(IconType::BrandedIcon, QStringLiteral("colored"));
-    const bool _hasBrandedDark = hasTheme(IconType::BrandedIcon, QStringLiteral("dark"));
-#endif
 };
+
+template <>
+QString OCC::Utility::enumToDisplayName(Theme::UserIDType userIdType);
 }
 #endif // _THEME_H

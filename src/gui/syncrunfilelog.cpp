@@ -13,7 +13,6 @@
  */
 
 #include <QDate>
-#include <QRegExp>
 
 #include "syncrunfilelog.h"
 #include "common/utility.h"
@@ -57,16 +56,16 @@ void SyncRunFileLog::start(const QString &folderPath)
     // we use a text stream to ensure the encoding is ok
     // when outputting info, we use QDebug to ensure we can use the debug operators
     _out.reset(new QTextStream(_file.data()));
-    _out->setCodec("UTF-8");
+    _out->setEncoding(QStringConverter::Utf8);
 
 
     if (!exists) {
         // We are creating a new file, add the note.
-        *_out << "Log for:" << folderPath << endl
+        *_out << "Log for:" << folderPath << Qt::endl
               << "# timestamp | duration | file | instruction | dir | modtime | etag | "
                  "size | fileId | status | errorString | http result code | "
                  "other size | other modtime | X-Request-ID"
-              << endl;
+              << Qt::endl;
 
         FileSystem::setFileHidden(filename, true);
     }
@@ -74,35 +73,24 @@ void SyncRunFileLog::start(const QString &folderPath)
 
     _totalDuration.start();
     _lapDuration.start();
-    *_out << "#=#=#=# Syncrun started " << dateTimeStr() << endl;
+    *_out << "#=#=#=# Syncrun started " << dateTimeStr() << Qt::endl;
 }
 
 void SyncRunFileLog::logItem(const SyncFileItem &item)
 {
     // don't log the directory items that are in the list
-    if (item._direction == SyncFileItem::None
-        || item._instruction == CSYNC_INSTRUCTION_IGNORE) {
+    if (item._direction == SyncFileItem::None || item.instruction() == CSYNC_INSTRUCTION_IGNORE) {
         return;
     }
     const QChar L = QLatin1Char('|');
     QString tmp;
     {
-        QDebug(&tmp).noquote() << dateTimeStr(QDateTime::fromString(QString::fromUtf8(item._responseTimeStamp), Qt::RFC2822Date)) << L
-                               << ((item._instruction != CSYNC_INSTRUCTION_RENAME) ? item.destination() : item._file + QStringLiteral(" -> ") + item._renameTarget) << L
-                               << item._instruction << L
-                               << item._direction << L
-                               << L
-                               << item._modtime << L
-                               << item._etag << L
-                               << item._size << L
-                               << item._fileId << L
-                               << item._status << L
-                               << item._errorString << L
-                               << item._httpErrorCode << L
-                               << item._previousSize << L
-                               << item._previousModtime << L
-                               << item._requestId << L
-                               << endl;
+        QDebug(&tmp).noquote() << dateTimeStr(Utility::parseRFC1123Date(QString::fromUtf8(item._responseTimeStamp))) << L
+                               << ((item.instruction() != CSYNC_INSTRUCTION_RENAME) ? item.destination()
+                                                                                    : item._file + QStringLiteral(" -> ") + item._renameTarget)
+                               << L << item.instruction() << L << item._direction << L << L << item._modtime << L << item._etag << L << item._size << L
+                               << item._fileId << L << item._status << L << item._errorString << L << item._httpErrorCode << L << item._previousSize << L
+                               << item._previousModtime << L << item._requestId << L << Qt::endl;
     }
     *_out << tmp;
 }
@@ -111,10 +99,8 @@ void SyncRunFileLog::logLap(const QString &name)
 {
     QString tmp;
     {
-        QDebug(&tmp).noquote() << "#=#=#=#=#" << name << dateTimeStr()
-                               << "(last step:" << _lapDuration.restart() << "msec"
-                               << ", total:" << _totalDuration.elapsed() << "msec)"
-                               << endl;
+        QDebug(&tmp).noquote() << "#=#=#=#=#" << name << dateTimeStr() << "(last step:" << _lapDuration.restart() << "msec"
+                               << ", total:" << _totalDuration.elapsed() << "msec)" << Qt::endl;
     }
     *_out << tmp;
 }
@@ -123,10 +109,8 @@ void SyncRunFileLog::finish()
 {
     QString tmp;
     {
-        QDebug(&tmp).noquote() << "#=#=#=# Syncrun finished" << dateTimeStr()
-                               << "(last step:" << _lapDuration.elapsed() << "msec"
-                               << ", total:" << _totalDuration.elapsed() << "msec)"
-                               << endl;
+        QDebug(&tmp).noquote() << "#=#=#=# Syncrun finished" << dateTimeStr() << "(last step:" << _lapDuration.elapsed() << "msec"
+                               << ", total:" << _totalDuration.elapsed() << "msec)" << Qt::endl;
     }
     *_out << tmp;
     _out->flush();

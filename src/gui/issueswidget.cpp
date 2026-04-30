@@ -17,27 +17,18 @@
 
 #include "account.h"
 #include "accountmanager.h"
-#include "accountstate.h"
-#include "common/syncjournalfilerecord.h"
 #include "commonstrings.h"
-#include "configfile.h"
-#include "elidedlabel.h"
 #include "folder.h"
 #include "folderman.h"
 #include "issueswidget.h"
-#include "logger.h"
+#include "libsync/configfile.h"
 #include "models/models.h"
-#include "openfilemanager.h"
 #include "protocolwidget.h"
 #include "syncengine.h"
 #include "syncfileitem.h"
-#include "syncresult.h"
 #include "theme.h"
 
-
 #include "ui_issueswidget.h"
-
-#include <climits>
 
 namespace {
 bool persistsUntilLocalDiscovery(const OCC::ProtocolItem &data)
@@ -50,15 +41,15 @@ bool persistsUntilLocalDiscovery(const OCC::ProtocolItem &data)
 }
 namespace OCC {
 
-class SyncFileItemStatusSetSortFilterProxyModel : public SignalledQSortFilterProxyModel
+class SyncFileItemStatusSetSortFilterProxyModel : public Models::SignalledQSortFilterProxyModel
 {
 public:
     using StatusSet = std::array<bool, SyncFileItem::StatusCount>;
 
     explicit SyncFileItemStatusSetSortFilterProxyModel(QObject *parent = nullptr)
-        : SignalledQSortFilterProxyModel(parent)
+        : Models::SignalledQSortFilterProxyModel(parent)
     {
-        resetFilter();
+        restoreFilter();
     }
 
     ~SyncFileItemStatusSetSortFilterProxyModel() override
@@ -70,12 +61,15 @@ public:
         return _filter;
     }
 
-    void setFilter(const StatusSet &newFilter)
+    void setFilter(const StatusSet &newFilter, bool save = true)
     {
         if (_filter != newFilter) {
             _filter = newFilter;
+            if (save) {
+                saveFilter();
+            }
             invalidateFilter();
-            emit filterChanged();
+            Q_EMIT filterChanged();
         }
     }
 
@@ -138,8 +132,50 @@ private:
         return defaultSet;
     }
 
+    void saveFilter()
+    {
+        QStringList checked;
+        for (uint8_t s = SyncFileItem::NoStatus; s < SyncFileItem::StatusCount; ++s) {
+            if (_filter[s]) {
+                checked.append(Utility::enumToString(static_cast<SyncFileItem::Status>(s)));
+            }
+        }
+        ConfigFile().setIssuesWidgetFilter(checked);
+    }
+
+    void restoreFilter()
+    {
+        StatusSet filter = {};
+        bool filterNeedsReset = true; // If there is no filter, the `true` value will cause a reset.
+        std::optional<QStringList> checked = ConfigFile().issuesWidgetFilter();
+
+        if (checked.has_value()) {
+            // There is a filter, but it can be empty (user unchecked all checkboxes), and in that case we do not want to reset the filter.
+            filterNeedsReset = false;
+
+            for (const QString &s : checked.value()) {
+                auto status = Utility::stringToEnum<SyncFileItem::Status>(s);
+                if (static_cast<int8_t>(status) == -1) {
+                    // The string value is not a valid enum value, so stop processing, and queue a reset.
+                    filterNeedsReset = true;
+                    break;
+                } else {
+                    filter[status] = true;
+                }
+            }
+        }
+
+        if (filterNeedsReset) {
+            // If there was no filter in the config file, or if one of the values is invalid, reset the filter.
+            resetFilter();
+        } else {
+            // There is a valid filter, so apply it. Also don't save it, because we just loaded it successfully
+            setFilter(filter, false);
+        }
+    }
+
 private:
-    StatusSet _filter;
+    StatusSet _filter = {};
 };
 
 /**
@@ -158,33 +194,27 @@ IssuesWidget::IssuesWidget(QWidget *parent)
     connect(ProgressDispatcher::instance(), &ProgressDispatcher::itemCompleted,
         this, &IssuesWidget::slotItemCompleted);
     connect(ProgressDispatcher::instance(), &ProgressDispatcher::syncError,
-        this, [this](const QString &folderAlias, const QString &message, ErrorCategory) {
+        this, [this](Folder *folder, const QString &message, ErrorCategory) {
             auto item = SyncFileItemPtr::create();
             item->_status = SyncFileItem::NormalError;
             item->_errorString = message;
-            _model->addProtocolItem(ProtocolItem { folderAlias, item });
+            _model->addProtocolItem(ProtocolItem { folder, item });
         });
 
-    connect(ProgressDispatcher::instance(), &ProgressDispatcher::excluded, this, [this](Folder *f, const QString &file, CSYNC_EXCLUDE_TYPE reason) {
+    connect(ProgressDispatcher::instance(), &ProgressDispatcher::excluded, this, [this](Folder *f, const QString &file) {
         auto item = SyncFileItemPtr::create();
-        item->_status = SyncFileItem::FileIgnored;
+        item->_status = SyncFileItem::FilenameReserved;
         item->_file = file;
-        switch (reason) {
-        case CSYNC_FILE_EXCLUDE_RESERVED:
-            item->_errorString = tr("The file %1 was ignored as its name is reserved by %2").arg(file, Theme::instance()->appNameGUI());
-            break;
-        default:
-            Q_UNREACHABLE();
-        }
+        item->_errorString = tr("The file %1 was ignored as its name is reserved by %2").arg(file, Theme::instance()->appNameGUI());
         _model->addProtocolItem(ProtocolItem { f, item });
     });
 
     _model = new ProtocolItemModel(20000, true, this);
-    _sortModel = new SignalledQSortFilterProxyModel(this);
-    connect(_sortModel, &SignalledQSortFilterProxyModel::filterChanged, this, &IssuesWidget::filterDidChange);
+    _sortModel = new Models::SignalledQSortFilterProxyModel(this);
+    connect(_sortModel, &Models::SignalledQSortFilterProxyModel::filterChanged, this, &IssuesWidget::filterDidChange);
     _sortModel->setSourceModel(_model);
-    _statusSortModel = new SyncFileItemStatusSetSortFilterProxyModel(this);
-    connect(_statusSortModel, &SignalledQSortFilterProxyModel::filterChanged, this, &IssuesWidget::filterDidChange);
+    _statusSortModel = new SyncFileItemStatusSetSortFilterProxyModel(this); // Note: this will restore a previously set filter, if there was one.
+    connect(_statusSortModel, &Models::SignalledQSortFilterProxyModel::filterChanged, this, &IssuesWidget::filterDidChange);
     _statusSortModel->setSourceModel(_sortModel);
     _statusSortModel->setSortRole(Qt::DisplayRole); // Sorting should be done based on the text in the column cells, but...
     _statusSortModel->setFilterRole(Models::UnderlyingDataRole); // ... filtering should be done on the underlying enum value.
@@ -207,6 +237,7 @@ IssuesWidget::IssuesWidget(QWidget *parent)
     connect(_ui->_filterButton, &QAbstractButton::clicked, this, [this] {
         showFilterMenu(_ui->_filterButton);
     });
+    filterDidChange(); // Set the appropriate label.
 
     _ui->_tooManyIssuesWarning->hide();
     connect(_model, &ProtocolItemModel::rowsInserted, this, [this] {
@@ -239,6 +270,7 @@ QMenu *IssuesWidget::showFilterMenu(QWidget *parent)
 {
     auto menu = new QMenu(parent);
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setAccessibleName(tr("Filter menu"));
 
     auto accountFilterReset = Models::addFilterMenuItems(menu, AccountManager::instance()->accountNames(), _sortModel, static_cast<int>(ProtocolItemModel::ProtocolItemRole::Account), tr("Account"), Qt::DisplayRole);
     menu->addSeparator();
@@ -247,7 +279,10 @@ QMenu *IssuesWidget::showFilterMenu(QWidget *parent)
     addResetFiltersAction(menu, { accountFilterReset, statusFilterReset });
 
     QTimer::singleShot(0, menu, [menu] {
+        // FIXME: when activated by the keyboard, this position can be anywhere.
         menu->popup(QCursor::pos());
+        // accassebility
+        menu->setFocus();
     });
 
     return menu;
@@ -262,21 +297,18 @@ void IssuesWidget::addResetFiltersAction(QMenu *menu, const QList<std::function<
     });
 }
 
-void IssuesWidget::slotProgressInfo(const QString &folder, const ProgressInfo &progress)
+void IssuesWidget::slotProgressInfo(Folder *folder, const ProgressInfo &progress)
 {
     if (progress.status() == ProgressInfo::Reconcile) {
         // Wipe all non-persistent entries - as well as the persistent ones
         // in cases where a local discovery was done.
-        auto f = FolderMan::instance()->folder(folder);
-        if (!f)
-            return;
-        const auto &engine = f->syncEngine();
+        const auto &engine = folder->syncEngine();
         const auto style = engine.lastLocalDiscoveryStyle();
         _model->remove_if([&](const ProtocolItem &item) {
-            if (item.folder() != f) {
+            if (item.folder() != folder) {
                 return false;
             }
-            if (item.direction() == SyncFileItem::None && item.status() != SyncFileItem::Excluded) {
+            if (item.direction() == SyncFileItem::None && item.status() == SyncFileItem::FilenameReserved) {
                 // TODO: don't clear syncErrors and excludes for now.
                 // make them either unique or remove them on the next sync?
                 return false;
@@ -288,7 +320,7 @@ void IssuesWidget::slotProgressInfo(const QString &folder, const ProgressInfo &p
                 return true;
             }
             // Definitely wipe the entry if the file no longer exists
-            if (!QFileInfo::exists(f->path() + item.path())) {
+            if (!QFileInfo::exists(folder->path() + item.path())) {
                 return true;
             }
 
@@ -303,19 +335,18 @@ void IssuesWidget::slotProgressInfo(const QString &folder, const ProgressInfo &p
         // We keep track very well of pending conflicts.
         // Inform other components about them.
         QStringList conflicts;
-        for (const auto &data : _model->rawData()) {
-            if (data.folder()->path() == folder
-                && data.status() == SyncFileItem::Conflict) {
-                conflicts.append(data.path());
+        for (const auto &rawData : _model->rawData()) {
+            if (rawData.folder() == folder && rawData.status() == SyncFileItem::Conflict) {
+                conflicts.append(rawData.path());
             }
         }
-        emit ProgressDispatcher::instance()->folderConflicts(folder, conflicts);
+        Q_EMIT ProgressDispatcher::instance()->folderConflicts(folder, conflicts);
 
         _ui->_conflictHelp->setHidden(Theme::instance()->conflictHelpUrl().isEmpty() || conflicts.isEmpty());
     }
 }
 
-void IssuesWidget::slotItemCompleted(const QString &folder, const SyncFileItemPtr &item)
+void IssuesWidget::slotItemCompleted(Folder *folder, const SyncFileItemPtr &item)
 {
     if (!item->showInIssuesTab())
         return;
@@ -327,21 +358,21 @@ void IssuesWidget::filterDidChange()
     // We have two filters here: the filter by status (which can have multiple items checked *off*...
     int filterCount = _statusSortModel->filterCount();
     // .. and the filter on the account name, which can only be 1 item checked:
-    if (!_sortModel->filterRegExp().isEmpty()) {
+    if (!_sortModel->filterRegularExpression().pattern().isEmpty()) {
         filterCount += 1;
     }
 
-    _ui->_filterButton->setText(CommonStrings::filterButtonText(filterCount));
+    _ui->_filterButton->setText(filterCount > 0 ? CommonStrings::filterButtonText(filterCount) : tr("Filter"));
 }
 
-void IssuesWidget::slotItemContextMenu()
+void IssuesWidget::slotItemContextMenu(const QPoint &pos)
 {
     auto rows = _ui->_tableView->selectionModel()->selectedRows();
     for (int i = 0; i < rows.size(); ++i) {
         rows[i] = _statusSortModel->mapToSource(rows[i]);
         rows[i] = _sortModel->mapToSource(rows[i]);
     }
-    ProtocolWidget::showContextMenu(this, _model, rows);
+    ProtocolWidget::showContextMenu(this, _ui->_tableView, _sortModel, _model, rows, pos);
 }
 
 std::function<void(void)> IssuesWidget::addStatusFilter(QMenu *menu)
@@ -355,47 +386,30 @@ std::function<void(void)> IssuesWidget::addStatusFilter(QMenu *menu)
     const auto initialFilter = _statusSortModel->filter();
 
     { // Add all errors under 1 action:
-        const std::vector<SyncFileItem::Status> ErrorStatusItems = {
-            SyncFileItem::Status::FatalError,
-            SyncFileItem::Status::NormalError,
-            SyncFileItem::Status::SoftError,
-            SyncFileItem::Status::DetailError,
-        };
-
-
-        auto action = menu->addAction(SyncFileItem::statusEnumDisplayName(SyncFileItem::NormalError), this, [this, ErrorStatusItems](bool checked) {
+        auto action = menu->addAction(Utility::enumToDisplayName(SyncFileItem::NormalError), this, [this](bool checked) {
             auto currentFilter = _statusSortModel->filter();
-            for (const auto &item : ErrorStatusItems) {
+            for (const auto &item : SyncFileItem::ErrorStatusItems) {
                 currentFilter[item] = checked;
             }
             _statusSortModel->setFilter(currentFilter);
         });
         action->setCheckable(true);
-        action->setChecked(initialFilter[ErrorStatusItems[0]]);
+        action->setChecked(initialFilter[SyncFileItem::ErrorStatusItems[0]]);
         statusFilterGroup->addAction(action);
     }
     menu->addSeparator();
 
-    // Add the other non-error items:
-    const std::vector<SyncFileItem::Status> OtherStatusItems = {
-        SyncFileItem::Status::Conflict,
-        SyncFileItem::Status::FileIgnored,
-        SyncFileItem::Status::Restoration,
-        SyncFileItem::Status::BlacklistedError,
-        SyncFileItem::Status::Excluded,
-        SyncFileItem::Status::Message
-    };
-    // list of OtherStatusItems with the localised name
+    // list of OtherDisplayableStatusItems with the localised name
     std::vector<std::pair<QString, SyncFileItem::Status>> otherStatusItems;
-    otherStatusItems.reserve(OtherStatusItems.size());
-    for (const auto &item : OtherStatusItems) {
-        otherStatusItems.emplace_back(SyncFileItem::statusEnumDisplayName(item), item);
+    otherStatusItems.reserve(SyncFileItem::OtherDisplayableStatusItems.size());
+    for (const auto &item : SyncFileItem::OtherDisplayableStatusItems) {
+        otherStatusItems.emplace_back(Utility::enumToDisplayName(item), item);
     }
     std::sort(otherStatusItems.begin(), otherStatusItems.end(), [](const auto &a, const auto &b) {
         return a.first < b.first;
     });
     for (const auto &item : otherStatusItems) {
-        auto action = menu->addAction(item.first, this, [this, item](bool checked) {
+        auto action = menu->addAction(item.first, menu, [this, item](bool checked) {
             auto currentFilter = _statusSortModel->filter();
             currentFilter[item.second] = checked;
             _statusSortModel->setFilter(currentFilter);

@@ -10,10 +10,11 @@
 #include <QString>
 
 #include "common/checksums.h"
-#include "networkjobs.h"
 #include "common/utility.h"
 #include "filesystem.h"
+#include "networkjobs.h"
 #include "propagatorjobs.h"
+#include "testutils/testutils.h"
 
 using namespace OCC;
 using namespace OCC::Utility;
@@ -22,21 +23,22 @@ using namespace OCC::Utility;
     {
         Q_OBJECT
     private:
-        QTemporaryDir _root;
+        const QTemporaryDir _root = TestUtils::createTempDir();
         QString _testfile;
         QString _expectedError;
         QByteArray     _expected;
-        QByteArray     _expectedType;
+        CheckSums::Algorithm _expectedType;
         bool           _successDown;
         bool           _errorSeen;
 
-    public slots:
+    public Q_SLOTS:
 
-    void slotUpValidated(const QByteArray& type, const QByteArray& checksum) {
-         qDebug() << "Checksum: " << checksum;
-         QVERIFY(_expected == checksum );
-         QVERIFY(_expectedType == type );
-    }
+        void slotUpValidated(CheckSums::Algorithm type, const QByteArray &checksum)
+        {
+            qDebug() << "Checksum: " << checksum;
+            QCOMPARE(_expected, checksum);
+            QVERIFY(_expectedType == type);
+        }
 
     void slotDownValidated() {
          _successDown = true;
@@ -52,7 +54,7 @@ using namespace OCC::Utility;
         QProcess md5;
         QStringList args;
         args.append(file);
-        md5.start(cmd, args);
+        md5.start(QString::fromUtf8(cmd), args);
         QByteArray sumShell;
         qDebug() << "File: "<< file;
 
@@ -64,23 +66,23 @@ using namespace OCC::Utility;
         return sumShell;
     }
 
-    private slots:
+private Q_SLOTS:
 
     void initTestCase() {
-        _testfile = _root.path()+"/csFile";
-        Utility::writeRandomFile( _testfile);
+        _testfile = _root.path() + QStringLiteral("/csFile");
+        TestUtils::writeRandomFile(_testfile);
     }
 
     void testMd5Calc()
     {
-        QString file( _root.path() + "/file_a.bin");
-        QVERIFY(writeRandomFile(file));
+        QString file(_root.path() + QStringLiteral("/file_a.bin"));
+        QVERIFY(TestUtils::writeRandomFile(file));
         QFileInfo fi(file);
         QVERIFY(fi.exists());
 
         QFile fileDevice(file);
         fileDevice.open(QIODevice::ReadOnly);
-        QByteArray sum = calcMd5(&fileDevice);
+        QByteArray sum = ComputeChecksum::computeNow(&fileDevice, CheckSums::Algorithm::MD5);
         fileDevice.close();
 
         QByteArray sSum = shellSum("md5sum", file);
@@ -93,14 +95,14 @@ using namespace OCC::Utility;
 
     void testSha1Calc()
     {
-        QString file( _root.path() + "/file_b.bin");
-        writeRandomFile(file);
+        QString file(_root.path() + QStringLiteral("/file_b.bin"));
+        TestUtils::writeRandomFile(file);
         QFileInfo fi(file);
         QVERIFY(fi.exists());
 
         QFile fileDevice(file);
         fileDevice.open(QIODevice::ReadOnly);
-        QByteArray sum = calcSha1(&fileDevice);
+        QByteArray sum = ComputeChecksum::computeNow(&fileDevice, CheckSums::Algorithm::SHA1);
         fileDevice.close();
 
         QByteArray sSum = shellSum("sha1sum", file);
@@ -112,18 +114,15 @@ using namespace OCC::Utility;
     }
 
     void testUploadChecksummingAdler() {
-#ifndef ZLIB_FOUND
-        QSKIP("ZLIB not found.", SkipSingle);
-#else
         ComputeChecksum *vali = new ComputeChecksum(this);
-        _expectedType = "Adler32";
+        _expectedType = CheckSums::Algorithm::ADLER32;
         vali->setChecksumType(_expectedType);
 
         connect(vali, &ComputeChecksum::done, this, &TestChecksumValidator::slotUpValidated);
 
-        auto file = new QFile(_testfile, vali);
-        file->open(QIODevice::ReadOnly);
-        _expected = calcAdler32(file);
+        auto file = QFile(_testfile);
+        file.open(QIODevice::ReadOnly);
+        _expected = ComputeChecksum::computeNow(&file, CheckSums::Algorithm::ADLER32);
         qDebug() << "XX Expected Checksum: " << _expected;
         vali->start(_testfile);
 
@@ -132,19 +131,18 @@ using namespace OCC::Utility;
         loop.exec();
 
         delete vali;
-#endif
     }
 
     void testUploadChecksummingMd5() {
 
         ComputeChecksum *vali = new ComputeChecksum(this);
-        _expectedType = OCC::checkSumMD5C;
+        _expectedType = OCC::CheckSums::Algorithm::MD5;
         vali->setChecksumType(_expectedType);
         connect(vali, &ComputeChecksum::done, this, &TestChecksumValidator::slotUpValidated);
 
-        auto file = new QFile(_testfile, vali);
-        file->open(QIODevice::ReadOnly);
-        _expected = calcMd5(file);
+        auto file = QFile(_testfile);
+        file.open(QIODevice::ReadOnly);
+        _expected = ComputeChecksum::computeNow(&file, CheckSums::Algorithm::MD5);
         vali->start(_testfile);
 
         QEventLoop loop;
@@ -155,15 +153,14 @@ using namespace OCC::Utility;
     }
 
     void testUploadChecksummingSha1() {
-
         ComputeChecksum *vali = new ComputeChecksum(this);
-        _expectedType = OCC::checkSumSHA1C;
+        _expectedType = OCC::CheckSums::Algorithm::SHA1;
         vali->setChecksumType(_expectedType);
         connect(vali, &ComputeChecksum::done, this, &TestChecksumValidator::slotUpValidated);
 
-        auto file = new QFile(_testfile, vali);
-        file->open(QIODevice::ReadOnly);
-        _expected = calcSha1(file);
+        auto file = QFile(_testfile);
+        file.open(QIODevice::ReadOnly);
+        _expected = ComputeChecksum::computeNow(&file, CheckSums::Algorithm::SHA1);
 
         vali->start(_testfile);
 
@@ -175,22 +172,19 @@ using namespace OCC::Utility;
     }
 
     void testDownloadChecksummingAdler() {
-#ifndef ZLIB_FOUND
-        QSKIP("ZLIB not found.", SkipSingle);
-#else
         ValidateChecksumHeader *vali = new ValidateChecksumHeader(this);
         connect(vali, &ValidateChecksumHeader::validated, this, &TestChecksumValidator::slotDownValidated);
         connect(vali, &ValidateChecksumHeader::validationFailed, this, &TestChecksumValidator::slotDownError);
 
-        auto file = new QFile(_testfile, vali);
-        file->open(QIODevice::ReadOnly);
-        _expected = calcAdler32(file);
+        auto file = QFile(_testfile);
+        file.open(QIODevice::ReadOnly);
+        _expected = ComputeChecksum::computeNow(&file, CheckSums::Algorithm::ADLER32);
 
-        QByteArray adler = checkSumAdlerC;
+        QByteArray adler = OCC::CheckSums::toString(OCC::CheckSums::Algorithm::ADLER32).data();
         adler.append(":");
         adler.append(_expected);
 
-        file->seek(0);
+        file.seek(0);
         _successDown = false;
         vali->start(_testfile, adler);
 
@@ -198,18 +192,17 @@ using namespace OCC::Utility;
 
         _expectedError = QStringLiteral("The downloaded file does not match the checksum, it will be resumed. '543345' != '%1'").arg(QString::fromUtf8(_expected));
         _errorSeen = false;
-        file->seek(0);
+        file.seek(0);
         vali->start(_testfile, "Adler32:543345");
         QTRY_VERIFY(_errorSeen);
 
-        _expectedError = QLatin1String("The checksum header contained an unknown checksum type 'Klaas32'");
+        _expectedError = QStringLiteral("The checksum header contained an unknown checksum type 'Klaas32'");
         _errorSeen = false;
-        file->seek(0);
+        file.seek(0);
         vali->start(_testfile, "Klaas32:543345");
         QTRY_VERIFY(_errorSeen);
 
         delete vali;
-#endif
     }
 
 

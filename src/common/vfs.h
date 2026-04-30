@@ -13,31 +13,34 @@
  */
 #pragma once
 
+#include "assert.h"
+#include "csync/csync.h"
+#include "libsync/accountfwd.h"
+#include "ocsynclib.h"
+#include "pinstate.h"
+#include "result.h"
+#include "syncfilestatus.h"
+#include "utility.h"
+
 #include <QObject>
 #include <QScopedPointer>
 #include <QSharedPointer>
+#include <QUrl>
+#include <QVersionNumber>
 
 #include <memory>
-
-#include "assert.h"
-#include "ocsynclib.h"
-#include "result.h"
-#include "syncfilestatus.h"
-#include "pinstate.h"
-
-typedef struct csync_file_stat_s csync_file_stat_t;
 
 namespace OCC {
 
 class Account;
-typedef QSharedPointer<Account> AccountPtr;
 class SyncJournalDb;
-class VfsPrivate;
 class SyncFileItem;
+class SyncEngine;
 
 /** Collection of parameters for initializing a Vfs instance. */
 struct OCSYNC_EXPORT VfsSetupParams
 {
+    explicit VfsSetupParams(const AccountPtr &account, const QUrl &baseUrl, bool groupInSidebar, SyncEngine *syncEngine);
     /** The full path to the folder on the local filesystem
      *
      * Always ends with /.
@@ -62,12 +65,29 @@ struct OCSYNC_EXPORT VfsSetupParams
     /// Strings potentially passed on to the platform
     QString providerDisplayName;
     QString providerName;
-    QString providerVersion;
+    QVersionNumber providerVersion;
 
     /** when registering with the system we might use
      *  a different presentaton to identify the accounts
      */
     bool multipleAccountsRegistered = false;
+
+    const QUrl &baseUrl() const
+    {
+        return _baseUrl;
+    }
+
+    bool groupInSidebar() const
+    {
+        return _groupInSidebar;
+    }
+
+    SyncEngine *syncEngine() const;
+
+private:
+    QUrl _baseUrl;
+    bool _groupInSidebar = false;
+    SyncEngine *_syncEngine;
 };
 
 /** Interface describing how to deal with virtual/placeholder files.
@@ -91,21 +111,18 @@ public:
      *
      * Currently plugins and modes are one-to-one but that's not required.
      */
-    enum Mode
-    {
+    enum Mode {
         Off,
         WithSuffix,
-        WindowsCfApi,
+        WindowsCfApi
     };
     Q_ENUM(Mode)
     enum class ConvertToPlaceholderResult {
-        Error,
         Ok,
         Locked
     };
     Q_ENUM(ConvertToPlaceholderResult)
 
-    static QString modeToString(Mode mode);
     static Optional<Mode> modeFromString(const QString &str);
 
     static Result<void, QString> checkAvailability(const QString &path, OCC::Vfs::Mode mode);
@@ -133,11 +150,14 @@ public:
     virtual QString underlyingFileName(const QString &fileName) const;
 
     /// Access to the parameters the instance was start()ed with.
-    const VfsSetupParams &params() const { return _setupParams; }
+    const VfsSetupParams &params() const { return *_setupParams.get(); }
 
     /** Initializes interaction with the VFS provider.
      *
      * The plugin-specific work is done in startImpl().
+     *
+     * \warning Please read the comments to \a startImpl() about the
+     *          asynchronous behaviour!
      */
     void start(const VfsSetupParams &params);
 
@@ -156,17 +176,17 @@ public:
     virtual bool socketApiPinStateActionsShown() const = 0;
 
     /// Create a new dehydrated placeholder. Called from PropagateDownload.
-    OC_REQUIRED_RESULT virtual Result<void, QString> createPlaceholder(const SyncFileItem &item) = 0;
+    [[nodiscard]] virtual Result<void, QString> createPlaceholder(const SyncFileItem &item) = 0;
 
     /** Discovery hook: even unchanged files may need UPDATE_METADATA.
      *
      * For instance cfapi vfs wants local hydrated non-placeholder files to
      * become hydrated placeholder files.
      */
-    OC_REQUIRED_RESULT virtual bool needsMetadataUpdate(const SyncFileItem &item) = 0;
+    [[nodiscard]] virtual bool needsMetadataUpdate(const SyncFileItem &item) = 0;
 
     /// Determine whether the file at the given absolute path is a dehydrated placeholder.
-    OC_REQUIRED_RESULT virtual bool isDehydratedPlaceholder(const QString &filePath) = 0;
+    [[nodiscard]] virtual bool isDehydratedPlaceholder(const QString &filePath) = 0;
 
     /** Similar to isDehydratedPlaceholder() but used from sync discovery.
      *
@@ -175,7 +195,7 @@ public:
      *
      * Returning true means that type was fully determined.
      */
-    OC_REQUIRED_RESULT virtual bool statTypeVirtualFile(csync_file_stat_t *stat, void *stat_data) = 0;
+    [[nodiscard]] virtual bool statTypeVirtualFile(csync_file_stat_t *stat, void *stat_data) = 0;
 
     /** Sets the pin state for the item at a path.
      *
@@ -186,7 +206,7 @@ public:
      *
      * relFilePath is relative to the sync folder. Can be "" for root folder.
      */
-    OC_REQUIRED_RESULT virtual bool setPinState(const QString &relFilePath, PinState state) = 0;
+    [[nodiscard]] virtual bool setPinState(const QString &relFilePath, PinState state) = 0;
 
     /** Returns the pin state of an item at a path.
      *
@@ -197,7 +217,7 @@ public:
      *
      * Returns none on retrieval error.
      */
-    OC_REQUIRED_RESULT virtual Optional<PinState> pinState(const QString &relFilePath) = 0;
+    [[nodiscard]] virtual Optional<PinState> pinState(const QString &relFilePath) = 0;
 
     /** Returns availability status of an item at a path.
      *
@@ -206,9 +226,16 @@ public:
      *
      * folderPath is relative to the sync folder. Can be "" for root folder.
      */
-    OC_REQUIRED_RESULT virtual AvailabilityResult availability(const QString &folderPath) = 0;
+    [[nodiscard]] virtual AvailabilityResult availability(const QString &folderPath) = 0;
 
-public slots:
+    /** Removes all virtual file db entries and dehydrated local placeholders.
+     *
+     * Particularly useful when switching off vfs mode or switching to a
+     * different kind of vfs.
+     */
+    void wipeDehydratedVirtualFiles();
+
+public Q_SLOTS:
     /** Update in-sync state based on SyncFileStatusTracker signal.
      *
      * For some vfs plugins the icons aren't based on SocketAPI but rather on data shared
@@ -217,12 +244,15 @@ public slots:
      */
     virtual void fileStatusChanged(const QString &systemFileName, SyncFileStatus fileStatus) = 0;
 
-signals:
+Q_SIGNALS:
     /// start complete
     void started();
 
     /// we encountered an error
     void error(const QString &error);
+
+    /// The vfs plugin detected that the meta data are out of sync and requests a sync with the server
+    void needSync();
 
 protected:
     /** Update placeholder metadata during discovery.
@@ -230,7 +260,7 @@ protected:
      * If the remote metadata changes, the local placeholder's metadata should possibly
      * change as well.
      */
-    OC_REQUIRED_RESULT virtual Result<ConvertToPlaceholderResult, QString> updateMetadata(const SyncFileItem &item, const QString &filePath, const QString &replacesFile) = 0;
+    [[nodiscard]] virtual Result<ConvertToPlaceholderResult, QString> updateMetadata(const SyncFileItem &item, const QString &filePath, const QString &replacesFile) = 0;
 
     /** Setup the plugin for the folder.
      *
@@ -240,6 +270,16 @@ protected:
      *
      * Usually some registration needs to be done with the backend. This function
      * should take care of it if necessary.
+     *
+     * \note The implementation is allowed to run asynchronously, meaning the method
+     *       can return before the start is fully complete. On completion, the
+     *       \a started() signal is emitted.
+     * \warning For VFS implementations: the rest of the code in the client assumes
+     *          that it is safe to do multiple calls to this method, EVEN IF A PREVIOUS
+     *          START IS NOT FULLY FINISHED. If ANY synchronization needs to be done
+     *          (e.g. reading/writing to the Windows registry, or searching for
+     *          StorageProvider information), this has to be implemented in the
+     *          plugin itself.
      */
     virtual void startImpl(const VfsSetupParams &params) = 0;
 
@@ -248,55 +288,37 @@ protected:
     Optional<PinState> pinStateInDb(const QString &folderPath);
     AvailabilityResult availabilityInDb(const QString &folderPath);
 
+private:
     // the parameters passed to start()
-    VfsSetupParams _setupParams;
+    std::unique_ptr<VfsSetupParams> _setupParams;
 
     friend class OwncloudPropagator;
 };
 
-/// Implementation of Vfs for Vfs::Off mode - does nothing
-class OCSYNC_EXPORT VfsOff : public Vfs
+class OCSYNC_EXPORT VfsPluginManager
 {
-    Q_OBJECT
-
 public:
-    VfsOff(QObject* parent = nullptr);
-    ~VfsOff() override;
+    /// Check whether the plugin for the mode is available.
+    bool isVfsPluginAvailable(Vfs::Mode mode) const;
 
-    Mode mode() const override { return Vfs::Off; }
+    /// Return the best available VFS mode.
+    Vfs::Mode bestAvailableVfsMode() const;
 
-    QString fileSuffix() const override { return QString(); }
+    /// Create a VFS instance for the mode, returns nullptr on failure.
+    std::unique_ptr<Vfs> createVfsFromPlugin(Vfs::Mode mode) const;
 
-    void stop() override {}
-    void unregisterFolder() override {}
-
-    bool socketApiPinStateActionsShown() const override { return false; }
-
-    Result<void, QString> createPlaceholder(const SyncFileItem &) override { return {}; }
-
-    bool needsMetadataUpdate(const SyncFileItem &) override { return false; }
-    bool isDehydratedPlaceholder(const QString &) override { return false; }
-    bool statTypeVirtualFile(csync_file_stat_t *, void *) override { return false; }
-
-    bool setPinState(const QString &, PinState) override { return true; }
-    Optional<PinState> pinState(const QString &) override { return PinState::AlwaysLocal; }
-    AvailabilityResult availability(const QString &) override { return VfsItemAvailability::AlwaysLocal; }
-
-public slots:
-    void fileStatusChanged(const QString &, SyncFileStatus) override {}
+    static const VfsPluginManager &instance();
 
 protected:
-    Result<ConvertToPlaceholderResult, QString> updateMetadata(const SyncFileItem &, const QString &, const QString &) override { return { ConvertToPlaceholderResult::Ok }; }
-    void startImpl(const VfsSetupParams &) override { Q_EMIT started(); }
+    VfsPluginManager() = default;
+
+private:
+    static VfsPluginManager *_instance;
+
+    mutable QMap<Vfs::Mode, bool> _pluginCache;
 };
 
-/// Check whether the plugin for the mode is available.
-OCSYNC_EXPORT bool isVfsPluginAvailable(Vfs::Mode mode);
-
-/// Return the best available VFS mode.
-OCSYNC_EXPORT Vfs::Mode bestAvailableVfsMode();
-
-/// Create a VFS instance for the mode, returns nullptr on failure.
-OCSYNC_EXPORT std::unique_ptr<Vfs> createVfsFromPlugin(Vfs::Mode mode);
+template <>
+OCSYNC_EXPORT QString Utility::enumToString(Vfs::Mode mode);
 
 } // namespace OCC

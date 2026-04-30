@@ -20,22 +20,21 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QLoggingCategory>
 #include <QString>
 
 #include "common/asserts.h"
+#include "common/filesystembase.h"
 #include "common/utility.h"
+
 #include "ownsql.h"
 
 #include <sqlite3.h>
 
-#include <chrono>
 #include <thread>
 
 using namespace std::chrono_literals;
 
 namespace {
-constexpr auto SQLITE_SLEEP_TIME = 500ms;
 constexpr int SQLITE_REPEAT_COUNT = 20;
 
 }
@@ -64,7 +63,7 @@ SqlDatabase::~SqlDatabase()
 }
 
 
-bool SqlDatabase::isOpen()
+bool SqlDatabase::isOpen() const
 {
     return _db != nullptr;
 }
@@ -77,7 +76,14 @@ bool SqlDatabase::openHelper(const QString &filename, int sqliteFlags)
 
     sqliteFlags |= SQLITE_OPEN_NOMUTEX;
 
-    SQLITE_DO(sqlite3_open_v2(filename.toUtf8().constData(), &_db, sqliteFlags, nullptr));
+#ifdef Q_OS_WIN
+    // allow file paths > 260
+    // https://www.sqlite.org/vfs.html#standard_windows_vfses
+    const char *vfs = "win32-longpath";
+#else
+    char *vfs = nullptr;
+#endif
+    SQLITE_DO(sqlite3_open_v2(FileSystem::longWinPath(filename).toUtf8().constData(), &_db, sqliteFlags, vfs));
 
     if (_errId != SQLITE_OK) {
         qCWarning(lcSql) << "Error:" << _error << "for" << filename;
@@ -264,20 +270,17 @@ int SqlQuery::prepare(const QByteArray &sql, bool allow_failure)
         finish();
     }
     if (!_sql.isEmpty()) {
-        int rc = {};
         for (int n = 0; n < SQLITE_REPEAT_COUNT; ++n) {
             qCDebug(lcSql) << "SQL prepare" << _sql << "Try:" << n;
-            rc = sqlite3_prepare_v2(_db, _sql.constData(), -1, &_stmt, nullptr);
-            if (rc != SQLITE_OK) {
+            _errId = sqlite3_prepare_v2(_db, _sql.constData(), -1, &_stmt, nullptr);
+            if (_errId != SQLITE_OK) {
                 qCWarning(lcSql) << "SQL prepare failed" << _sql << QString::fromUtf8(sqlite3_errmsg(_db));
-                if ((rc == SQLITE_BUSY) || (rc == SQLITE_LOCKED)) {
-                    std::this_thread::sleep_for(SQLITE_SLEEP_TIME);
+                if ((_errId == SQLITE_BUSY) || (_errId == SQLITE_LOCKED)) {
                     continue;
                 }
             }
             break;
         }
-        _errId = rc;
 
         if (_errId != SQLITE_OK) {
             _error = QString::fromUtf8(sqlite3_errmsg(_db));
@@ -286,6 +289,13 @@ int SqlQuery::prepare(const QByteArray &sql, bool allow_failure)
         } else {
             OC_ASSERT(_stmt);
             _sqldb->_queries.insert(this);
+
+            if (lcSql().isDebugEnabled()) {
+                _boundValues.resize(sqlite3_bind_parameter_count(_stmt));
+                for (int i = 1; i <= _boundValues.size(); ++i) {
+                    _boundValues[i - 1].name = QString::fromUtf8(sqlite3_bind_parameter_name(_stmt, i));
+                }
+            }
         }
     }
     return _errId;
@@ -316,23 +326,33 @@ bool SqlQuery::exec()
         qCWarning(lcSql) << "Can't exec query, statement unprepared.";
         return false;
     }
-
     // Don't do anything for selects, that is how we use the lib :-|
     if (!isSelect() && !isPragma()) {
-        int rc = 0;
         for (int n = 0; n < SQLITE_REPEAT_COUNT; ++n) {
-            qCDebug(lcSql) << "SQL exec" << _sql << "Try:" << n;
-            rc = sqlite3_step(_stmt);
-            if (rc != SQLITE_DONE && rc != SQLITE_ROW) {
+            if (lcSql().isDebugEnabled()) {
+                if (!_boundValues.isEmpty()) {
+                    // Try to create a pretty printed version of the sql query
+                    // the result can be inaccurate
+                    QString query = QString::fromUtf8(_sql);
+                    for (const auto &v : _boundValues) {
+                        query.replace(query.indexOf(v.name), v.name.size(), v.value);
+                    }
+                    char *actualQuery = sqlite3_expanded_sql(_stmt);
+                    qCDebug(lcSql) << "SQL exec: Estimated query:" << query << "Actual query:" << QString::fromUtf8(actualQuery) << "Try:" << n;
+                    sqlite3_free(actualQuery);
+                } else {
+                    qCDebug(lcSql) << "SQL exec:" << _sql << "Try:" << n;
+                }
+            }
+            _errId = sqlite3_step(_stmt);
+            if (_errId != SQLITE_DONE && _errId != SQLITE_ROW) {
                 qCWarning(lcSql) << "SQL exec failed" << _sql << QString::fromUtf8(sqlite3_errmsg(_db));
-                if (rc == SQLITE_LOCKED || rc == SQLITE_BUSY) {
-                    std::this_thread::sleep_for(SQLITE_SLEEP_TIME);
+                if (_errId == SQLITE_LOCKED || _errId == SQLITE_BUSY) {
                     continue;
                 }
             }
             break;
         }
-        _errId = rc;
 
         if (_errId != SQLITE_DONE && _errId != SQLITE_ROW) {
             _error = QString::fromUtf8(sqlite3_errmsg(_db));
@@ -358,9 +378,10 @@ auto SqlQuery::next() -> NextResult
 
     for (int n = 0; n < SQLITE_REPEAT_COUNT; ++n) {
         _errId = sqlite3_step(_stmt);
-        if (firstStep && (_errId == SQLITE_LOCKED || _errId == SQLITE_BUSY)) {
-            std::this_thread::sleep_for(SQLITE_SLEEP_TIME);
-        } else {
+        if (!(firstStep && (_errId == SQLITE_LOCKED || _errId == SQLITE_BUSY))) {
+            // For the first step: retry if the database is locked or busy.
+            // For any other iteration: the first one succeeded, so subsequent steps should also
+            // succeed. If not, bail out and report an error (done below).
             break;
         }
     }
@@ -384,45 +405,46 @@ void SqlQuery::bindValueInternal(int pos, const QVariant &value)
         return;
     }
 
-    switch (value.type()) {
-    case QVariant::Int:
-    case QVariant::Bool:
+    const auto bindUtf16 = [this](int pos, const QString &str) {
+        return sqlite3_bind_text16(_stmt, pos, str.utf16(), static_cast<int>(str.size() * sizeof(ushort)), SQLITE_TRANSIENT);
+    };
+
+    switch (value.typeId()) {
+    case QMetaType::Int:
+    case QMetaType::Bool:
         res = sqlite3_bind_int(_stmt, pos, value.toInt());
         break;
-    case QVariant::Double:
+    case QMetaType::Double:
         res = sqlite3_bind_double(_stmt, pos, value.toDouble());
         break;
-    case QVariant::UInt:
-    case QVariant::LongLong:
-    case QVariant::ULongLong:
+    case QMetaType::UInt:
+    case QMetaType::LongLong:
+    case QMetaType::ULongLong:
         res = sqlite3_bind_int64(_stmt, pos, value.toLongLong());
         break;
-    case QVariant::DateTime: {
+    case QMetaType::QDateTime: {
         const QDateTime dateTime = value.toDateTime();
         const QString str = dateTime.toString(QStringLiteral("yyyy-MM-ddThh:mm:ss.zzz"));
-        res = sqlite3_bind_text16(_stmt, pos, str.utf16(),
-            str.size() * sizeof(ushort), SQLITE_TRANSIENT);
+        res = bindUtf16(pos, str);
         break;
     }
-    case QVariant::Time: {
+    case QMetaType::QTime: {
         const QTime time = value.toTime();
         const QString str = time.toString(QStringLiteral("hh:mm:ss.zzz"));
-        res = sqlite3_bind_text16(_stmt, pos, str.utf16(),
-            str.size() * sizeof(ushort), SQLITE_TRANSIENT);
+        res = bindUtf16(pos, str);
         break;
     }
-    case QVariant::String: {
+    case QMetaType::QString: {
         if (!value.toString().isNull()) {
             // lifetime of string == lifetime of its qvariant
             const QString *str = static_cast<const QString *>(value.constData());
-            res = sqlite3_bind_text16(_stmt, pos, str->utf16(),
-                (str->size()) * sizeof(QChar), SQLITE_TRANSIENT);
+            res = bindUtf16(pos, *str);
         } else {
             res = sqlite3_bind_null(_stmt, pos);
         }
         break;
     }
-    case QVariant::ByteArray: {
+    case QMetaType::QByteArray: {
         auto ba = value.toByteArray();
         res = sqlite3_bind_text(_stmt, pos, ba.constData(), ba.size(), SQLITE_TRANSIENT);
         break;
@@ -430,8 +452,7 @@ void SqlQuery::bindValueInternal(int pos, const QVariant &value)
     default: {
         QString str = value.toString();
         // SQLITE_TRANSIENT makes sure that sqlite buffers the data
-        res = sqlite3_bind_text16(_stmt, pos, str.utf16(),
-            (str.size()) * sizeof(QChar), SQLITE_TRANSIENT);
+        res = sqlite3_bind_text16(_stmt, pos, str.utf16(), static_cast<int>(str.size() * sizeof(ushort)), SQLITE_TRANSIENT);
         break;
     }
     }
@@ -448,7 +469,7 @@ bool SqlQuery::nullValue(int index)
 
 QString SqlQuery::stringValue(int index)
 {
-    return QString::fromUtf16(static_cast<const ushort *>(sqlite3_column_text16(_stmt, index)));
+    return QString::fromUtf16(static_cast<const char16_t *>(sqlite3_column_text16(_stmt, index)));
 }
 
 int SqlQuery::intValue(int index)

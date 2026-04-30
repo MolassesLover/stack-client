@@ -13,30 +13,45 @@
  */
 
 #include "networksettings.h"
+#include "networkinformation.h"
 #include "ui_networksettings.h"
 
-#include "theme.h"
-#include "configfile.h"
-#include "application.h"
+#include "accountmanager.h"
+#include "clientproxy.h"
 #include "configfile.h"
 #include "folderman.h"
-#include "accountmanager.h"
+#include "theme.h"
 
+#include <QList>
 #include <QNetworkProxy>
 #include <QString>
-#include <QList>
+#include <QtGui/QtEvents>
 
+namespace {
+auto proxyPasswordC()
+{
+    return QStringLiteral("Proxy/Password");
+}
+}
 namespace OCC {
+
+Q_LOGGING_CATEGORY(lcNetworkSettings, "gui.networksettings.gui", QtInfoMsg)
 
 NetworkSettings::NetworkSettings(QWidget *parent)
     : QWidget(parent)
+    , _credentialManager(new CredentialManager(this))
     , _ui(new Ui::NetworkSettings)
 {
     _ui->setupUi(this);
 
+    setFocusProxy(_ui->pauseSyncWhenMeteredCheckbox);
+
     _ui->hostLineEdit->setPlaceholderText(tr("Hostname of proxy server"));
+    _ui->hostLineEdit->setAccessibleName(tr("Hostname of proxy server"));
     _ui->userLineEdit->setPlaceholderText(tr("Username for proxy server"));
+    _ui->userLineEdit->setAccessibleName(tr("Username for proxy server"));
     _ui->passwordLineEdit->setPlaceholderText(tr("Password for proxy server"));
+    _ui->passwordLineEdit->setAccessibleName(tr("Password for proxy server"));
 
     _ui->typeComboBox->addItem(tr("HTTP(S) proxy"), QNetworkProxy::HttpProxy);
     _ui->typeComboBox->addItem(tr("SOCKS5 proxy"), QNetworkProxy::Socks5Proxy);
@@ -60,10 +75,11 @@ NetworkSettings::NetworkSettings(QWidget *parent)
 
     loadProxySettings();
     loadBWLimitSettings();
+    loadMeteredSettings();
 
     // proxy
     connect(_ui->typeComboBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this, &NetworkSettings::saveProxySettings);
-    connect(_ui->proxyButtonGroup, static_cast<void (QButtonGroup::*)(int)>(&QButtonGroup::buttonClicked), this, &NetworkSettings::saveProxySettings);
+    connect(_ui->proxyButtonGroup, &QButtonGroup::buttonClicked, this, &NetworkSettings::saveProxySettings);
     connect(_ui->hostLineEdit, &QLineEdit::editingFinished, this, &NetworkSettings::saveProxySettings);
     connect(_ui->userLineEdit, &QLineEdit::editingFinished, this, &NetworkSettings::saveProxySettings);
     connect(_ui->passwordLineEdit, &QLineEdit::editingFinished, this, &NetworkSettings::saveProxySettings);
@@ -83,6 +99,16 @@ NetworkSettings::NetworkSettings(QWidget *parent)
     connect(_ui->hostLineEdit, &QLineEdit::textChanged, this, &NetworkSettings::checkEmptyProxyHost);
     checkEmptyProxyHost();
     checkAccountLocalhost();
+
+    connect(_ui->pauseSyncWhenMeteredCheckbox, &QAbstractButton::clicked, this, &NetworkSettings::saveMeteredSettings);
+
+    ConfigFile config;
+    if (config.useUploadLimit() == 0 && config.useDownloadLimit() == 0) {
+        _ui->warningIcon->setVisible(false);
+        _ui->warningLabel->setVisible(false);
+        _ui->uploadBox->setVisible(false);
+        _ui->downloadBox->setVisible(false);
+    }
 }
 
 NetworkSettings::~NetworkSettings()
@@ -124,7 +150,23 @@ void NetworkSettings::loadProxySettings()
     _ui->portSpinBox->setValue(port);
     _ui->authRequiredcheckBox->setChecked(cfgFile.proxyNeedsAuth());
     _ui->userLineEdit->setText(cfgFile.proxyUser());
-    _ui->passwordLineEdit->setText(cfgFile.proxyPassword());
+
+    const QString legacyPasswordKey = QStringLiteral("Proxy/pass");
+    const QString legacyPassword = QString::fromUtf8(QByteArray::fromBase64(ConfigFile().makeQSettings().value(legacyPasswordKey).toByteArray()));
+    if (!legacyPassword.isEmpty()) {
+        qCWarning(lcNetworkSettings) << "Migrating legacy proxy password to keychain";
+        ConfigFile().makeQSettings().remove(legacyPasswordKey);
+        _credentialManager->set(proxyPasswordC(), legacyPassword);
+        _ui->passwordLineEdit->setText(legacyPassword);
+        ClientProxy::setupQtProxyFromConfig(legacyPassword);
+    } else {
+        auto job = _credentialManager->get(proxyPasswordC());
+        connect(job, &CredentialJob::finished, this, [job, this] {
+            const QString password = job->data().toString();
+            _ui->passwordLineEdit->setText(password);
+            ClientProxy::setupQtProxyFromConfig(password);
+        });
+    }
 }
 
 void NetworkSettings::loadBWLimitSettings()
@@ -152,6 +194,18 @@ void NetworkSettings::loadBWLimitSettings()
     _ui->uploadSpinBox->setValue(cfgFile.uploadLimit());
 }
 
+void NetworkSettings::loadMeteredSettings()
+{
+    if (Utility::isWindows() // The backend implements the metered feature, but does not report it as supported.
+                             // See https://bugreports.qt.io/browse/QTBUG-118741
+        || NetworkInformation::instance()->supports(NetworkInformation::Feature::Metered)) {
+        _ui->pauseSyncWhenMeteredCheckbox->setChecked(ConfigFile().pauseSyncWhenMetered());
+        return;
+    }
+
+    _ui->pauseSyncWhenMeteredCheckbox->setVisible(false);
+}
+
 void NetworkSettings::saveProxySettings()
 {
     ConfigFile cfgFile;
@@ -162,19 +216,15 @@ void NetworkSettings::saveProxySettings()
     } else if (_ui->systemProxyRadioButton->isChecked()) {
         cfgFile.setProxyType(QNetworkProxy::DefaultProxy);
     } else if (_ui->manualProxyRadioButton->isChecked()) {
-        int type = _ui->typeComboBox->itemData(_ui->typeComboBox->currentIndex()).toInt();
-        QString host = _ui->hostLineEdit->text();
-        if (host.isEmpty())
+        auto type = static_cast<QNetworkProxy::ProxyType>(_ui->typeComboBox->itemData(_ui->typeComboBox->currentIndex()).toInt());
+        if (_ui->hostLineEdit->text().isEmpty()) {
             type = QNetworkProxy::NoProxy;
-        bool needsAuth = _ui->authRequiredcheckBox->isChecked();
-        QString user = _ui->userLineEdit->text();
-        QString pass = _ui->passwordLineEdit->text();
-        cfgFile.setProxyType(type, _ui->hostLineEdit->text(),
-            _ui->portSpinBox->value(), needsAuth, user, pass);
+        }
+        _credentialManager->set(proxyPasswordC(), _ui->passwordLineEdit->text());
+        cfgFile.setProxyType(type, _ui->hostLineEdit->text(), _ui->portSpinBox->value(), _ui->authRequiredcheckBox->isChecked(), _ui->userLineEdit->text());
     }
 
-    ClientProxy proxy;
-    proxy.setupQtProxyFromConfig(); // Refresh the Qt proxy settings as the
+    ClientProxy::setupQtProxyFromConfig(_ui->passwordLineEdit->text()); // Refresh the Qt proxy settings as the
     // quota check can happen all the time.
 
     // ...and set the folders dirty, they refresh their proxy next time they
@@ -210,10 +260,17 @@ void NetworkSettings::saveBWLimitSettings()
     FolderMan::instance()->setDirtyNetworkLimits();
 }
 
+void NetworkSettings::saveMeteredSettings()
+{
+    bool pauseSyncWhenMetered = _ui->pauseSyncWhenMeteredCheckbox->isChecked();
+    ConfigFile().setPauseSyncWhenMetered(pauseSyncWhenMetered);
+    FolderMan::instance()->scheduler()->setPauseSyncWhenMetered(pauseSyncWhenMetered);
+}
+
 void NetworkSettings::checkEmptyProxyHost()
 {
     if (_ui->hostLineEdit->isEnabled() && _ui->hostLineEdit->text().isEmpty()) {
-        _ui->hostLineEdit->setStyleSheet("border: 1px solid red");
+        _ui->hostLineEdit->setStyleSheet(QStringLiteral("border: 1px solid red"));
     } else {
         _ui->hostLineEdit->setStyleSheet(QString());
     }
@@ -242,8 +299,8 @@ void NetworkSettings::checkAccountLocalhost()
         // effect for localhost (#7169)
         for (const auto &account : AccountManager::instance()->accounts()) {
             const auto host = account->account()->url().host();
-            // Some typical url for localhost
-            if (host == "localhost" || host.startsWith("127.") || host == "[::1]")
+            // Some typical URL for localhost
+            if (host == QLatin1String("localhost") || host.startsWith(QLatin1String("127.")) || host == QLatin1String("[::1]"))
                 visible = true;
         }
     }

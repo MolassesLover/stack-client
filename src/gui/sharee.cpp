@@ -13,7 +13,7 @@
  */
 
 #include "sharee.h"
-#include "ocsshareejob.h"
+#include "networkjobs/jsonjob.h"
 
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -23,8 +23,8 @@ namespace OCC {
 
 Q_LOGGING_CATEGORY(lcSharing, "gui.sharing", QtInfoMsg)
 
-Sharee::Sharee(const QString shareWith,
-    const QString displayName,
+Sharee::Sharee(const QString &shareWith,
+    const QString &displayName,
     const Type type)
     : _shareWith(shareWith)
     , _displayName(displayName)
@@ -71,82 +71,88 @@ void ShareeModel::fetch(const QString &search, const ShareeSet &blacklist)
 {
     _search = search;
     _shareeBlacklist = blacklist;
-    OcsShareeJob *job = new OcsShareeJob(_account);
-    connect(job, &OcsShareeJob::shareeJobFinished, this, &ShareeModel::shareesFetched);
-    connect(job, &OcsJob::ocsError, this, &ShareeModel::displayErrorMessage);
-    job->getSharees(_search, _type, 1, 50);
-}
+    const JsonApiJob::UrlQuery query {
+        { QStringLiteral("search"), search },
+        { QStringLiteral("itemType"), _type },
+        { QStringLiteral("page"), QStringLiteral("1") },
+        { QStringLiteral("perPage"), QStringLiteral("50") }
 
-void ShareeModel::shareesFetched(const QJsonDocument &reply)
-{
-    auto data = reply.object().value("ocs").toObject().value("data").toObject();
+    };
+    auto *job = new JsonApiJob(_account, QStringLiteral("ocs/v1.php/apps/files_sharing/api/v1/sharees"), query, {}, this);
+    connect(job, &JsonApiJob::finishedSignal, this, [job, this] {
+        if (!job->ocsSuccess()) {
+            Q_EMIT displayErrorMessage(job->ocsStatus(), job->ocsMessage());
+        } else if (job->parseError().error == QJsonParseError::NoError) {
+            auto data = job->data().value(QStringLiteral("ocs")).toObject().value(QStringLiteral("data")).toObject();
 
-    QVector<QSharedPointer<Sharee>> newSharees;
+            QVector<QSharedPointer<Sharee>> newSharees;
 
-    /*
-     * Todo properly loop all of this
-     */
-    auto exact = data.value("exact").toObject();
-    {
-        const auto &users = exact.value("users").toArray();
-        for (const auto &user : users) {
-            newSharees.append(parseSharee(user.toObject()));
-        }
-        const auto &groups = exact.value("groups").toArray();
-        for (const auto &group : groups) {
-            newSharees.append(parseSharee(group.toObject()));
-        }
-        const auto &remotes = exact.value("remotes").toArray();
-        for (const auto &remote : remotes) {
-            newSharees.append(parseSharee(remote.toObject()));
-        }
-    }
-
-    {
-        const auto &users = data.value("users").toArray();
-        for (const auto &user : users) {
-            newSharees.append(parseSharee(user.toObject()));
-        }
-    }
-    {
-        const auto &groups = data.value("groups").toArray();
-        for (const auto &group : groups) {
-            newSharees.append(parseSharee(group.toObject()));
-        }
-    }
-    {
-        const auto &remotes = data.value("remotes").toArray();
-        for (const auto &remote : remotes) {
-            newSharees.append(parseSharee(remote.toObject()));
-        }
-    }
-
-    // Filter sharees that we have already shared with
-    QVector<QSharedPointer<Sharee>> filteredSharees;
-    for (const auto &sharee : qAsConst(newSharees)) {
-        bool found = false;
-        for (const auto &blacklistSharee : qAsConst(_shareeBlacklist)) {
-            if (sharee->type() == blacklistSharee->type() && sharee->shareWith() == blacklistSharee->shareWith()) {
-                found = true;
-                break;
+            /*
+             * Todo properly loop all of this
+             */
+            auto exact = data.value(QStringLiteral("exact")).toObject();
+            {
+                const auto &users = exact.value(QStringLiteral("users")).toArray();
+                for (const auto &user : users) {
+                    newSharees.append(parseSharee(user.toObject()));
+                }
+                const auto &groups = exact.value(QStringLiteral("groups")).toArray();
+                for (const auto &group : groups) {
+                    newSharees.append(parseSharee(group.toObject()));
+                }
+                const auto &remotes = exact.value(QStringLiteral("remotes")).toArray();
+                for (const auto &remote : remotes) {
+                    newSharees.append(parseSharee(remote.toObject()));
+                }
             }
-        }
 
-        if (found == false) {
-            filteredSharees.append(sharee);
-        }
-    }
+                    {
+                        const auto &users = data.value(QStringLiteral("users")).toArray();
+                        for (const auto &user : users) {
+                            newSharees.append(parseSharee(user.toObject()));
+                        }
+                    }
+                    {
+                        const auto &groups = data.value(QStringLiteral("groups")).toArray();
+                        for (const auto &group : groups) {
+                            newSharees.append(parseSharee(group.toObject()));
+                        }
+                    }
+                    {
+                        const auto &remotes = data.value(QStringLiteral("remotes")).toArray();
+                        for (const auto &remote : remotes) {
+                            newSharees.append(parseSharee(remote.toObject()));
+                        }
+                    }
 
-    setNewSharees(filteredSharees);
-    shareesReady();
+                    // Filter sharees that we have already shared with
+                    QVector<QSharedPointer<Sharee>> filteredSharees;
+                    for (const auto &sharee : std::as_const(newSharees)) {
+                        bool found = false;
+                        for (const auto &blacklistSharee : std::as_const(_shareeBlacklist)) {
+                            if (sharee->type() == blacklistSharee->type() && sharee->shareWith() == blacklistSharee->shareWith()) {
+                                found = true;
+                                break;
+                            }
+                        }
+
+                        if (found == false) {
+                            filteredSharees.append(sharee);
+                        }
+                    }
+
+                    setNewSharees(filteredSharees);
+                    shareesReady();
+                } });
+    job->start();
 }
 
 QSharedPointer<Sharee> ShareeModel::parseSharee(const QJsonObject &data)
 {
-    QString displayName = data.value("label").toString();
-    const QString shareWith = data.value("value").toObject().value("shareWith").toString();
-    Sharee::Type type = (Sharee::Type)data.value("value").toObject().value("shareType").toInt();
-    const QString additionalInfo = data.value("value").toObject().value("shareWithAdditionalInfo").toString();
+    QString displayName = data.value(QStringLiteral("label")).toString();
+    const QString shareWith = data.value(QStringLiteral("value")).toObject().value(QStringLiteral("shareWith")).toString();
+    Sharee::Type type = (Sharee::Type)data.value(QStringLiteral("value")).toObject().value(QStringLiteral("shareType")).toInt();
+    const QString additionalInfo = data.value(QStringLiteral("value")).toObject().value(QStringLiteral("shareWithAdditionalInfo")).toString();
     if (!additionalInfo.isEmpty()) {
         displayName = tr("%1 (%2)", "sharee (shareWithAdditionalInfo)").arg(displayName, additionalInfo);
     }
@@ -188,7 +194,7 @@ void ShareeModel::setNewSharees(const QVector<QSharedPointer<Sharee>> &newSharee
 
     QModelIndexList newPersistant;
     newPersistant.reserve(persistent.size());
-    for (const auto &sharee : qAsConst(oldPersistantSharee)) {
+    for (const auto &sharee : std::as_const(oldPersistantSharee)) {
         FindShareeHelper helper = { sharee };
         auto it = std::find_if(_sharees.constBegin(), _sharees.constEnd(), helper);
         if (it == _sharees.constEnd()) {
@@ -223,7 +229,7 @@ QVariant ShareeModel::data(const QModelIndex &index, int role) const
         // the full name and the user name and thus we include both
         // in the output here. But we need to take care this string
         // doesn't leak to the user.
-        return QString(sharee->displayName() + " (" + sharee->shareWith() + ")");
+        return QStringLiteral("%1 (%2)").arg(sharee->displayName(), sharee->shareWith());
 
     } else if (role == Qt::UserRole) {
         return QVariant::fromValue(sharee);

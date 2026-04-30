@@ -14,17 +14,10 @@
 
 #include "owncloudtheme.h"
 
+#include <QCoreApplication>
+#include <QIcon>
 #include <QString>
 #include <QVariant>
-#ifndef TOKEN_AUTH_ONLY
-#include <QPixmap>
-#include <QIcon>
-#endif
-#include <QCoreApplication>
-
-#include "config.h"
-#include "common/utility.h"
-#include "version.h"
 
 namespace OCC {
 
@@ -33,7 +26,6 @@ ownCloudTheme::ownCloudTheme()
 {
 }
 
-#ifndef TOKEN_AUTH_ONLY
 QColor ownCloudTheme::wizardHeaderBackgroundColor() const
 {
     return QColor(4, 30, 66);
@@ -44,20 +36,30 @@ QColor ownCloudTheme::wizardHeaderTitleColor() const
     return Qt::white;
 }
 
-QColor ownCloudTheme::wizardHeaderSubTitleColor() const
-{
-    return QColor(78, 133, 200);
-}
-
 QIcon ownCloudTheme::wizardHeaderLogo() const
 {
-    return themeUniversalIcon(QStringLiteral("wizard_logo"));
+    return Resources::themeUniversalIcon(QStringLiteral("wizard_logo"));
 }
 
 QIcon ownCloudTheme::aboutIcon() const
 {
-    return themeUniversalIcon(QStringLiteral("oc-image-about"));
+    return Resources::themeUniversalIcon(QStringLiteral("oc-image-about"));
 }
 
-#endif
+QmlButtonColor ownCloudTheme::primaryButtonColor() const
+{
+    const QColor button("#709cd2");
+    return {button, Qt::white, button.darker()};
+}
+
+QmlButtonColor ownCloudTheme::secondaryButtonColor() const
+{
+    return {"#d4d3d0", Qt::black, QColor(Qt::black).lighter()};
+}
+
+bool ownCloudTheme::moveToTrashDefaultValue() const
+{
+    // for the vanilla ownCloud client move-to-trash option is enabled by default
+    return true;
+}
 }

@@ -16,24 +16,27 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
-#include <QCryptographicHash>
+#include "common/syncjournaldb.h"
+
+#include "common/asserts.h"
+#include "common/c_jhash.h"
+#include "common/checksums.h"
+#include "common/filesystembase.h"
+#include "common/preparedsqlquerymanager.h"
+#include "common/version.h"
+
+#include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QLoggingCategory>
 #include <QStringList>
-#include <QElapsedTimer>
 #include <QUrl>
-#include <QDir>
+
 #include <sqlite3.h>
+
 #include <cstring>
 
-#include "common/syncjournaldb.h"
-#include "version.h"
-#include "filesystembase.h"
-#include "common/asserts.h"
-#include "common/checksums.h"
-#include "common/preparedsqlquerymanager.h"
-
-#include "common/c_jhash.h"
+Q_LOGGING_CATEGORY(lcDb, "sync.database", QtInfoMsg)
 
 // SQL expression to check whether path.startswith(prefix + '/')
 // Note: '/' + 1 == '0'
@@ -42,17 +45,16 @@
 #define IS_PREFIX_PATH_OR_EQUAL(prefix, path) \
     "(" path " == " prefix " OR " IS_PREFIX_PATH_OF(prefix, path) ")"
 
-namespace OCC {
+namespace {
+// base query used to select file record objects, used in combination with WHERE statements.
+const auto getFileRecordQueryC = QByteArrayLiteral("SELECT path, inode, modtime, type, md5, fileid, remotePerm, filesize,"
+                                                   " ignoredChildrenRemote, contentchecksumtype.name || ':' || contentChecksum,"
+                                                   " hasDirtyPlaceholder"
+                                                   " FROM metadata"
+                                                   " LEFT JOIN checksumtype as contentchecksumtype ON metadata.contentChecksumTypeId == contentchecksumtype.id ");
 
-Q_LOGGING_CATEGORY(lcDb, "sync.database", QtInfoMsg)
 
-#define GET_FILE_RECORD_QUERY \
-        "SELECT path, inode, modtime, type, md5, fileid, remotePerm, filesize," \
-        "  ignoredChildrenRemote, contentchecksumtype.name || ':' || contentChecksum" \
-        " FROM metadata" \
-        "  LEFT JOIN checksumtype as contentchecksumtype ON metadata.contentChecksumTypeId == contentchecksumtype.id"
-
-static void fillFileRecordFromGetQuery(SyncJournalFileRecord &rec, SqlQuery &query)
+void fillFileRecordFromGetQuery(OCC::SyncJournalFileRecord &rec, OCC::SqlQuery &query)
 {
     rec._path = query.baValue(0);
     rec._inode = query.int64Value(1);
@@ -60,18 +62,18 @@ static void fillFileRecordFromGetQuery(SyncJournalFileRecord &rec, SqlQuery &que
     rec._type = static_cast<ItemType>(query.intValue(3));
     rec._etag = query.baValue(4);
     rec._fileId = query.baValue(5);
-    rec._remotePerm = RemotePermissions::fromDbValue(query.baValue(6));
+    rec._remotePerm = OCC::RemotePermissions::fromDbValue(query.baValue(6));
     rec._fileSize = query.int64Value(7);
     rec._serverHasIgnoredFiles = (query.intValue(8) > 0);
     rec._checksumHeader = query.baValue(9);
 }
 
-static QByteArray defaultJournalMode(const QString &dbPath)
+QByteArray defaultJournalMode(const QString &dbPath)
 {
 #if defined(Q_OS_WIN)
     // See #2693: Some exFAT file systems seem unable to cope with the
     // WAL journaling mode. They work fine with DELETE.
-    QString fileSystem = FileSystem::fileSystemForPath(dbPath);
+    QString fileSystem = OCC::FileSystem::fileSystemForPath(dbPath);
     qCInfo(lcDb) << "Detected filesystem" << fileSystem << "for" << dbPath;
     if (fileSystem.contains(QLatin1String("FAT"))) {
         qCInfo(lcDb) << "Filesystem contains FAT - using DELETE journal mode";
@@ -87,11 +89,13 @@ static QByteArray defaultJournalMode(const QString &dbPath)
 #endif
     return "WAL";
 }
+}
+
+namespace OCC {
 
 SyncJournalDb::SyncJournalDb(const QString &dbFilePath, QObject *parent)
     : QObject(parent)
     , _dbFile(dbFilePath)
-    , _mutex(QMutex::Recursive)
     , _transaction(0)
     , _metadataTableIsEmpty(false)
 {
@@ -127,65 +131,25 @@ QString SyncJournalDb::makeDbName(const QString &localPath,
     return journalPath;
 }
 
-bool SyncJournalDb::maybeMigrateDb(const QString &localPath, const QString &absoluteJournalPath)
+bool SyncJournalDb::dbIsTooNewForClient(const QString &dbFilePath)
 {
-    const QString oldDbName = localPath + QLatin1String(".csync_journal.db");
-    if (!FileSystem::fileExists(oldDbName)) {
-        return true;
-    }
-    const QString oldDbNameShm = oldDbName + QStringLiteral("-shm");
-    const QString oldDbNameWal = oldDbName + QStringLiteral("-wal");
-
-    const QString newDbName = absoluteJournalPath;
-    const QString newDbNameShm = newDbName + QStringLiteral("-shm");
-    const QString newDbNameWal = newDbName + QStringLiteral("-wal");
-
-    // Whenever there is an old db file, migrate it to the new db path.
-    // This is done to make switching from older versions to newer versions
-    // work correctly even if the user had previously used a new version
-    // and therefore already has an (outdated) new-style db file.
-    QString error;
-
-    if (FileSystem::fileExists(newDbName)) {
-        if (!FileSystem::remove(newDbName, &error)) {
-            qCWarning(lcDb) << "Database migration: Could not remove db file" << newDbName
-                            << "due to" << error;
-            return false;
-        }
-    }
-    if (FileSystem::fileExists(newDbNameWal)) {
-        if (!FileSystem::remove(newDbNameWal, &error)) {
-            qCWarning(lcDb) << "Database migration: Could not remove db WAL file" << newDbNameWal
-                            << "due to" << error;
-            return false;
-        }
-    }
-    if (FileSystem::fileExists(newDbNameShm)) {
-        if (!FileSystem::remove(newDbNameShm, &error)) {
-            qCWarning(lcDb) << "Database migration: Could not remove db SHM file" << newDbNameShm
-                            << "due to" << error;
-            return false;
-        }
-    }
-
-    if (!FileSystem::rename(oldDbName, newDbName, &error)) {
-        qCWarning(lcDb) << "Database migration: could not rename" << oldDbName
-                        << "to" << newDbName << ":" << error;
-        return false;
-    }
-    if (!FileSystem::rename(oldDbNameWal, newDbNameWal, &error)) {
-        qCWarning(lcDb) << "Database migration: could not rename" << oldDbNameWal
-                        << "to" << newDbNameWal << ":" << error;
-        return false;
-    }
-    if (!FileSystem::rename(oldDbNameShm, newDbNameShm, &error)) {
-        qCWarning(lcDb) << "Database migration: could not rename" << oldDbNameShm
-                        << "to" << newDbNameShm << ":" << error;
+    SqlDatabase db;
+    if (!db.openReadOnly(dbFilePath)) {
+        // No DB, we're not downgrading, so we're fine
         return false;
     }
 
-    qCInfo(lcDb) << "Journal successfully migrated from" << oldDbName << "to" << newDbName;
-    return true;
+    SqlQuery versionQuery("SELECT major, minor, patch FROM version;", db);
+    if (!versionQuery.next().hasData) {
+        // Broken DB? Assume we're not upgrading.
+        return false;
+    }
+
+    int dbMajor = versionQuery.intValue(0);
+    //    int minor = versionQuery.intValue(1);
+    //    int patch = versionQuery.intValue(2);
+
+    return dbMajor > OCC::Version::versionWithBuildNumber().majorVersion();
 }
 
 bool SyncJournalDb::exists()
@@ -262,13 +226,6 @@ bool SyncJournalDb::checkConnect()
     }
 
     if (_db.isOpen()) {
-        // Unfortunately the sqlite isOpen check can return true even when the underlying storage
-        // has become unavailable - and then some operations may cause crashes. See #6049
-        if (!QFile::exists(_dbFile)) {
-            qCWarning(lcDb) << "Database open, but file" << _dbFile << "does not exist";
-            close();
-            return false;
-        }
         return true;
     }
 
@@ -389,6 +346,7 @@ bool SyncJournalDb::checkConnect()
                         // ignoredChildrenRemote
                         // contentChecksum
                         // contentChecksumTypeId
+                        // hasDirtyPlaceholder
                         "PRIMARY KEY(phash)"
                         ");");
 
@@ -426,19 +384,9 @@ bool SyncJournalDb::checkConnect()
         return sqlFail(QStringLiteral("Create table downloadinfo"), createQuery);
     }
 
-    createQuery.prepare("CREATE TABLE IF NOT EXISTS uploadinfo("
-                        "path VARCHAR(4096),"
-                        "chunk INTEGER,"
-                        "transferid INTEGER,"
-                        "errorcount INTEGER,"
-                        "size INTEGER(8),"
-                        "modtime INTEGER(8),"
-                        "contentChecksum TEXT,"
-                        "PRIMARY KEY(path)"
-                        ");");
 
-    if (!createQuery.exec()) {
-        return sqlFail(QStringLiteral("Create table uploadinfo"), createQuery);
+    if (!createUploadInfo()) {
+        return false;
     }
 
     // create the blacklist table.
@@ -519,10 +467,10 @@ bool SyncJournalDb::checkConnect()
         forceRemoteDiscovery = true;
 
         createQuery.prepare("INSERT INTO version VALUES (?1, ?2, ?3, ?4);");
-        createQuery.bindValue(1, MIRALL_VERSION_MAJOR);
-        createQuery.bindValue(2, MIRALL_VERSION_MINOR);
-        createQuery.bindValue(3, MIRALL_VERSION_PATCH);
-        createQuery.bindValue(4, MIRALL_VERSION_BUILD);
+        const auto segments = OCC::Version::versionWithBuildNumber().segments();
+        for (int i = 0; i < segments.size(); ++i) {
+            createQuery.bindValue(i + 1, segments[i]);
+        }
         if (!createQuery.exec()) {
             return sqlFail(QStringLiteral("Update version"), createQuery);
         }
@@ -547,13 +495,13 @@ bool SyncJournalDb::checkConnect()
         }
 
         // Not comparing the BUILD id here, correct?
-        if (!(major == MIRALL_VERSION_MAJOR && minor == MIRALL_VERSION_MINOR && patch == MIRALL_VERSION_PATCH)) {
+        if (QVersionNumber(major, minor, patch) != OCC::Version::version()) {
             createQuery.prepare("UPDATE version SET major=?1, minor=?2, patch =?3, custom=?4 "
                                 "WHERE major=?5 AND minor=?6 AND patch=?7;");
-            createQuery.bindValue(1, MIRALL_VERSION_MAJOR);
-            createQuery.bindValue(2, MIRALL_VERSION_MINOR);
-            createQuery.bindValue(3, MIRALL_VERSION_PATCH);
-            createQuery.bindValue(4, MIRALL_VERSION_BUILD);
+            const auto segments = OCC::Version::versionWithBuildNumber().segments();
+            for (int i = 0; i < segments.size(); ++i) {
+                createQuery.bindValue(i + 1, segments[i]);
+            }
             createQuery.bindValue(5, major);
             createQuery.bindValue(6, minor);
             createQuery.bindValue(7, patch);
@@ -691,7 +639,7 @@ bool SyncJournalDb::updateMetadataTableStructure()
         commitInternal(QStringLiteral("update database structure: add filesize col"));
     }
 
-    if (1) {
+    {
         SqlQuery query(_db);
         query.prepare("CREATE INDEX IF NOT EXISTS metadata_inode ON metadata(inode);");
         if (!query.exec()) {
@@ -701,7 +649,7 @@ bool SyncJournalDb::updateMetadataTableStructure()
         commitInternal(QStringLiteral("update database structure: add inode index"));
     }
 
-    if (1) {
+    {
         SqlQuery query(_db);
         query.prepare("CREATE INDEX IF NOT EXISTS metadata_path ON metadata(path);");
         if (!query.exec()) {
@@ -711,7 +659,7 @@ bool SyncJournalDb::updateMetadataTableStructure()
         commitInternal(QStringLiteral("update database structure: add path index"));
     }
 
-    if (1) {
+    {
         SqlQuery query(_db);
         query.prepare("CREATE INDEX IF NOT EXISTS metadata_parent ON metadata(parent_hash(path));");
         if (!query.exec()) {
@@ -748,6 +696,22 @@ bool SyncJournalDb::updateMetadataTableStructure()
             re = false;
         }
         commitInternal(QStringLiteral("update database structure: add contentChecksumTypeId col"));
+    }
+
+    if (columns.indexOf("hasDirtyPlaceholder") == -1) {
+        SqlQuery addDirtyQuery(_db);
+        addDirtyQuery.prepare("ALTER TABLE metadata ADD COLUMN hasDirtyPlaceholder BOOLEAN;");
+        if (!addDirtyQuery.exec()) {
+            sqlFail(QStringLiteral("updateMetadataTableStructure: add hasDirtyPlaceholder column"), addDirtyQuery);
+            re = false;
+        }
+        SqlQuery dirtyIndex(_db);
+        dirtyIndex.prepare("CREATE INDEX hasDirtyPlaceholderIndex ON metadata(path) WHERE hasDirtyPlaceholder=TRUE;");
+        if (!dirtyIndex.exec()) {
+            sqlFail(QStringLiteral("updateMetadataTableStructure: add index on hasDirtyPlaceholder column"), dirtyIndex);
+            re = false;
+        }
+        commitInternal(QStringLiteral("update database structure: add hasDirtyPlaceholder col"));
     }
 
     auto uploadInfoColumns = tableColumns("uploadinfo");
@@ -875,7 +839,7 @@ Result<void, QString> SyncJournalDb::setFileRecord(const SyncJournalFileRecord &
     if (!_etagStorageFilter.isEmpty()) {
         // If we are a directory that should not be read from db next time, don't write the etag
         QByteArray prefix = record._path + "/";
-        for (const auto &it : qAsConst(_etagStorageFilter)) {
+        for (const auto &it : std::as_const(_etagStorageFilter)) {
             if (it.startsWith(prefix)) {
                 qCInfo(lcDb) << "Filtered writing the etag of" << prefix << "because it is a prefix of" << it;
                 record._etag = "_invalid_";
@@ -887,7 +851,7 @@ Result<void, QString> SyncJournalDb::setFileRecord(const SyncJournalFileRecord &
     qCInfo(lcDb) << "Updating file record for path:" << record._path << "inode:" << record._inode
                  << "modtime:" << record._modtime << "type:" << record._type
                  << "etag:" << record._etag << "fileId:" << record._fileId << "remotePerm:" << record._remotePerm.toString()
-                 << "fileSize:" << record._fileSize << "checksum:" << record._checksumHeader;
+                 << "fileSize:" << record._fileSize << "checksum:" << record._checksumHeader << "hasDirtyPlaceholder:" << record._hasDirtyPlaceholder;
 
     const qint64 phash = getPHash(record._path);
     if (checkConnect()) {
@@ -900,12 +864,12 @@ Result<void, QString> SyncJournalDb::setFileRecord(const SyncJournalFileRecord &
         if (fileId.isEmpty())
             fileId = "";
         QByteArray remotePerm = record._remotePerm.toDbValue();
-        QByteArray checksumType, checksum;
-        parseChecksumHeader(record._checksumHeader, &checksumType, &checksum);
-        int contentChecksumTypeId = mapChecksumType(checksumType);
+
+        const auto checksumHeader = ChecksumHeader::parseChecksumHeader(record._checksumHeader);
+        int contentChecksumTypeId = mapChecksumType(checksumHeader.type());
         const auto query = _queryManager.get(PreparedSqlQueryManager::SetFileRecordQuery, QByteArrayLiteral("INSERT OR REPLACE INTO metadata "
-                                                                                                            "(phash, pathlen, path, inode, uid, gid, mode, modtime, type, md5, fileid, remotePerm, filesize, ignoredChildrenRemote, contentChecksum, contentChecksumTypeId) "
-                                                                                                            "VALUES (?1 , ?2, ?3 , ?4 , ?5 , ?6 , ?7,  ?8 , ?9 , ?10, ?11, ?12, ?13, ?14, ?15, ?16);"),
+                                                                                                            "(phash, pathlen, path, inode, uid, gid, mode, modtime, type, md5, fileid, remotePerm, filesize, ignoredChildrenRemote, contentChecksum, contentChecksumTypeId, hasDirtyPlaceholder) "
+                                                                                                            "VALUES (?1 , ?2, ?3 , ?4 , ?5 , ?6 , ?7,  ?8 , ?9 , ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17);"),
             _db);
         if (!query) {
             return query->error();
@@ -925,8 +889,9 @@ Result<void, QString> SyncJournalDb::setFileRecord(const SyncJournalFileRecord &
         query->bindValue(12, remotePerm);
         query->bindValue(13, record._fileSize);
         query->bindValue(14, record._serverHasIgnoredFiles ? 1 : 0);
-        query->bindValue(15, checksum);
+        query->bindValue(15, checksumHeader.checksum());
         query->bindValue(16, contentChecksumTypeId);
+        query->bindValue(17, record._hasDirtyPlaceholder);
 
         if (!query->exec()) {
             return query->error();
@@ -998,7 +963,7 @@ bool SyncJournalDb::getFileRecord(const QByteArray &filename, SyncJournalFileRec
         return false;
 
     if (!filename.isEmpty()) {
-        const auto query = _queryManager.get(PreparedSqlQueryManager::GetFileRecordQuery, QByteArrayLiteral(GET_FILE_RECORD_QUERY " WHERE phash=?1"), _db);
+        const auto query = _queryManager.get(PreparedSqlQueryManager::GetFileRecordQuery, getFileRecordQueryC + QByteArrayLiteral("WHERE phash=?1"), _db);
         if (!query) {
             return false;
         }
@@ -1038,7 +1003,7 @@ bool SyncJournalDb::getFileRecordByInode(quint64 inode, SyncJournalFileRecord *r
 
     if (!checkConnect())
         return false;
-    const auto query = _queryManager.get(PreparedSqlQueryManager::GetFileRecordQueryByInode, QByteArrayLiteral(GET_FILE_RECORD_QUERY " WHERE inode=?1"), _db);
+    const auto query = _queryManager.get(PreparedSqlQueryManager::GetFileRecordQueryByInode, getFileRecordQueryC + QByteArrayLiteral("WHERE inode=?1"), _db);
     if (!query)
         return false;
 
@@ -1066,7 +1031,7 @@ bool SyncJournalDb::getFileRecordsByFileId(const QByteArray &fileId, const std::
     if (!checkConnect())
         return false;
 
-    const auto query = _queryManager.get(PreparedSqlQueryManager::GetFileRecordQueryByFileId, QByteArrayLiteral(GET_FILE_RECORD_QUERY " WHERE fileid=?1"), _db);
+    const auto query = _queryManager.get(PreparedSqlQueryManager::GetFileRecordQueryByFileId, getFileRecordQueryC + QByteArrayLiteral("WHERE fileid=?1"), _db);
     if (!query) {
         return false;
     }
@@ -1076,7 +1041,7 @@ bool SyncJournalDb::getFileRecordsByFileId(const QByteArray &fileId, const std::
     if (!query->exec())
         return false;
 
-    forever {
+    while (true) {
         auto next = query->next();
         if (!next.ok)
             return false;
@@ -1106,7 +1071,7 @@ bool SyncJournalDb::getFilesBelowPath(const QByteArray &path, const std::functio
             return false;
         }
 
-        forever {
+        while (true) {
             auto next = query.next();
             if (!next.ok)
                 return false;
@@ -1126,7 +1091,7 @@ bool SyncJournalDb::getFilesBelowPath(const QByteArray &path, const std::functio
         // and find nothing. So, unfortunately, we have to use a different query for
         // retrieving the whole tree.
 
-        const auto query = _queryManager.get(PreparedSqlQueryManager::GetAllFilesQuery, QByteArrayLiteral(GET_FILE_RECORD_QUERY " ORDER BY path||'/' ASC"), _db);
+        const auto query = _queryManager.get(PreparedSqlQueryManager::GetAllFilesQuery, getFileRecordQueryC + QByteArrayLiteral("ORDER BY path||'/' ASC"), _db);
         if (!query) {
             return false;
         }
@@ -1134,7 +1099,7 @@ bool SyncJournalDb::getFilesBelowPath(const QByteArray &path, const std::functio
     } else {
         // This query is used to skip discovery and fill the tree from the
         // database instead
-        const auto query = _queryManager.get(PreparedSqlQueryManager::GetFilesBelowPathQuery, QByteArrayLiteral(GET_FILE_RECORD_QUERY " WHERE " IS_PREFIX_PATH_OF("?1", "path")
+        const auto query = _queryManager.get(PreparedSqlQueryManager::GetFilesBelowPathQuery, getFileRecordQueryC + QByteArrayLiteral("WHERE " IS_PREFIX_PATH_OF("?1", "path")
                                                                                                   // We want to ensure that the contents of a directory are sorted
                                                                                                   // directly behind the directory itself. Without this ORDER BY
                                                                                                   // an ordering like foo, foo-2, foo/file would be returned.
@@ -1161,7 +1126,7 @@ bool SyncJournalDb::listFilesInPath(const QByteArray& path,
     if (!checkConnect())
         return false;
 
-    const auto query = _queryManager.get(PreparedSqlQueryManager::ListFilesInPathQuery, QByteArrayLiteral(GET_FILE_RECORD_QUERY " WHERE parent_hash(path) = ?1 ORDER BY path||'/' ASC"), _db);
+    const auto query = _queryManager.get(PreparedSqlQueryManager::ListFilesInPathQuery, getFileRecordQueryC + QByteArrayLiteral("WHERE parent_hash(path) = ?1 ORDER BY path||'/' ASC"), _db);
     if (!query) {
         return false;
     }
@@ -1170,7 +1135,7 @@ bool SyncJournalDb::listFilesInPath(const QByteArray& path,
     if (!query->exec())
         return false;
 
-    forever {
+    while (true) {
         auto next = query->next();
         if (!next.ok)
             return false;
@@ -1210,7 +1175,7 @@ int SyncJournalDb::getFileRecordCount()
 
 bool SyncJournalDb::updateFileRecordChecksum(const QString &filename,
     const QByteArray &contentChecksum,
-    const QByteArray &contentChecksumType)
+    CheckSums::Algorithm contentChecksumType)
 {
     QMutexLocker locker(&_mutex);
 
@@ -1255,7 +1220,7 @@ Optional<SyncJournalDb::HasHydratedDehydrated> SyncJournalDb::hasHydratedOrDehyd
         return {};
 
     HasHydratedDehydrated result;
-    forever {
+    while (true) {
         auto next = query->next();
         if (!next.ok)
             return {};
@@ -1361,27 +1326,27 @@ QVector<SyncJournalDb::DownloadInfo> SyncJournalDb::getAndDeleteStaleDownloadInf
         return empty_result;
     }
 
-    SqlQuery query(_db);
-    // The selected values *must* match the ones expected by toDownloadInfo().
-    query.prepare("SELECT tmpfile, etag, errorcount, path FROM downloadinfo");
-
-    if (!query.exec()) {
-        return empty_result;
-    }
-
     QStringList superfluousPaths;
     QVector<SyncJournalDb::DownloadInfo> deleted_entries;
+    {
+        SqlQuery query(_db);
+        // The selected values *must* match the ones expected by toDownloadInfo().
+        query.prepare("SELECT tmpfile, etag, errorcount, path FROM downloadinfo");
 
-    while (query.next().hasData) {
-        const QString file = query.stringValue(3); // path
-        if (!keep.contains(file)) {
-            superfluousPaths.append(file);
-            DownloadInfo info;
-            toDownloadInfo(query, &info);
-            deleted_entries.append(info);
+        if (!query.exec()) {
+            return empty_result;
+        }
+
+        while (query.next().hasData) {
+            const QString file = query.stringValue(3); // path
+            if (!keep.contains(file)) {
+                superfluousPaths.append(file);
+                DownloadInfo info;
+                toDownloadInfo(query, &info);
+                deleted_entries.append(info);
+            }
         }
     }
-
     {
         const auto query = _queryManager.get(PreparedSqlQueryManager::DeleteDownloadInfoQuery);
         if (!deleteBatch(*query, superfluousPaths, QStringLiteral("downloadinfo"))) {
@@ -1414,31 +1379,66 @@ SyncJournalDb::UploadInfo SyncJournalDb::getUploadInfo(const QString &file)
 {
     QMutexLocker locker(&_mutex);
 
+
+    if (!checkConnect()) {
+        return {};
+    }
+
+    const auto query = _queryManager.get(PreparedSqlQueryManager::GetUploadInfoQuery,
+        QByteArrayLiteral("SELECT chunk, transferid, errorcount, size, modtime, contentChecksum, url FROM uploadinfo WHERE path=?1"),
+        _db);
+    if (!query) {
+        return {};
+    }
+    query->bindValue(1, file);
+
+    if (!query->exec()) {
+        return {};
+    }
+
     UploadInfo res;
+    if (query->next().hasData) {
+        res._path = file;
+        res._chunk = query->intValue(0);
+        res._transferid = query->intValue(1);
+        res._errorCount = query->intValue(2);
+        res._size = query->int64Value(3);
+        res._modtime = query->int64Value(4);
+        res._contentChecksum = query->baValue(5);
+        res._url = QUrl::fromEncoded(query->baValue(6));
+        res._valid = true;
+    }
+    return res;
+}
 
-    if (checkConnect()) {
-        const auto query = _queryManager.get(PreparedSqlQueryManager::GetUploadInfoQuery, QByteArrayLiteral("SELECT chunk, transferid, errorcount, size, modtime, contentChecksum FROM "
-                                                                                                            "uploadinfo WHERE path=?1"),
-            _db);
-        if (!query) {
-            return res;
-        }
-        query->bindValue(1, file);
+std::vector<SyncJournalDb::UploadInfo> SyncJournalDb::getUploadInfos()
+{
+    QMutexLocker locker(&_mutex);
 
-        if (!query->exec()) {
-            return res;
-        }
+    const auto query = _queryManager.get(PreparedSqlQueryManager::GetAllUploadInfoQuery,
+        QByteArrayLiteral("SELECT chunk, transferid, errorcount, size, modtime, contentChecksum, path, url FROM uploadinfo"),
+        _db);
+    if (!query) {
+        return {};
+    }
 
-        if (query->next().hasData) {
-            bool ok = true;
-            res._chunk = query->intValue(0);
-            res._transferid = query->intValue(1);
-            res._errorCount = query->intValue(2);
-            res._size = query->int64Value(3);
-            res._modtime = query->int64Value(4);
-            res._contentChecksum = query->baValue(5);
-            res._valid = ok;
-        }
+    if (!query->exec()) {
+        return {};
+    }
+
+    std::vector<UploadInfo> res;
+    while (query->next().hasData) {
+        UploadInfo info;
+        info._chunk = query->intValue(0);
+        info._transferid = query->intValue(1);
+        info._errorCount = query->intValue(2);
+        info._size = query->int64Value(3);
+        info._modtime = query->int64Value(4);
+        info._contentChecksum = query->baValue(5);
+        info._path = query->stringValue(6);
+        info._url = QUrl::fromEncoded(query->baValue(7));
+        info._valid = true;
+        res.push_back(std::move(info));
     }
     return res;
 }
@@ -1453,8 +1453,8 @@ void SyncJournalDb::setUploadInfo(const QString &file, const SyncJournalDb::Uplo
 
     if (i._valid) {
         const auto query = _queryManager.get(PreparedSqlQueryManager::SetUploadInfoQuery, QByteArrayLiteral("INSERT OR REPLACE INTO uploadinfo "
-                                                                                                            "(path, chunk, transferid, errorcount, size, modtime, contentChecksum) "
-                                                                                                            "VALUES ( ?1 , ?2, ?3 , ?4 ,  ?5, ?6 , ?7 )"),
+                                                                                                            "(path, chunk, transferid, errorcount, size, modtime, contentChecksum, url) "
+                                                                                                            "VALUES ( ?1 , ?2, ?3 , ?4 ,  ?5, ?6 , ?7, ?8 )"),
             _db);
         if (!query) {
             return;
@@ -1467,6 +1467,7 @@ void SyncJournalDb::setUploadInfo(const QString &file, const SyncJournalDb::Uplo
         query->bindValue(5, i._size);
         query->bindValue(6, i._modtime);
         query->bindValue(7, i._contentChecksum);
+        query->bindValue(8, i._url.toEncoded());
 
         if (!query->exec()) {
             return;
@@ -1484,20 +1485,20 @@ void SyncJournalDb::setUploadInfo(const QString &file, const SyncJournalDb::Uplo
 QVector<uint> SyncJournalDb::deleteStaleUploadInfos(const QSet<QString> &keep)
 {
     QMutexLocker locker(&_mutex);
-    QVector<uint> ids;
 
     if (!checkConnect()) {
-        return ids;
+        return {};
     }
 
     SqlQuery query(_db);
     query.prepare("SELECT path,transferid FROM uploadinfo");
 
     if (!query.exec()) {
-        return ids;
+        return {};
     }
 
     QStringList superfluousPaths;
+    QVector<uint> ids;
 
     while (query.next().hasData) {
         const QString file = query.stringValue(0);
@@ -1506,7 +1507,7 @@ QVector<uint> SyncJournalDb::deleteStaleUploadInfos(const QSet<QString> &keep)
             ids.append(query.intValue(1));
         }
     }
-
+    qCDebug(lcDb) << Q_FUNC_INFO << "Keep:" << keep << "Removing Stale:" << superfluousPaths;
     const auto deleteUploadInfoQuery = _queryManager.get(PreparedSqlQueryManager::DeleteUploadInfoQuery);
     deleteBatch(*deleteUploadInfoQuery, superfluousPaths, QStringLiteral("uploadinfo"));
     return ids;
@@ -1704,9 +1705,9 @@ void SyncJournalDb::setErrorBlacklistEntry(const SyncJournalErrorBlacklistRecord
     query->exec();
 }
 
-QStringList SyncJournalDb::getSelectiveSyncList(SyncJournalDb::SelectiveSyncListType type, bool *ok)
+QSet<QString> SyncJournalDb::getSelectiveSyncList(SyncJournalDb::SelectiveSyncListType type, bool *ok)
 {
-    QStringList result;
+    QSet<QString> result;
     OC_ASSERT(ok);
 
     QMutexLocker locker(&_mutex);
@@ -1726,7 +1727,7 @@ QStringList SyncJournalDb::getSelectiveSyncList(SyncJournalDb::SelectiveSyncList
         *ok = false;
         return result;
     }
-    forever {
+    while (true) {
         auto next = query->next();
         if (!next.ok) {
             *ok = false;
@@ -1739,14 +1740,14 @@ QStringList SyncJournalDb::getSelectiveSyncList(SyncJournalDb::SelectiveSyncList
         if (!entry.endsWith(QLatin1Char('/'))) {
             entry.append(QLatin1Char('/'));
         }
-        result.append(entry);
+        result.insert(entry);
     }
     *ok = true;
 
     return result;
 }
 
-void SyncJournalDb::setSelectiveSyncList(SyncJournalDb::SelectiveSyncListType type, const QStringList &list)
+void SyncJournalDb::setSelectiveSyncList(SyncJournalDb::SelectiveSyncListType type, const QSet<QString> &list)
 {
     QMutexLocker locker(&_mutex);
     if (!checkConnect()) {
@@ -1868,23 +1869,26 @@ QByteArray SyncJournalDb::getChecksumType(int checksumTypeId)
     return query->baValue(0);
 }
 
-int SyncJournalDb::mapChecksumType(const QByteArray &checksumType)
+int SyncJournalDb::mapChecksumType(CheckSums::Algorithm checksumType)
 {
-    if (checksumType.isEmpty()) {
+    if (checksumType == CheckSums::Algorithm::PARSE_ERROR || checksumType == CheckSums::Algorithm::NONE) {
         return 0;
     }
 
-    auto it =  _checksymTypeCache.find(checksumType);
-    if (it != _checksymTypeCache.end())
+    auto it = _checksymTypeCache.constFind(checksumType);
+    if (it != _checksymTypeCache.cend()) {
         return *it;
+    }
 
+    // the type is mapped as utf8
+    const auto typeName = Utility::enumToString(checksumType).toUtf8();
     // Ensure the checksum type is in the db
     {
         const auto query = _queryManager.get(PreparedSqlQueryManager::InsertChecksumTypeQuery, QByteArrayLiteral("INSERT OR IGNORE INTO checksumtype (name) VALUES (?1)"), _db);
         if (!query) {
             return 0;
         }
-        query->bindValue(1, checksumType);
+        query->bindValue(1, typeName);
         if (!query->exec()) {
             return 0;
         }
@@ -1892,11 +1896,11 @@ int SyncJournalDb::mapChecksumType(const QByteArray &checksumType)
 
     // Retrieve the id
     {
-        const auto query = _queryManager.get(PreparedSqlQueryManager::GetChecksumTypeIdQuery, QByteArrayLiteral("SELECT id FROM checksumtype WHERE name=?1"), _db);
+        const auto query = _queryManager.get(PreparedSqlQueryManager::GetChecksumTypeIdQuery, QByteArrayLiteral("SELECT id FROM checksumtype WHERE UPPER(name)=?1"), _db);
         if (!query) {
             return 0;
         }
-        query->bindValue(1, checksumType);
+        query->bindValue(1, typeName);
         if (!query->exec()) {
             return 0;
         }
@@ -2140,7 +2144,7 @@ Optional<PinState> SyncJournalDb::PinStateInterface::effectiveForPathRecursive(c
     query->exec();
 
     // Check if they are all identical
-    forever {
+    while (true) {
         auto next = query->next();
         if (!next.ok)
             return {};
@@ -2200,7 +2204,7 @@ SyncJournalDb::PinStateInterface::rawList()
     query.exec();
 
     QVector<QPair<QByteArray, PinState>> result;
-    forever {
+    while (true) {
         auto next = query.next();
         if (!next.ok)
             return {};
@@ -2238,7 +2242,7 @@ bool SyncJournalDb::open()
     return checkConnect();
 }
 
-bool SyncJournalDb::isOpen()
+bool SyncJournalDb::isOpen() const
 {
     QMutexLocker lock(&_mutex);
     return _db.isOpen();
@@ -2259,6 +2263,58 @@ SyncJournalDb::~SyncJournalDb()
     close();
 }
 
+const QVector<SyncJournalFileRecord> SyncJournalDb::getFileRecordsWithDirtyPlaceholders() const
+{
+    QMutexLocker locker(&_mutex);
+
+    if (OC_ENSURE(isOpen())) {
+        const auto query = _queryManager.get(PreparedSqlQueryManager::GetFileReocrdsWithDirtyPlaceholdersQuery, getFileRecordQueryC + QByteArrayLiteral("WHERE hasDirtyPlaceholder=TRUE"), const_cast<SyncJournalDb *>(this)->_db);
+        if (!OC_ENSURE(query)) {
+            return {};
+        }
+        if (!OC_ENSURE(query->exec())) {
+            return {};
+        }
+        QVector<SyncJournalFileRecord> out;
+        while (query->next().hasData) {
+            SyncJournalFileRecord rec;
+            fillFileRecordFromGetQuery(rec, *query);
+            out.append(rec);
+        }
+        return out;
+    }
+    return {};
+}
+
+bool SyncJournalDb::createUploadInfo()
+{
+    SqlQuery createQuery(QByteArrayLiteral("CREATE TABLE IF NOT EXISTS uploadinfo("
+                                           "path VARCHAR(4096),"
+                                           "chunk INTEGER,"
+                                           "transferid INTEGER,"
+                                           "errorcount INTEGER,"
+                                           "size INTEGER(8),"
+                                           "modtime INTEGER(8),"
+                                           "contentChecksum TEXT,"
+                                           // uploadUrl TEXT
+                                           "PRIMARY KEY(path)"
+                                           ");"),
+        _db);
+
+    if (!createQuery.exec()) {
+        return sqlFail(QStringLiteral("Create table uploadinfo"), createQuery);
+    }
+
+    const auto columns = tableColumns("uploadinfo");
+
+    if (columns.indexOf(QByteArrayLiteral("url")) == -1) {
+        SqlQuery query(QByteArrayLiteral("ALTER TABLE uploadinfo ADD COLUMN url TEXT;"), _db);
+        if (!query.exec()) {
+            return sqlFail(QStringLiteral("Add column url"), query);
+        }
+    }
+    return true;
+}
 
 bool operator==(const SyncJournalDb::DownloadInfo &lhs,
     const SyncJournalDb::DownloadInfo &rhs)
@@ -2280,5 +2336,4 @@ bool operator==(const SyncJournalDb::UploadInfo &lhs,
         && lhs._transferid == rhs._transferid
         && lhs._contentChecksum == rhs._contentChecksum;
 }
-
 } // namespace OCC

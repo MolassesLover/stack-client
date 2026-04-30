@@ -18,16 +18,13 @@
 
 #include "abstractnetworkjob.h"
 #include "common/result.h"
+#include <QJsonObject>
 #include <QUrlQuery>
 #include <functional>
 
 class QUrl;
-class QJsonObject;
 
 namespace OCC {
-
-/** Strips quotes and gzip annotations */
-OWNCLOUDSYNC_EXPORT QByteArray parseEtag(const QByteArray &header);
 
 struct HttpError
 {
@@ -46,18 +43,18 @@ class OWNCLOUDSYNC_EXPORT EntityExistsJob : public AbstractNetworkJob
 {
     Q_OBJECT
 public:
-    explicit EntityExistsJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
+    explicit EntityExistsJob(AccountPtr account, const QUrl &rootUrl, const QString &path, QObject *parent = nullptr);
     void start() override;
 
-signals:
+Q_SIGNALS:
     void exists(QNetworkReply *);
 
-private slots:
-    bool finished() override;
+private Q_SLOTS:
+    void finished() override;
 };
 
 /**
- * @brief The LsColJob class
+ * @brief The PropfindJob class parser
  * @ingroup libsync
  */
 class OWNCLOUDSYNC_EXPORT LsColXMLParser : public QObject
@@ -68,19 +65,21 @@ public:
 
     bool parse(const QByteArray &xml, QHash<QString, qint64> *sizes, const QString &expectedPath);
 
-signals:
+Q_SIGNALS:
     void directoryListingSubfolders(const QStringList &items);
     void directoryListingIterated(const QString &name, const QMap<QString, QString> &properties);
-    void finishedWithError(QNetworkReply *reply);
     void finishedWithoutError();
 };
 
-class OWNCLOUDSYNC_EXPORT LsColJob : public AbstractNetworkJob
+class OWNCLOUDSYNC_EXPORT PropfindJob : public AbstractNetworkJob
 {
     Q_OBJECT
 public:
-    explicit LsColJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
-    explicit LsColJob(AccountPtr account, const QUrl &url, QObject *parent = nullptr);
+    enum class Depth {
+        Zero,
+        One
+    } Q_ENUMS(Depth);
+    explicit PropfindJob(AccountPtr account, const QUrl &url, const QString &path, Depth depth, QObject *parent = nullptr);
     void start() override;
 
     /**
@@ -94,51 +93,25 @@ public:
     void setProperties(const QList<QByteArray> &properties);
     QList<QByteArray> properties() const;
 
+    // TODO: document...
     const QHash<QString, qint64> &sizes() const;
 
-signals:
+Q_SIGNALS:
     void directoryListingSubfolders(const QStringList &items);
     void directoryListingIterated(const QString &name, const QMap<QString, QString> &properties);
-    void finishedWithError(QNetworkReply *reply);
+    void finishedWithError();
     void finishedWithoutError();
 
-private slots:
-    bool finished() override;
-
-protected:
-    void startImpl(const QNetworkRequest &req);
+private Q_SLOTS:
+    void finished() override;
 
 private:
     QList<QByteArray> _properties;
-    QUrl _url; // Used instead of path() if the url is specified in the constructor
     QHash<QString, qint64> _sizes;
+    Depth _depth;
 };
 
-/**
- * @brief The PropfindJob class
- *
- * Setting the desired properties with setProperties() is mandatory.
- *
- * Note that this job is only for querying one item.
- * There is also the LsColJob which can be used to list collections
- *
- * @ingroup libsync
- */
-class OWNCLOUDSYNC_EXPORT PropfindJob : public LsColJob
-{
-    Q_OBJECT
-public:
-    using LsColJob::LsColJob;
-    void start() override;
 
-signals:
-    void result(const QMap<QString, QString> &values);
-
-private:
-    bool _done = false;
-};
-
-#ifndef TOKEN_AUTH_ONLY
 /**
  * @brief Retrieves the account users avatar from the server using a GET request.
  *
@@ -161,57 +134,15 @@ public:
     /** The retrieved avatar images don't have the circle shape by default */
     static QPixmap makeCircularAvatar(const QPixmap &baseAvatar);
 
-signals:
+Q_SIGNALS:
     /**
      * @brief avatarPixmap - returns either a valid pixmap or not.
      */
 
     void avatarPixmap(const QPixmap &);
 
-private slots:
-    bool finished() override;
-
-private:
-    QUrl _avatarUrl;
-};
-#endif
-
-/**
- * @brief Send a Proppatch request
- *
- * Setting the desired properties with setProperties() is mandatory.
- *
- * WARNING: Untested!
- *
- * @ingroup libsync
- */
-class OWNCLOUDSYNC_EXPORT ProppatchJob : public AbstractNetworkJob
-{
-    Q_OBJECT
-public:
-    explicit ProppatchJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
-    void start() override;
-
-    /**
-     * Used to specify which properties shall be set.
-     *
-     * The property keys can
-     *  - contain no colon: they refer to a property in the DAV: namespace
-     *  - contain a colon: and thus specify an explicit namespace,
-     *    e.g. "ns:with:colons:bar", which is "bar" in the "ns:with:colons" namespace
-     */
-    void setProperties(QMap<QByteArray, QByteArray> properties);
-    QMap<QByteArray, QByteArray> properties() const;
-
-signals:
-    void success();
-    void finishedWithError();
-
-private slots:
-    bool finished() override;
-
-private:
-    QMap<QByteArray, QByteArray> _properties;
+private Q_SLOTS:
+    void finished() override;
 };
 
 /**
@@ -221,168 +152,34 @@ private:
 class OWNCLOUDSYNC_EXPORT MkColJob : public AbstractNetworkJob
 {
     Q_OBJECT
-    QUrl _url; // Only used if the constructor taking a url is taken.
-    QMap<QByteArray, QByteArray> _extraHeaders;
+    HeaderMap _extraHeaders;
 
 public:
-    explicit MkColJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
-    explicit MkColJob(AccountPtr account, const QUrl &url,
-        const QMap<QByteArray, QByteArray> &extraHeaders, QObject *parent = nullptr);
+    explicit MkColJob(AccountPtr account, const QUrl &url, const QString &path,
+        const HeaderMap &extraHeaders, QObject *parent = nullptr);
     void start() override;
 
-signals:
+Q_SIGNALS:
     void finishedWithError(QNetworkReply *reply);
     void finishedWithoutError();
 
 private:
-    bool finished() override;
+    void finished() override;
 };
-
-/**
- * @brief The CheckServerJob class
- * @ingroup libsync
- */
-class OWNCLOUDSYNC_EXPORT CheckServerJob : public AbstractNetworkJob
-{
-    Q_OBJECT
-public:
-    explicit CheckServerJob(AccountPtr account, QObject *parent = nullptr);
-    void start() override;
-
-    static QString version(const QJsonObject &info);
-    static QString versionString(const QJsonObject &info);
-    static bool installed(const QJsonObject &info);
-
-    int maxRedirectsAllowed() const;
-    void setMaxRedirectsAllowed(int maxRedirectsAllowed);
-
-    /** Whether to clear the cookies before we start the job
-     * This option also depends on Theme::instance()->connectionValidatorClearCookies()
-     */
-    void setClearCookies(bool clearCookies);
-
-signals:
-    /** Emitted when a status.php was successfully read.
-     *
-     * \a url see _serverStatusUrl (does not include "/status.php")
-     * \a info The status.php reply information
-     */
-    void instanceFound(const QUrl &url, const QJsonObject &info);
-
-    /** Emitted on invalid status.php reply.
-     *
-     * \a reply is never null
-     */
-    void instanceNotFound(QNetworkReply *reply);
-
-    /** A timeout occurred.
-     *
-     * \a url The specific url where the timeout happened.
-     */
-    void timeout(const QUrl &url);
-
-private:
-    bool finished() override;
-    void onTimedOut() override;
-private slots:
-    virtual void metaDataChangedSlot();
-    virtual void encryptedSlot();
-
-protected:
-    void newReplyHook(QNetworkReply *) override;
-
-private:
-    bool _clearCookies = false;
-
-    /** The permanent-redirect adjusted account url.
-     *
-     * Note that temporary redirects or a permanent redirect behind a temporary
-     * one do not affect this url.
-     */
-    QUrl _serverUrl;
-
-    int _maxRedirectsAllowed = 5;
-
-    /** we only got permanent redirects */
-    bool _redirectDistinct = true;
-    /** only retry once, the first try might give us needed cookies
-        the second is supposed to succeed
-    */
-    bool _firstTry = true;
-};
-
 
 /**
  * @brief The RequestEtagJob class
  */
-class OWNCLOUDSYNC_EXPORT RequestEtagJob : public AbstractNetworkJob
+class OWNCLOUDSYNC_EXPORT RequestEtagJob : public PropfindJob
 {
     Q_OBJECT
 public:
-    explicit RequestEtagJob(AccountPtr account, const QString &path, QObject *parent = nullptr);
-    void start() override;
+    explicit RequestEtagJob(AccountPtr account, const QUrl &rootUrl, const QString &path, QObject *parent = nullptr);
 
-signals:
-    void etagRetreived(const QByteArray &etag, const QDateTime &time);
-    void finishedWithResult(const HttpResult<QByteArray> &etag);
-
-private slots:
-    bool finished() override;
-};
-
-/**
- * @brief Job to check an API that return JSON
- *
- * Note! you need to be in the connected state before calling this because of a server bug:
- * https://github.com/owncloud/core/issues/12930
- *
- * To be used like this:
- * \code
- * _job = new JsonApiJob(account, QLatin1String("ocs/v1.php/foo/bar"), this);
- * connect(job, SIGNAL(jsonReceived(QJsonDocument)), ...)
- * The received QVariantMap is null in case of error
- * \encode
- *
- * @ingroup libsync
- */
-class OWNCLOUDSYNC_EXPORT JsonApiJob : public AbstractNetworkJob
-{
-    Q_OBJECT
-public:
-    explicit JsonApiJob(const AccountPtr &account, const QString &path, QObject *parent = nullptr);
-
-    /**
-     * @brief addQueryParams - add more parameters to the ocs call
-     * @param params: list pairs of strings containing the parameter name and the value.
-     *
-     * All parameters from the passed list are appended to the query. Note
-     * that the format=json parameter is added automatically and does not
-     * need to be set this way.
-     *
-     * This function needs to be called before start() obviously.
-     */
-    void addQueryParams(const QUrlQuery &params);
-
-public slots:
-    void start() override;
-    /**
-     * Start which allow to specify a request that might contains already headers or attributes
-     */
-    void startWithRequest(QNetworkRequest request);
-
-protected:
-    bool finished() override;
-signals:
-
-    /**
-     * @brief jsonReceived - signal to report the json answer from ocs
-     * @param json - the parsed json document
-     * @param statusCode - the OCS status code: 100 (!) for success
-     */
-    void jsonReceived(const QJsonDocument &json, int statusCode);
+    const QString &etag() const;
 
 private:
-    QUrlQuery _additionalParams;
+    QString _etag;
 };
 
 /**
@@ -402,11 +199,11 @@ public:
 
     explicit DetermineAuthTypeJob(AccountPtr account, QObject *parent = nullptr);
     void start() override;
-signals:
+Q_SIGNALS:
     void authType(AuthType);
 
 protected Q_SLOTS:
-    bool finished() override;
+    void finished() override;
 };
 
 /**
@@ -419,37 +216,32 @@ class OWNCLOUDSYNC_EXPORT SimpleNetworkJob : public AbstractNetworkJob
 {
     Q_OBJECT
 public:
-    explicit SimpleNetworkJob(AccountPtr account, QObject *parent = nullptr);
+    using UrlQuery = QList<QPair<QString, QString>>;
 
-    void prepareRequest(const QByteArray &verb, const QUrl &url,
-        const QNetworkRequest &req = QNetworkRequest(),
-        QIODevice *requestBody = nullptr);
+    // fully qualified urls can be passed in the QNetworkRequest
+    explicit SimpleNetworkJob(AccountPtr account, const QUrl &rootUrl, const QString &path, const QByteArray &verb, QIODevice *requestBody = nullptr, const QNetworkRequest &req = {}, QObject *parent = nullptr);
+    explicit SimpleNetworkJob(AccountPtr account, const QUrl &rootUrl, const QString &path, const QByteArray &verb, const UrlQuery &arguments, const QNetworkRequest &req = {}, QObject *parent = nullptr);
+    explicit SimpleNetworkJob(AccountPtr account, const QUrl &rootUrl, const QString &path, const QByteArray &verb, const QJsonObject &arguments, const QNetworkRequest &req = {}, QObject *parent = nullptr);
+    explicit SimpleNetworkJob(AccountPtr account, const QUrl &rootUrl, const QString &path, const QByteArray &verb, QByteArray &&requestBody, const QNetworkRequest &req = {}, QObject *parent = nullptr);
 
-    void prepareRequest(const QByteArray &verb, const QUrl &url,
-        const QNetworkRequest &req,
-        const QUrlQuery &arguments);
-
-    void prepareRequest(const QByteArray &verb, const QUrl &url,
-        const QNetworkRequest &req,
-        const QJsonObject &arguments);
+    virtual ~SimpleNetworkJob();
 
     void start() override;
 
     void addNewReplyHook(std::function<void(QNetworkReply *)> &&hook);
 
-signals:
-    void finishedSignal(QNetworkReply *reply);
-private slots:
-    bool finished() override;
-
 protected:
+    void finished() override;
     void newReplyHook(QNetworkReply *) override;
 
+    QNetworkRequest _request;
+
 private:
-    QByteArray _simpleVerb;
-    QUrl _simpleUrl;
-    QIODevice *_simpleBody;
-    QNetworkRequest _simpleRequest;
+    explicit SimpleNetworkJob(AccountPtr account, const QUrl &rootUrl, const QString &path, const QByteArray &verb, const QNetworkRequest &req, QObject *parent);
+
+    QByteArray _verb;
+    QByteArray _body;
+    QIODevice *_device = nullptr;
     std::vector<std::function<void(QNetworkReply *)>> _replyHooks;
 };
 
@@ -465,8 +257,8 @@ private:
  * Note: targetFun is guaranteed to be called only through the event
  * loop and never directly.
  */
-void OWNCLOUDSYNC_EXPORT fetchPrivateLinkUrl(AccountPtr account, const QString &remotePath, QObject *target,
-    std::function<void(const QString &url)> targetFun);
+void OWNCLOUDSYNC_EXPORT fetchPrivateLinkUrl(AccountPtr account, const QUrl &baseUrl, const QString &remotePath, QObject *target,
+    const std::function<void(const QUrl &url)> &targetFun);
 
 } // namespace OCC
 

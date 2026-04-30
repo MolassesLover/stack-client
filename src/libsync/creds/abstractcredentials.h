@@ -17,9 +17,10 @@
 
 #include <QObject>
 
-#include <csync.h>
-#include "owncloudlib.h"
+#include "accessmanager.h"
 #include "accountfwd.h"
+#include "owncloudlib.h"
+#include <csync.h>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -45,7 +46,7 @@ public:
 
     virtual QString authType() const = 0;
     virtual QString user() const = 0;
-    virtual QNetworkAccessManager *createQNAM() const = 0;
+    virtual AccessManager *createAM() const = 0;
 
     /** Whether there are credentials that can be used for a connection attempt. */
     virtual bool ready() const = 0;
@@ -55,13 +56,13 @@ public:
 
     /** Trigger (async) fetching of credential information
      *
-     * Should set _wasFetched = true, and later emit fetched() when done.
+     * Should set _wasFetched = true, and later Q_EMIT fetched() when done.
      */
     virtual void fetchFromKeychain() = 0;
 
     /** Ask credentials from the user (typically async)
      *
-     * Should emit asked() when done.
+     * Should Q_EMIT asked() when done.
      */
     virtual void askFromUser() = 0;
 
@@ -95,13 +96,6 @@ Q_SIGNALS:
      */
     // TODO: rename
     void fetched();
-
-    /** Emitted when askFromUser() is done.
-     *
-     * Note that ready() can be true or false, depending on whether the user provided
-     * data or not.
-     */
-    void asked();
 
     void authenticationStarted();
     void authenticationFailed();
